@@ -13,6 +13,8 @@ bad() { printf 'FAIL  %s\n' "$*"; fail=1; }
 [ -f go.mod ] && ok "single Go module" || bad "go.mod is missing (this is not the monorepo)"
 [ ! -f .gitmodules ] && ok "no submodules" || bad ".gitmodules still exists"
 [ ! -f go.work ] && ok "no go.work" || bad "go.work is a leftover from the submodule era"
+n=$(find . -name go.mod | wc -l | tr -d ' ')
+[ "$n" = "2" ] && ok "two go.mod (root + go-workwx)" || bad "found $n go.mod; stale submodule files break ./..."
 
 # Untracked build leftovers (node_modules, dist) are not a reason to stop; a
 # tracked modification is.

@@ -7,7 +7,12 @@ cd "$WORKSPACE"
 # The workspace survives between jobs. A go.work left by the submodule era makes
 # Go treat this directory as outside the module ("no Go files in /src"), so it
 # must go before anything else runs.
-rm -f go.work go.work.sum
+find . -maxdepth 3 -name go.work -delete
+# Stale per-service go.mod files from the submodule era make Go treat those
+# directories as separate modules, so ./... matches nothing. Keep only the root
+# module and the vendored fork.
+find . -name go.mod ! -path './go.mod' ! -path './nanogateway/go-workwx/go.mod' -delete
+find . -name go.sum ! -path './go.sum' ! -path './nanogateway/go-workwx/go.sum' -delete
 
 export GIT_AUTHOR_NAME=kobeyoung81  GIT_AUTHOR_EMAIL=kobeyoung81@sina.com
 export GIT_COMMITTER_NAME=kobeyoung81 GIT_COMMITTER_EMAIL=kobeyoung81@sina.com
@@ -65,7 +70,6 @@ if ! docker run --rm --entrypoint sh $SRC_ARGS "$L1_IMAGE" -c 'test -f /src/go.m
 fi
 echo "L1 source: $SRC_ARGS (workdir $SRC_DIR)"
 
-docker run --rm --entrypoint sh $SRC_ARGS -w "$SRC_DIR" "$L1_IMAGE" -c 'ls -l nanoprotocol/wsclient.go; head -2 nanoprotocol/wsclient.go; echo gowork=$(go env GOWORK); go list ./nanoprotocol 2>&1 | head -2' 2>&1 | sed 's/^/diag c: /' || true
 echo "diag: tracked=$(git ls-files | wc -l) gofiles=$(git ls-files '*.go' | wc -l) gowork=$(ls go.work 2>/dev/null || echo none)"
 
 run_l1() {

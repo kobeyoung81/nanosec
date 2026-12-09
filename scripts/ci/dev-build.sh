@@ -46,6 +46,9 @@ L1_START=$(date +%s)
 # The Jenkins container and the Docker host do not necessarily agree on where
 # jenkins_home lives. Probe the candidates once and use the first that can see
 # go.mod, instead of hard-coding one mapping.
+echo "diag hostname: $(hostname)"
+docker inspect -f '{{range .Mounts}}{{.Source}} -> {{.Destination}}{{"\n"}}{{end}}' "$(hostname)" 2>&1 | sed 's/^/diag mount: /' || true
+echo "diag workspace: $(pwd)"; ls -1 | head -5 | sed 's/^/diag ls: /' 
 SRC_ARGS="-v $WORKSPACE:/src"
 SRC_DIR="/src"
 if ! docker run --rm --entrypoint sh $SRC_ARGS "$L1_IMAGE" -c 'test -f /src/go.mod' >/dev/null 2>&1; then

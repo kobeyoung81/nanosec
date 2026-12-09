@@ -19,6 +19,9 @@ L1_IMAGE="kobeyoung81/base-go:${GO_VERSION}-alpine${GO_ALPINE}-${BASE_REV}"
 echo "L1 image: $L1_IMAGE"
 
 echo "=== preflight ==="
+# The deploy step rewrites this file for port offsets; a previous run in the
+# same workspace would otherwise leave it dirty and stop the preflight.
+git checkout -- docker-compose.yml 2>/dev/null || true
 ./scripts/release/preflight.sh
 
 SHORT=$(git rev-parse --short HEAD)

@@ -13,11 +13,22 @@ bad() { printf 'FAIL  %s\n' "$*"; fail=1; }
 [ -f go.mod ] && ok "single Go module" || bad "go.mod is missing (this is not the monorepo)"
 [ ! -f .gitmodules ] && ok "no submodules" || bad ".gitmodules still exists"
 
-if [ -z "$(git status --porcelain)" ]; then ok "working tree clean"; else bad "working tree has uncommitted changes"; fi
+# Untracked build leftovers (node_modules, dist) are not a reason to stop; a
+# tracked modification is.
+if [ -z "$(git status --porcelain --untracked-files=no)" ]; then ok "working tree clean"; else bad "working tree has uncommitted changes"; fi
 
 branch=$(git rev-parse --abbrev-ref HEAD)
 case "$branch" in
   master|develop) ok "branch $branch" ;;
+  HEAD)
+    # Jenkins checks out a commit, not a branch. Accept a detached HEAD that is
+    # exactly one of the two integration branches.
+    if [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/develop 2>/dev/null)" ] ||
+       [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/master 2>/dev/null)" ]; then
+      ok "detached HEAD at an integration branch"
+    else
+      bad "detached HEAD is not origin/develop or origin/master"
+    fi ;;
   *) bad "branch $branch is neither master nor develop" ;;
 esac
 

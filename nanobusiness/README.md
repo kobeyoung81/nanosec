@@ -28,14 +28,14 @@ instance fields), W-1..W-6 (flow), C-1..C-5 (calls). Evaluators: `asset_exists`,
 `asset_version_gt`, `approval_count`, `count_where`, `event_seen`,
 `commitment_met`, `human_signoff`, `run_exit_code`.
 
-The plan is `plans/bu-platform-execution-plan.md` in the superproject; the
+The plan is `plans/bu-platform-execution-plan.md` in this repository; the
 acceptance gate is `workspace/refs/bu/check-all.sh` (24 conditions).
 
 ## Run
 
 ```sh
-GOWORK=off go build ./...
-GOWORK=off go test ./...
+go build ./...
+go test ./...
 
 nanobusiness serve                                  # :8080
 nanobusiness check  --fixture software-team         # 14 checks, exit 4 when blocked

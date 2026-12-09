@@ -24,14 +24,15 @@ It is a **Go module, not a service** — no port, no database, no side effects.
 | | |
 |---|---|
 | Kind | Library — imported by ten modules |
-| Version | `0.46.0` in the release; pinned by the super-repo's `versions.lock` |
+| Version | `0.46.0` in the release; pinned by the repository's `versions.lock` |
 | Dependencies | `github.com/gorilla/websocket` and the standard library only |
 | Consumers | `nanobus`, `nanogateway`, `nanoagent`, `nanoportal`, `nanoauth`, `nanoadmin`, `nanoprovisioner`, `nanoartifacts`, `nanoworkspace`, `nanoui` |
 
 ## Quick start
 
 ```bash
-go get gitee.com/kobeyoung81/nanoprotocol@v0.46.0
+# it is a package of the module, not something you go get
+go get github.com/kobeyoung81/nanosec@latest
 ```
 
 ```go
@@ -43,8 +44,9 @@ if err == nil && resp.Type == nanoprotocol.TypeInbound {
 }
 ```
 
-Inside the workspace the module is used through `go.work`; a consumer never vendors
-it, so a protocol change is one tag.
+It is a package of the repository's module, imported as
+`github.com/kobeyoung81/nanosec/nanoprotocol`; a protocol change is an ordinary
+commit that every service sees in the same build.
 
 ## Message groups
 
@@ -80,27 +82,24 @@ the bus is the change notification a supervisor subscribes to.
 
 ## Changing the protocol
 
-1. Commit the change here.
-2. Run `./scripts/bump-protocol.sh vX.Y.Z` in the super-repo — it tags this module and
-   updates every consumer's `go.mod`.
-3. Commit the bumped `go.mod` / `go.sum` in each consumer.
-4. Push the submodules **before** the super-repo, so a checkout never points at a tag
-   that is not on the remote yet.
+Commit the change here and update the consumers in the same pull request. There is
+no tag to move and no `go.mod` to bump: the compiler checks every caller against the
+same tree.
 
 ## Docs
 
-- [`docs/ARCHITECTURE.md`](https://gitee.com/kobeyoung81/nanosec/blob/master/docs/ARCHITECTURE.md) — how the services use this contract
-- [`docs/README.md`](https://gitee.com/kobeyoung81/nanosec/blob/master/docs/README.md) — every document
+- [`docs/ARCHITECTURE.md`](https://github.com/kobeyoung81/nanosec/blob/master/docs/ARCHITECTURE.md) — how the services use this contract
+- [`docs/README.md`](https://github.com/kobeyoung81/nanosec/blob/master/docs/README.md) — every document
 
 ## Status
 
-Released as `v0.46.0`; the version is pinned in the super-repo's `versions.lock`.
+Released as `v0.46.0`; the version is pinned in the repository's `versions.lock`.
 
 ## Contributing and security
 
-[`CONTRIBUTING.md`](https://gitee.com/kobeyoung81/nanosec/blob/master/CONTRIBUTING.md)
+[`CONTRIBUTING.md`](https://github.com/kobeyoung81/nanosec/blob/master/CONTRIBUTING.md)
 for setup and commit rules; report vulnerabilities privately through
-[`SECURITY.md`](https://gitee.com/kobeyoung81/nanosec/blob/master/SECURITY.md), never
+[`SECURITY.md`](https://github.com/kobeyoung81/nanosec/blob/master/SECURITY.md), never
 in a public issue.
 
 ## License

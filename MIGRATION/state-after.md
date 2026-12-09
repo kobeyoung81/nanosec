@@ -15,10 +15,10 @@ Notes:
   description is the closest equivalent.
 - Anonymous `git ls-remote` against every legacy URL now asks for credentials;
   the new repository is readable anonymously on both platforms.
-- The Gitee mirror of the new repository is not configured yet: Gitee exposes no
-  API for mirror settings, so it is either a manual step in the repository
-  settings or one Jenkins `push --mirror` job (the previous twelve are still
-  enabled and failing on SSH to GitHub).
+- The Gitee mirror of the new repository is a **Pull** mirror (GitHub → Gitee),
+  configured in the Gitee repository settings on 2026-12-09; Gitee exposes no API
+  for mirror settings, so it is a manual step. The old twelve Jenkins mirror jobs
+  are disabled.
 
 ## CI on the new repository
 

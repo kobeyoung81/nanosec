@@ -39,7 +39,7 @@ nanobus migrate up
 nanobus migrate status
 ```
 
-整套栈在超仓的 `deploy/` 里：`docker compose up -d` 会把总线与它要调的模块一起起来。
+整套栈在本仓的 `deploy/` 里：`docker compose up -d` 会把总线与它要调的模块一起起来。
 
 ## 配置
 
@@ -80,20 +80,20 @@ nanobus migrate status
 
 ## 文档
 
-- [`docs/ARCHITECTURE.md`](https://gitee.com/kobeyoung81/nanosec/blob/master/docs/ARCHITECTURE.md) —— 它所在的整个平台
-- [`docs/DEPLOYMENT.md`](https://gitee.com/kobeyoung81/nanosec/blob/master/docs/DEPLOYMENT.md) —— 端口、环境、运维
-- [`docs/README.md`](https://gitee.com/kobeyoung81/nanosec/blob/master/docs/README.md) —— 全部文档索引
+- [`docs/ARCHITECTURE.md`](https://github.com/kobeyoung81/nanosec/blob/master/docs/ARCHITECTURE.md) —— 它所在的整个平台
+- [`docs/DEPLOYMENT.md`](https://github.com/kobeyoung81/nanosec/blob/master/docs/DEPLOYMENT.md) —— 端口、环境、运维
+- [`docs/README.md`](https://github.com/kobeyoung81/nanosec/blob/master/docs/README.md) —— 全部文档索引
 
 ## 状态
 
-随 `v0.1.0` 发布；本模块的版本钉在超仓的 `versions.lock` 里。
+随 `v0.1.0` 发布；本模块的版本钉在本仓的 `versions.lock` 里。
 
 ## 贡献与安全
 
 开发环境与提交规则见
-[`CONTRIBUTING.md`](https://gitee.com/kobeyoung81/nanosec/blob/master/CONTRIBUTING.md)。
+[`CONTRIBUTING.md`](https://github.com/kobeyoung81/nanosec/blob/master/CONTRIBUTING.md)。
 漏洞请按
-[`SECURITY.md`](https://gitee.com/kobeyoung81/nanosec/blob/master/SECURITY.md)
+[`SECURITY.md`](https://github.com/kobeyoung81/nanosec/blob/master/SECURITY.md)
 私下报告 —— 不要开公开 issue。
 
 ## 许可证

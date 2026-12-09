@@ -46,7 +46,7 @@ nanobus migrate up
 nanobus migrate status
 ```
 
-The rest of the stack is in `deploy/` of the super-repo:
+The rest of the stack is in `deploy/` of the repository:
 `docker compose up -d` brings the bus up together with the modules it calls.
 
 ## Configuration
@@ -92,21 +92,21 @@ replica is given its share, so five replicas at 600 means 120 each.
 
 ## Docs
 
-- [`docs/ARCHITECTURE.md`](https://gitee.com/kobeyoung81/nanosec/blob/master/docs/ARCHITECTURE.md) — the platform around this module
-- [`docs/DEPLOYMENT.md`](https://gitee.com/kobeyoung81/nanosec/blob/master/docs/DEPLOYMENT.md) — ports, environment, operations
-- [`docs/README.md`](https://gitee.com/kobeyoung81/nanosec/blob/master/docs/README.md) — every document
+- [`docs/ARCHITECTURE.md`](https://github.com/kobeyoung81/nanosec/blob/master/docs/ARCHITECTURE.md) — the platform around this module
+- [`docs/DEPLOYMENT.md`](https://github.com/kobeyoung81/nanosec/blob/master/docs/DEPLOYMENT.md) — ports, environment, operations
+- [`docs/README.md`](https://github.com/kobeyoung81/nanosec/blob/master/docs/README.md) — every document
 
 ## Status
 
 Released as part of `v0.1.0`; the version of this module is pinned in the
-super-repo's `versions.lock`.
+repository's `versions.lock`.
 
 ## Contributing and security
 
 Development setup and the commit rules are in
-[`CONTRIBUTING.md`](https://gitee.com/kobeyoung81/nanosec/blob/master/CONTRIBUTING.md).
+[`CONTRIBUTING.md`](https://github.com/kobeyoung81/nanosec/blob/master/CONTRIBUTING.md).
 Report a vulnerability privately as described in
-[`SECURITY.md`](https://gitee.com/kobeyoung81/nanosec/blob/master/SECURITY.md) —
+[`SECURITY.md`](https://github.com/kobeyoung81/nanosec/blob/master/SECURITY.md) —
 never in a public issue.
 
 ## License

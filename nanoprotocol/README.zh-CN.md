@@ -19,7 +19,7 @@
 | | |
 |---|---|
 | 形态 | 库 —— 被十个模块 import |
-| 版本 | 发布里是 `0.46.0`；由超仓的 `versions.lock` 钉住 |
+| 版本 | 发布里是 `0.46.0`；由本仓的 `versions.lock` 钉住 |
 | 依赖 | 只有 `github.com/gorilla/websocket` 与标准库 |
 | 使用方 | `nanobus`、`nanogateway`、`nanoagent`、`nanoportal`、`nanoauth`、`nanoadmin`、`nanoprovisioner`、`nanoartifacts`、`nanoworkspace`、`nanoui` |
 
@@ -38,7 +38,7 @@ if err == nil && resp.Type == nanoprotocol.TypeInbound {
 }
 ```
 
-在工作区里这个模块通过 `go.work` 使用；使用方从不 vendor 它，所以协议改动只有一个 tag。
+它是本仓模块里的一个包，导入路径 `github.com/kobeyoung81/nanosec/nanoprotocol`；协议改动就是一次普通提交，所有服务在同一次构建里看到它。
 
 ## 消息分组
 
@@ -69,26 +69,24 @@ if err == nil && resp.Type == nanoprotocol.TypeInbound {
 
 ## 改协议
 
-1. 先在这里提交改动。
-2. 在超仓跑 `./scripts/bump-protocol.sh vX.Y.Z` —— 它给本模块打 tag，并更新每个使用方的 `go.mod`。
-3. 在每个使用方提交升过的 `go.mod` / `go.sum`。
-4. **先推子模块、再推超仓**，这样任何一次检出都不会指向远端还没有的 tag。
+在这里改完，连同使用方一起提交 / 提 PR 即可。没有 tag 要打，也没有 `go.mod` 要升——
+编译器会用同一棵树检查所有调用方。
 
 ## 文档
 
-- [`docs/ARCHITECTURE.md`](https://gitee.com/kobeyoung81/nanosec/blob/master/docs/ARCHITECTURE.md) —— 各服务如何使用这份契约
-- [`docs/README.md`](https://gitee.com/kobeyoung81/nanosec/blob/master/docs/README.md) —— 全部文档索引
+- [`docs/ARCHITECTURE.md`](https://github.com/kobeyoung81/nanosec/blob/master/docs/ARCHITECTURE.md) —— 各服务如何使用这份契约
+- [`docs/README.md`](https://github.com/kobeyoung81/nanosec/blob/master/docs/README.md) —— 全部文档索引
 
 ## 状态
 
-以 `v0.46.0` 发布；版本钉在超仓的 `versions.lock` 里。
+以 `v0.46.0` 发布；版本钉在本仓的 `versions.lock` 里。
 
 ## 贡献与安全
 
 开发与提交规则见
-[`CONTRIBUTING.md`](https://gitee.com/kobeyoung81/nanosec/blob/master/CONTRIBUTING.md)；
+[`CONTRIBUTING.md`](https://github.com/kobeyoung81/nanosec/blob/master/CONTRIBUTING.md)；
 漏洞请按
-[`SECURITY.md`](https://gitee.com/kobeyoung81/nanosec/blob/master/SECURITY.md) 私下报告，
+[`SECURITY.md`](https://github.com/kobeyoung81/nanosec/blob/master/SECURITY.md) 私下报告，
 不要开公开 issue。
 
 ## 许可证

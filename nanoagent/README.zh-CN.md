@@ -59,21 +59,21 @@ nanosec agent --user <id> --agent <agent-id> --bus-url http://nanobus:9000
 
 ## 文档
 
-- [`docs/ARCHITECTURE.md`](https://gitee.com/kobeyoung81/nanosec/blob/master/docs/ARCHITECTURE.md) —— 平台与智能体的位置
-- [`docs/BUNDLED_SKILLS_DESIGN.md`](https://gitee.com/kobeyoung81/nanosec/blob/master/docs/BUNDLED_SKILLS_DESIGN.md) —— 目录是怎么播种的
-- [`docs/BUNDLED_PROMPTS_DESIGN.md`](https://gitee.com/kobeyoung81/nanosec/blob/master/docs/BUNDLED_PROMPTS_DESIGN.md) —— 提示词同理
-- [`docs/README.md`](https://gitee.com/kobeyoung81/nanosec/blob/master/docs/README.md) —— 全部文档索引
+- [`docs/ARCHITECTURE.md`](https://github.com/kobeyoung81/nanosec/blob/master/docs/ARCHITECTURE.md) —— 平台与智能体的位置
+- [`docs/BUNDLED_SKILLS_DESIGN.md`](https://github.com/kobeyoung81/nanosec/blob/master/docs/BUNDLED_SKILLS_DESIGN.md) —— 目录是怎么播种的
+- [`docs/BUNDLED_PROMPTS_DESIGN.md`](https://github.com/kobeyoung81/nanosec/blob/master/docs/BUNDLED_PROMPTS_DESIGN.md) —— 提示词同理
+- [`docs/README.md`](https://github.com/kobeyoung81/nanosec/blob/master/docs/README.md) —— 全部文档索引
 
 ## 状态
 
-随 `v0.1.0` 发布；镜像 digest 钉在超仓的 `versions.lock` 里。
+随 `v0.1.0` 发布；镜像 digest 钉在本仓的 `versions.lock` 里。
 
 ## 贡献与安全
 
 开发与提交规则见
-[`CONTRIBUTING.md`](https://gitee.com/kobeyoung81/nanosec/blob/master/CONTRIBUTING.md)；
+[`CONTRIBUTING.md`](https://github.com/kobeyoung81/nanosec/blob/master/CONTRIBUTING.md)；
 漏洞请按
-[`SECURITY.md`](https://gitee.com/kobeyoung81/nanosec/blob/master/SECURITY.md) 私下报告，
+[`SECURITY.md`](https://github.com/kobeyoung81/nanosec/blob/master/SECURITY.md) 私下报告，
 不要开公开 issue。
 
 ## 许可证

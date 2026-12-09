@@ -262,36 +262,33 @@ container over one WebSocket, so its failure modes are a queue and a backlog:
 
 ### 2.1 Repository layout
 
-The super-repo contains the Go workspace, the compose file, the deployment manifests
-and the docs. Most modules are git submodules; two are plain directories in the
-super-repo.
+The repository is one Go module. The compose file, deployment manifests, docs and
+every service live in the same tree; there are no submodules.
 
 ```
-nanosec/                              # super-repo
-├── go.work                           # workspace: 9 modules + the go-workwx replace
+nanosec/                              # the repository
+├── go.mod                            # one module: github.com/kobeyoung81/nanosec
 ├── docker-compose.yml                # one-host stack (see §8)
-├── .gitmodules
 ├── deploy/{swarm,k8s}/               # alternative deployment targets
 ├── docs/                             # this document and the design docs
-├── plans/                            # implementation plans and reports
-├── scripts/                          # bump-protocol.sh, install-hooks.sh, ...
+├── scripts/                          # install-hooks.sh, release/, ci/, ...
 │
-├── nanoprotocol/                     # shared wire types + client (submodule, semver tags)
-├── nanobus/                          # message bus (submodule) + migrations-mongo/
-├── nanogateway/                      # channel gateway (submodule) + vendored go-workwx
-├── nanoagent/                        # agent runtime (submodule); the binary is `nanosec`
+├── nanoprotocol/                     # shared wire types + client (package)
+├── nanobus/                          # message bus + migrations-mongo/
+├── nanogateway/                      # channel gateway + vendored go-workwx
+├── nanoagent/                        # agent runtime; the binary is `nanosec`
 │   └── internal/{agent,provider,session,tool,skill,cron,workspace,hypervisor,mcp,...}
-├── nanoprovisioner/                  # container provisioning (submodule)
-├── nanoauth/                         # identity service (submodule) + migrations/
-├── nanoadmin/                        # platform catalogue + config (submodule) + migrations/
-├── nanoportal/                       # console (submodule): server/ (Go) + web/ (React)
-├── nanoartifacts/                    # work library (plain directory: Go + own web front end)
-└── nanoui/                           # WeChat Mini Program + Go BFF (submodule)
+├── nanoprovisioner/                  # container provisioning
+├── nanoauth/                         # identity service + migrations/
+├── nanoadmin/                        # platform catalogue + config + migrations/
+├── nanoportal/                       # console: server/ (Go) + web/ (React)
+├── nanoartifacts/                    # work library (Go + its own web front end)
+└── nanoui/                           # WeChat Mini Program + Go BFF
 ```
 
-`go.work` includes nine modules: `nanoportal`, `nanobus`, `nanogateway`,
-`nanoprotocol`, `nanoprovisioner`, `nanoagent`, `nanoauth`, `nanoartifacts`,
-`nanoadmin`. `nanoui` is built on its own (`GOWORK=off`).
+`nanogateway/go-workwx` is the only nested module: it is a fork of an upstream
+library whose module path has to stay `github.com/xen0n/go-workwx/v2`, and the root
+`go.mod` replaces it with that directory.
 
 ### 2.2 Dependency rules
 
@@ -302,9 +299,12 @@ nanosec/                              # super-repo
   third-party imports. (`go.mod` still lists `gorilla/websocket`, which nothing
   imports any more; it is a leftover to tidy, not a licence to use it.) New shared
   wire types go there; service logic stays in the service.
-- A protocol change is tagged (`vX.Y.Z`) and every consumer's `go.mod` is bumped by
-  `scripts/bump-protocol.sh`; the bus, gateway, agent and provisioner are the
-  consumers the script updates.
+- A protocol change is an ordinary commit: `nanoprotocol` is a package of this
+  module, so every consumer compiles against the same tree. There is no version to
+  bump and no tag to move.
+- Because it is one module, the compiler does not stop one service from importing
+  another; the rule above is enforced in review, and `go list -deps` is the quick
+  check when it is in doubt.
 - Each module owns its migration manifests and applies them at startup
   (`sys_migrations` gets a `<service>:` prefixed record).
 
@@ -1116,7 +1116,8 @@ only when their container is re-provisioned or restarted.
 Alternative targets — Docker Swarm (`deploy/swarm/docker-stack.yml`) and Kubernetes
 (`deploy/k8s/*`, with RBAC for the provisioner) — use the same images and the same
 environment variables. CI (the Jenkins job on the build host) builds the images from
-the super-repo; pushing the super-repo's `master` is what triggers it.
+this repository; pushing `develop` triggers the dev build, and `master` is the
+released line.
 
 ---
 

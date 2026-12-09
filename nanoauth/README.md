@@ -84,20 +84,20 @@ environment: they live under `ldap.*` and are edited in the console.
 
 ## Docs
 
-- [`docs/ACCOUNT_MANAGEMENT_DESIGN.md`](https://gitee.com/kobeyoung81/nanosec/blob/master/docs/ACCOUNT_MANAGEMENT_DESIGN.md) — accounts, channels and sessions
-- [`docs/ARCHITECTURE.md`](https://gitee.com/kobeyoung81/nanosec/blob/master/docs/ARCHITECTURE.md) — the platform around this module
-- [`docs/README.md`](https://gitee.com/kobeyoung81/nanosec/blob/master/docs/README.md) — every document
+- [`docs/ACCOUNT_MANAGEMENT_DESIGN.md`](https://github.com/kobeyoung81/nanosec/blob/master/docs/ACCOUNT_MANAGEMENT_DESIGN.md) — accounts, channels and sessions
+- [`docs/ARCHITECTURE.md`](https://github.com/kobeyoung81/nanosec/blob/master/docs/ARCHITECTURE.md) — the platform around this module
+- [`docs/README.md`](https://github.com/kobeyoung81/nanosec/blob/master/docs/README.md) — every document
 
 ## Status
 
 Released as part of `v0.1.0`; the version of this module is pinned in the
-super-repo's `versions.lock`.
+repository's `versions.lock`.
 
 ## Contributing and security
 
-[`CONTRIBUTING.md`](https://gitee.com/kobeyoung81/nanosec/blob/master/CONTRIBUTING.md)
+[`CONTRIBUTING.md`](https://github.com/kobeyoung81/nanosec/blob/master/CONTRIBUTING.md)
 for setup and commit rules; report vulnerabilities privately through
-[`SECURITY.md`](https://gitee.com/kobeyoung81/nanosec/blob/master/SECURITY.md), never
+[`SECURITY.md`](https://github.com/kobeyoung81/nanosec/blob/master/SECURITY.md), never
 in a public issue.
 
 ## License

@@ -21,7 +21,7 @@
 <p align="center">
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-155DFC.svg" alt="License: AGPL-3.0"></a>
   <a href="https://go.dev"><img src="https://img.shields.io/badge/go-1.26-00ADD8.svg" alt="Go 1.26"></a>
-  <a href="https://gitee.com/kobeyoung81/nanosec/releases"><img src="https://img.shields.io/badge/release-v0.1.0-155DFC.svg" alt="Release v0.1.0"></a>
+  <a href="https://github.com/kobeyoung81/nanosec/releases"><img src="https://img.shields.io/badge/release-v0.1.0-155DFC.svg" alt="Release v0.1.0"></a>
 </p>
 
 <p align="center">
@@ -66,7 +66,7 @@ You need Docker with Compose v2 and a MongoDB 7+ deployment you can reach (a
 single-node replica set is enough). The stack does not ship a database container.
 
 ```bash
-git clone --recurse-submodules git@gitee.com:kobeyoung81/nanosec.git
+git clone git@github.com:kobeyoung81/nanosec.git
 cd nanosec && cp .env.example .env
 # edit .env: NANOSEC_BUS_DATABASE_URI, NANOSEC_BUS_INTERNAL_TOKEN, NANOARTIFACTS_SESSION_SECRET
 docker compose up -d
@@ -124,7 +124,7 @@ Three rules hold the split together:
 | [`docs/README.md`](./docs/README.md) | Index of every document in `docs/` |
 | [`CONTRIBUTING.md`](./CONTRIBUTING.md) | Development setup, branches, commits, pull-request checks |
 
-Each service submodule has its own `README.md` with its architecture, config keys
+Each service directory has its own `README.md` with its architecture, config keys
 and CLI reference.
 
 <details>
@@ -154,7 +154,7 @@ is unconfigured. `NANOSEC_ADMIN_URL` is where a service finds its own configurat
 
 ## Status and roadmap
 
-- **Released:** [`v0.1.0`](https://gitee.com/kobeyoung81/nanosec/releases) — the whole
+- **Released:** [`v0.1.0`](https://github.com/kobeyoung81/nanosec/releases) — the whole
   platform, with its ten images versioned together in `versions.lock`.
 - **Working:** messaging across all channels, multiple agents per person, tools
   and skills, container provisioning on Docker / Swarm / Kubernetes, the admin
@@ -168,16 +168,15 @@ is unconfigured. `NANOSEC_ADMIN_URL` is where a service finds its own configurat
 
 1. Read [`CONTRIBUTING.md`](./CONTRIBUTING.md) and install the hooks:
    `./scripts/install-hooks.sh`.
-2. Branch from `master` as `feat/xxx` or `fix/xxx`.
-3. Build and test every module you touched — the super-repo has no `go.mod`, so
-   run the command inside each module directory: `cd nanoauth && go build ./...
-   && go vet ./... && go test ./...`.
+2. Branch from `develop` as `feat/xxx` or `fix/xxx`; `master` is the released line
+   and takes pull requests from `develop` only.
+3. Build and test at the repository root — there is one module now:
+   `go build ./... && go vet ./... && go test ./...`.
 4. Open a pull request describing the change, how you verified it, and whether it
    touches `nanoprotocol` or a collection's shape.
 
-Changes to `nanoprotocol` follow a fixed order: commit the protocol, run
-`./scripts/bump-protocol.sh vX.Y.Z`, commit the bumped `go.mod`/`go.sum` in every
-consumer, then push the submodules before the super-repo.
+`nanoprotocol` is a package inside this module now, so a protocol change is an
+ordinary commit: change it and its consumers in the same pull request.
 
 ## Security
 

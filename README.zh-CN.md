@@ -21,7 +21,7 @@
 <p align="center">
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-155DFC.svg" alt="License: AGPL-3.0"></a>
   <a href="https://go.dev"><img src="https://img.shields.io/badge/go-1.26-00ADD8.svg" alt="Go 1.26"></a>
-  <a href="https://gitee.com/kobeyoung81/nanosec/releases"><img src="https://img.shields.io/badge/release-v0.1.0-155DFC.svg" alt="Release v0.1.0"></a>
+  <a href="https://github.com/kobeyoung81/nanosec/releases"><img src="https://img.shields.io/badge/release-v0.1.0-155DFC.svg" alt="Release v0.1.0"></a>
 </p>
 
 <p align="center">
@@ -64,7 +64,7 @@
 这套 compose **不带**数据库容器。
 
 ```bash
-git clone --recurse-submodules git@gitee.com:kobeyoung81/nanosec.git
+git clone git@github.com:kobeyoung81/nanosec.git
 cd nanosec && cp .env.example .env
 # 编辑 .env：NANOSEC_BUS_DATABASE_URI、NANOSEC_BUS_INTERNAL_TOKEN、NANOARTIFACTS_SESSION_SECRET
 docker compose up -d
@@ -117,7 +117,7 @@ docker compose up -d
 | [`docs/README.md`](./docs/README.md) | `docs/` 下全部文档的索引 |
 | [`CONTRIBUTING.md`](./CONTRIBUTING.md) | 开发环境、分支、提交、PR 检查项 |
 
-每个服务子模块都有自己的 `README.md`，写它的架构、配置键与命令行。
+每个服务目录都有自己的 `README.md`，写它的架构、配置键与命令行。
 
 <details>
 <summary>环境变量前缀</summary>
@@ -144,7 +144,7 @@ docker compose up -d
 
 ## 状态与路线
 
-- **已发布：** [`v0.1.0`](https://gitee.com/kobeyoung81/nanosec/releases) —— 整个平台，
+- **已发布：** [`v0.1.0`](https://github.com/kobeyoung81/nanosec/releases) —— 整个平台，
   十个镜像的版本由 `versions.lock` 一起确定。
 - **可用：** 全部渠道的消息收发、一人多智能体、工具与技能、在 Docker / Swarm /
   Kubernetes 上的容器供给、管理端、作品库。
@@ -155,14 +155,13 @@ docker compose up -d
 ## 参与贡献
 
 1. 先读 [`CONTRIBUTING.md`](./CONTRIBUTING.md)，装上钩子：`./scripts/install-hooks.sh`。
-2. 从 `master` 开分支，命名 `feat/xxx` 或 `fix/xxx`。
-3. 改过的模块都要构建与测试 —— 超仓根目录没有 `go.mod`，
-   命令要在模块目录里跑：`cd nanoauth && go build ./... && go vet ./... && go test ./...`。
+2. 从 `develop` 开分支，命名 `feat/xxx` 或 `fix/xxx`；`master` 是发布线，只接来自
+   `develop` 的 PR。
+3. 在仓库根目录构建与测试 —— 现在只有一个模块：
+   `go build ./... && go vet ./... && go test ./...`。
 4. 提 PR 时写清改了什么、怎么验证的、是否动到 `nanoprotocol` 或某个集合的形状。
 
-改 `nanoprotocol` 的顺序是固定的：先提交协议改动，跑
-`./scripts/bump-protocol.sh vX.Y.Z`，在每个使用方提交 `go.mod`/`go.sum`，
-最后先推子模块、再推超仓。
+`nanoprotocol` 已经是本模块里的一个包，协议改动与使用方改动放在同一个 PR 里即可。
 
 ## 安全
 

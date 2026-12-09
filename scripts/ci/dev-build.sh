@@ -65,7 +65,7 @@ if ! docker run --rm --entrypoint sh $SRC_ARGS "$L1_IMAGE" -c 'test -f /src/go.m
 fi
 echo "L1 source: $SRC_ARGS (workdir $SRC_DIR)"
 
-echo "diag: ls /src: $(ls -1 | wc -l) entries; nanoprotocol: $(ls -1 nanoprotocol | head -3 | tr '\n' ' ')"
+docker run --rm --entrypoint sh $SRC_ARGS -w "$SRC_DIR" "$L1_IMAGE" -c 'ls -l nanoprotocol/wsclient.go; head -2 nanoprotocol/wsclient.go; echo gowork=$(go env GOWORK); go list ./nanoprotocol 2>&1 | head -2' 2>&1 | sed 's/^/diag c: /' || true
 echo "diag: tracked=$(git ls-files | wc -l) gofiles=$(git ls-files '*.go' | wc -l) gowork=$(ls go.work 2>/dev/null || echo none)"
 
 run_l1() {

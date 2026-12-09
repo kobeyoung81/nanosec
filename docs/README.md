@@ -1,3 +1,11 @@
+---
+owner: architect
+baseline: n/a
+reviewed_at: 2026-12-09
+status: current
+canonical: repo/docs/README.md
+---
+
 # Documentation
 
 Everything in `docs/` describes the system as it is built, or a design decision that
@@ -18,7 +26,7 @@ Start with the first three; the rest are reference.
 
 | Document | What it covers | Status |
 |---|---|---|
-| [`RELEASING.md`](./RELEASING.md) | The two layers of version — one per service, one for the super-repo — how `versions.lock` pins them, and how the manifests are rendered from it. | Current |
+| [`RELEASING.md`](./RELEASING.md) | One version for the repository, how `versions.lock` pins the images, and how the manifests are rendered from it. | Current |
 | [`CUTOVER.md`](./CUTOVER.md) | The runbook for moving a running stack to a new one: freeze, dump, restore, verify, roll back. Written for the person doing it at night. | Chinese, current |
 
 ## Services and data

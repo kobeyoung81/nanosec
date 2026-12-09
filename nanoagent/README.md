@@ -96,21 +96,21 @@ they arrive from the admin module and are edited in the console.
 
 ## Docs
 
-- [`docs/ARCHITECTURE.md`](https://gitee.com/kobeyoung81/nanosec/blob/master/docs/ARCHITECTURE.md) — the platform and where the agent sits in it
-- [`docs/BUNDLED_SKILLS_DESIGN.md`](https://gitee.com/kobeyoung81/nanosec/blob/master/docs/BUNDLED_SKILLS_DESIGN.md) — how the catalogue is seeded
-- [`docs/BUNDLED_PROMPTS_DESIGN.md`](https://gitee.com/kobeyoung81/nanosec/blob/master/docs/BUNDLED_PROMPTS_DESIGN.md) — the same for prompts
-- [`docs/README.md`](https://gitee.com/kobeyoung81/nanosec/blob/master/docs/README.md) — every document
+- [`docs/ARCHITECTURE.md`](https://github.com/kobeyoung81/nanosec/blob/master/docs/ARCHITECTURE.md) — the platform and where the agent sits in it
+- [`docs/BUNDLED_SKILLS_DESIGN.md`](https://github.com/kobeyoung81/nanosec/blob/master/docs/BUNDLED_SKILLS_DESIGN.md) — how the catalogue is seeded
+- [`docs/BUNDLED_PROMPTS_DESIGN.md`](https://github.com/kobeyoung81/nanosec/blob/master/docs/BUNDLED_PROMPTS_DESIGN.md) — the same for prompts
+- [`docs/README.md`](https://github.com/kobeyoung81/nanosec/blob/master/docs/README.md) — every document
 
 ## Status
 
-Released as part of `v0.1.0`; the image digest is pinned in the super-repo's
+Released as part of `v0.1.0`; the image digest is pinned in the repository's
 `versions.lock`.
 
 ## Contributing and security
 
-[`CONTRIBUTING.md`](https://gitee.com/kobeyoung81/nanosec/blob/master/CONTRIBUTING.md)
+[`CONTRIBUTING.md`](https://github.com/kobeyoung81/nanosec/blob/master/CONTRIBUTING.md)
 for setup and commit rules; report vulnerabilities privately through
-[`SECURITY.md`](https://gitee.com/kobeyoung81/nanosec/blob/master/SECURITY.md), never
+[`SECURITY.md`](https://github.com/kobeyoung81/nanosec/blob/master/SECURITY.md), never
 in a public issue.
 
 ## License

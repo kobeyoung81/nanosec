@@ -82,20 +82,20 @@ nanoadmin version
 
 ## Docs
 
-- [`docs/MANAGEMENT_PORTAL_DESIGN.md`](https://gitee.com/kobeyoung81/nanosec/blob/master/docs/MANAGEMENT_PORTAL_DESIGN.md) — the screens and roles
-- [`docs/CAPABILITY_UNIFICATION_DESIGN.md`](https://gitee.com/kobeyoung81/nanosec/blob/master/docs/CAPABILITY_UNIFICATION_DESIGN.md) — how models, skills, MCP and tools became one catalogue
-- [`docs/README.md`](https://gitee.com/kobeyoung81/nanosec/blob/master/docs/README.md) — every document
+- [`docs/MANAGEMENT_PORTAL_DESIGN.md`](https://github.com/kobeyoung81/nanosec/blob/master/docs/MANAGEMENT_PORTAL_DESIGN.md) — the screens and roles
+- [`docs/CAPABILITY_UNIFICATION_DESIGN.md`](https://github.com/kobeyoung81/nanosec/blob/master/docs/CAPABILITY_UNIFICATION_DESIGN.md) — how models, skills, MCP and tools became one catalogue
+- [`docs/README.md`](https://github.com/kobeyoung81/nanosec/blob/master/docs/README.md) — every document
 
 ## Status
 
 Released as part of `v0.1.0`; the version of this module is pinned in the
-super-repo's `versions.lock`.
+repository's `versions.lock`.
 
 ## Contributing and security
 
-[`CONTRIBUTING.md`](https://gitee.com/kobeyoung81/nanosec/blob/master/CONTRIBUTING.md)
+[`CONTRIBUTING.md`](https://github.com/kobeyoung81/nanosec/blob/master/CONTRIBUTING.md)
 for setup and commit rules; report vulnerabilities privately through
-[`SECURITY.md`](https://gitee.com/kobeyoung81/nanosec/blob/master/SECURITY.md), never
+[`SECURITY.md`](https://github.com/kobeyoung81/nanosec/blob/master/SECURITY.md), never
 in a public issue.
 
 ## License

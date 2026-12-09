@@ -6,36 +6,30 @@ to contain.
 
 ## Setup
 
-Prerequisites: Go 1.26 (the workspace declares 1.26.2), Git with SSH access to
-Gitee, and optionally Docker with Compose v2 for the containerized stack.
+Prerequisites: Go 1.26 (the module declares 1.26.0), Git with SSH access to
+GitHub, and optionally Docker with Compose v2 for the containerized stack.
 
 ```bash
-git clone --recurse-submodules git@gitee.com:kobeyoung81/nanosec.git
+git clone git@github.com:kobeyoung81/nanosec.git
 cd nanosec
 ./scripts/install-hooks.sh
 ```
 
-The hook verifies that every submodule still builds **standalone** with
-`GOWORK=off` — the pre-commit check exists because a change can pass in the
-workspace and fail in the image build, which does not use `go.work`.
-
-If you cloned without submodules:
-
-```bash
-git submodule update --init --recursive
-```
+The hook builds and vets the module before each commit. There is one module, so a
+change that passes here is a change the image build will also accept.
 
 ## Building and testing
 
-The super-repo has **no `go.mod`** — it only has `go.work`. Run the commands inside
-the module you changed:
+Everything builds from the repository root — there is one module:
 
 ```bash
-cd nanoauth
 go build ./...
 go vet ./...
 go test ./...
 ```
+
+A single service still builds alone (`go build ./nanoauth/...`), because it is a
+package of that module rather than a module of its own.
 
 Tests that need a live MongoDB skip themselves unless `NANOSEC_BUS_DATABASE_URI`
 (or the module's own `*_MONGO_URI`) points at one. Running them against a real
@@ -46,7 +40,8 @@ formatting, the pre-commit hook does.
 
 ## Branches and commits
 
-- Branch from `master`: `feat/xxx`, `fix/xxx`, `docs/xxx`, `chore/xxx`.
+- Branch from `develop`: `feat/xxx`, `fix/xxx`, `docs/xxx`, `chore/xxx`. `master`
+  is the released line and takes pull requests from `develop` only.
 - Commits follow Conventional Commits with a scope that is the module or area:
   `feat(workspace): own the git panel`, `fix(nanobus): clamp the SSE resume point`,
   `docs: describe the account page`.
@@ -68,14 +63,9 @@ formatting, the pre-commit hook does.
 
 ## Changing the protocol
 
-`nanoprotocol` is a Go module with its own tags. The order is fixed:
-
-1. Commit the change in `nanoprotocol`.
-2. Run `./scripts/bump-protocol.sh vX.Y.Z` — it tags the protocol and updates every
-   consumer's `go.mod`.
-3. Commit the `go.mod`/`go.sum` changes in each consumer submodule.
-4. Push the submodules **before** the super-repo, so a super-repo checkout never
-   points at a tag that is not on the remote yet.
+`nanoprotocol` is a package inside this module. Change it and its consumers in the
+same commit — there is no tag to bump, no `go.mod` to update, and no push order to
+respect.
 
 ## Pull requests
 

@@ -67,20 +67,17 @@ All targets share the same model:
 ## 1. Get the Code
 
 ```bash
-git clone --recurse-submodules git@gitee.com:kobeyoung81/nanosec.git
+git clone git@github.com:kobeyoung81/nanosec.git
 cd nanosec
-
-# If you cloned without submodules:
-git submodule update --init --recursive
 ```
 
-The submodules are the services: `nanobus`, `nanoadmin`, `nanoauth`, `nanoportal`,
-`nanogateway`, `nanoagent` (the per-user agent runtime), `nanoprovisioner`,
-`nanoprotocol` (the shared contract library),
-`nanoartifacts` (the work library) and `nanoui` (the Mini Program backend).
+The services are directories of this one repository: `nanobus`, `nanoadmin`,
+`nanoauth`, `nanoportal`, `nanogateway`, `nanoagent` (the per-user agent runtime),
+`nanoprovisioner`, `nanoprotocol` (the shared contract package), `nanoartifacts`
+(the work library) and `nanoui` (the Mini Program backend).
 
-Install the pre-commit hooks (optional but recommended — they check that every
-module still builds with `GOWORK=off`):
+Install the pre-commit hooks (optional but recommended — they build and vet the
+module):
 
 ```bash
 ./scripts/install-hooks.sh

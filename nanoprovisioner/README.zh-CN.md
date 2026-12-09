@@ -79,20 +79,20 @@ Docker 后端要挂 socket（`/var/run/docker.sock`）；Swarm 后端要 manager
 
 ## 文档
 
-- [`docs/DEPLOYMENT.md`](https://gitee.com/kobeyoung81/nanosec/blob/master/docs/DEPLOYMENT.md) —— compose、Swarm、Kubernetes 与隧道容量规则
-- [`docs/ARCHITECTURE.md`](https://gitee.com/kobeyoung81/nanosec/blob/master/docs/ARCHITECTURE.md) —— 它所在的整个平台
-- [`docs/README.md`](https://gitee.com/kobeyoung81/nanosec/blob/master/docs/README.md) —— 全部文档索引
+- [`docs/DEPLOYMENT.md`](https://github.com/kobeyoung81/nanosec/blob/master/docs/DEPLOYMENT.md) —— compose、Swarm、Kubernetes 与隧道容量规则
+- [`docs/ARCHITECTURE.md`](https://github.com/kobeyoung81/nanosec/blob/master/docs/ARCHITECTURE.md) —— 它所在的整个平台
+- [`docs/README.md`](https://github.com/kobeyoung81/nanosec/blob/master/docs/README.md) —— 全部文档索引
 
 ## 状态
 
-随 `v0.1.0` 发布；本模块的版本钉在超仓的 `versions.lock` 里。
+随 `v0.1.0` 发布；本模块的版本钉在本仓的 `versions.lock` 里。
 
 ## 贡献与安全
 
 开发与提交规则见
-[`CONTRIBUTING.md`](https://gitee.com/kobeyoung81/nanosec/blob/master/CONTRIBUTING.md)；
+[`CONTRIBUTING.md`](https://github.com/kobeyoung81/nanosec/blob/master/CONTRIBUTING.md)；
 漏洞请按
-[`SECURITY.md`](https://gitee.com/kobeyoung81/nanosec/blob/master/SECURITY.md) 私下报告，
+[`SECURITY.md`](https://github.com/kobeyoung81/nanosec/blob/master/SECURITY.md) 私下报告，
 不要开公开 issue。
 
 ## 许可证

@@ -75,20 +75,20 @@ root; its request domain must point at this backend's HTTPS address.
 
 ## Docs
 
-- [`docs/WECHAT_MINI_PROGRAM_DESIGN.md`](https://gitee.com/kobeyoung81/nanosec/blob/master/docs/WECHAT_MINI_PROGRAM_DESIGN.md) — the client, its screens and the login flow
-- [`docs/ACCOUNT_MANAGEMENT_DESIGN.md`](https://gitee.com/kobeyoung81/nanosec/blob/master/docs/ACCOUNT_MANAGEMENT_DESIGN.md) — accounts and channel links
-- [`docs/README.md`](https://gitee.com/kobeyoung81/nanosec/blob/master/docs/README.md) — every document
+- [`docs/WECHAT_MINI_PROGRAM_DESIGN.md`](https://github.com/kobeyoung81/nanosec/blob/master/docs/WECHAT_MINI_PROGRAM_DESIGN.md) — the client, its screens and the login flow
+- [`docs/ACCOUNT_MANAGEMENT_DESIGN.md`](https://github.com/kobeyoung81/nanosec/blob/master/docs/ACCOUNT_MANAGEMENT_DESIGN.md) — accounts and channel links
+- [`docs/README.md`](https://github.com/kobeyoung81/nanosec/blob/master/docs/README.md) — every document
 
 ## Status
 
 Released as part of `v0.1.0`; the version of this module is pinned in the
-super-repo's `versions.lock`.
+repository's `versions.lock`.
 
 ## Contributing and security
 
-[`CONTRIBUTING.md`](https://gitee.com/kobeyoung81/nanosec/blob/master/CONTRIBUTING.md)
+[`CONTRIBUTING.md`](https://github.com/kobeyoung81/nanosec/blob/master/CONTRIBUTING.md)
 for setup and commit rules; report vulnerabilities privately through
-[`SECURITY.md`](https://gitee.com/kobeyoung81/nanosec/blob/master/SECURITY.md), never
+[`SECURITY.md`](https://github.com/kobeyoung81/nanosec/blob/master/SECURITY.md), never
 in a public issue.
 
 ## License

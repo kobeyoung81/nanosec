@@ -64,7 +64,7 @@ fi
 echo "L1 source: $SRC_ARGS (workdir $SRC_DIR)"
 echo "diag in container:"
 docker run --rm --entrypoint sh $SRC_ARGS -w "$SRC_DIR" "$L1_IMAGE" \
-  -c 'pwd; ls | head -3; echo "gomod=$(go env GOMOD)"; find . -maxdepth 2 -name "*.go" | head -3' 2>&1 | sed 's/^/diag c: /' || true
+  -c 'echo "go=$(command -v go)"; go version; go env GO111MODULE GOFLAGS GOWORK GOPATH; echo "list:"; go list ./... 2>&1 | head -5' 2>&1 | sed 's/^/diag c: /' || true
 
 run_l1() {
   docker run --rm --entrypoint sh $SRC_ARGS \

@@ -64,7 +64,7 @@ fi
 echo "L1 source: $SRC_ARGS (workdir $SRC_DIR)"
 echo "diag in container:"
 docker run --rm --entrypoint sh $SRC_ARGS -w "$SRC_DIR" "$L1_IMAGE" \
-  -c 'echo "go=$(command -v go)"; go version; go env GO111MODULE GOFLAGS GOWORK GOPATH; echo "list:"; go list ./... 2>&1 | head -5' 2>&1 | sed 's/^/diag c: /' || true
+  -c 'id; ls -ld /src /src/nanoprotocol; head -2 go.mod; echo "list-dot:"; go list . 2>&1 | head -5; echo "list-pkg:"; go list ./nanoprotocol 2>&1 | head -5' 2>&1 | sed 's/^/diag c: /' || true
 
 run_l1() {
   docker run --rm --entrypoint sh $SRC_ARGS \

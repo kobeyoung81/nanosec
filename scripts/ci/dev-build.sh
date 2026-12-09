@@ -65,6 +65,9 @@ if ! docker run --rm --entrypoint sh $SRC_ARGS "$L1_IMAGE" -c 'test -f /src/go.m
 fi
 echo "L1 source: $SRC_ARGS (workdir $SRC_DIR)"
 
+echo "diag: ls /src: $(ls -1 | wc -l) entries; nanoprotocol: $(ls -1 nanoprotocol | head -3 | tr '\n' ' ')"
+echo "diag: tracked=$(git ls-files | wc -l) gofiles=$(git ls-files '*.go' | wc -l) gowork=$(ls go.work 2>/dev/null || echo none)"
+
 run_l1() {
   docker run --rm --entrypoint sh $SRC_ARGS \
     -v nanosec-gomod:/root/go/pkg/mod \

@@ -1,0 +1,318 @@
+package service
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+
+	"go.mongodb.org/mongo-driver/v2/bson"
+
+	"github.com/kobeyoung81/nanosec/nanobusiness/internal/engine"
+	"github.com/kobeyoung81/nanosec/nanobusiness/internal/spec"
+	"github.com/kobeyoung81/nanosec/nanobusiness/internal/store"
+)
+
+// BlockReason is the machine shape of "why this task cannot move". The panels
+// turn Code + Params into one sentence from the shell's locales, so the internal
+// code never reaches the screen; Text is the same sentence for API consumers
+// (logs, the agent brief) that have no locale.
+type BlockReason struct {
+	Code   string         `json:"code"`
+	Params map[string]any `json:"params,omitempty"`
+	Text   string         `json:"text"`
+}
+
+// TaskFacts is what a reason needs beyond the task row: asset revisions in this
+// instance, and which of them this task produced.
+type TaskFacts struct {
+	Revision map[string]int             // asset -> highest revision in the instance
+	Produced map[string]map[string]bool // asset -> task id -> produced a revision
+	// Bound marks the assets this instance has a read address for. An input
+	// asset with no produced revision is still readable through it (revision 0),
+	// which is what keeps a "read the existing PRD" task from being blocked.
+	Bound     map[string]bool
+	StartedAt time.Time
+}
+
+// ReasonFor answers why a task is where it is. It returns nil when the task is
+// claimable (ready, nothing overdue) or finished: "no reason" is not an error.
+func ReasonFor(t *store.Task, def *spec.Task, wf spec.Workflow, facts TaskFacts, now time.Time) *BlockReason {
+	if t == nil || def == nil {
+		return nil
+	}
+	if t.State == store.TaskCompleted || t.State == store.TaskFailed || t.State == store.TaskSkipped {
+		// A finished task can still be unknown: its evaluator is not registered,
+		// so "done" was never judged. That is the one post-completion reason.
+		if t.State == store.TaskCompleted && def.Intent.Evaluator != "" {
+			if _, ok := engine.Registry()[evaluatorID(def.Intent.Evaluator)]; !ok {
+				return &BlockReason{Code: "intent_unknown", Params: map[string]any{"evidence": def.Intent.Evaluator},
+					Text: fmt.Sprintf("无法判定：缺少能执行的评估器 %s", def.Intent.Evaluator)}
+			}
+		}
+		return nil
+	}
+	if r := breachReason(t, def, facts, now); r != nil {
+		return r
+	}
+	switch t.State {
+	case store.TaskReady:
+		return nil
+	case store.TaskInProgress:
+		if r := outputsReason(t, def, facts); r != nil {
+			return r
+		}
+		return nil
+	}
+	// Everything else is pending: either the join is not complete or the reads
+	// are not there yet.
+	if r := joinReason(t, wf); r != nil {
+		return r
+	}
+	if r := inputsReason(t, def, facts); r != nil {
+		return r
+	}
+	return &BlockReason{Code: "waiting_join", Params: map[string]any{"upstream": []string{}},
+		Text: "在等：上游任务"}
+}
+
+func evaluatorID(expr string) string {
+	if i := strings.IndexByte(expr, ':'); i > 0 {
+		return expr[:i]
+	}
+	return expr
+}
+
+func breachReason(t *store.Task, def *spec.Task, facts TaskFacts, now time.Time) *BlockReason {
+	if def.Commitment == nil || def.Commitment.Due == "" {
+		return nil
+	}
+	due, ok := parseDue(def.Commitment.Due, facts.StartedAt)
+	if !ok || now.Before(due) {
+		return nil
+	}
+	hours := int(now.Sub(due).Hours())
+	owner := "负责人"
+	if len(def.Commitment.Escalation) > 0 {
+		owner = strings.TrimPrefix(def.Commitment.Escalation[0], "role:")
+	}
+	return &BlockReason{
+		Code:   "commitment_breached",
+		Params: map[string]any{"hours": hours, "owner": owner},
+		Text:   fmt.Sprintf("已超期 %d 小时，已通知 %s", hours, owner),
+	}
+}
+
+// joinReason reports an incomplete join. `all` is the default, which is what the
+// design's deadlock warning is about: a task with a revise inbound and join=all
+// waits forever.
+func joinReason(t *store.Task, wf spec.Workflow) *BlockReason {
+	var inbound []string
+	for _, tr := range wf.Transitions {
+		if tr.Activate == t.Key {
+			inbound = append(inbound, tr.ID)
+		}
+	}
+	if len(inbound) == 0 {
+		return nil
+	}
+	arrived := map[string]bool{}
+	for _, id := range t.Arrivals {
+		arrived[id] = true
+	}
+	need := len(inbound)
+	if t.JoinStrategy == "any" {
+		if len(arrived) > 0 {
+			return nil
+		}
+		need = 1
+	}
+	if t.JoinStrategy == "n_of" && t.JoinK > 0 {
+		need = t.JoinK
+	} else if t.JoinStrategy == "n_of" {
+		need = 1
+	}
+	if len(arrived) >= need {
+		return nil
+	}
+	var missing []string
+	for _, tr := range wf.Transitions {
+		if tr.Activate != t.Key || arrived[tr.ID] {
+			continue
+		}
+		if tr.On.Node != "" {
+			missing = append(missing, tr.On.Node)
+		}
+	}
+	for _, s := range t.Arrivals {
+		_ = s
+	}
+	if len(missing) == 0 {
+		missing = []string{"上游"}
+	}
+	return &BlockReason{Code: "waiting_join", Params: map[string]any{"upstream": missing},
+		Text: "在等：" + strings.Join(missing, "、")}
+}
+
+func inputsReason(t *store.Task, def *spec.Task, facts TaskFacts) *BlockReason {
+	for _, ref := range def.Reads {
+		if ref.Required != nil && !*ref.Required {
+			continue
+		}
+		// A pinned revision means "this run must produce at least that number";
+		// without one, a bound starting point or any produced revision is enough.
+		if ref.Revision != nil && *ref.Revision > 0 {
+			if facts.Revision[ref.Asset] < *ref.Revision {
+				return &BlockReason{Code: "inputs_missing",
+					Params: map[string]any{"asset": ref.Asset, "version": *ref.Revision},
+					Text:   fmt.Sprintf("缺 %s（要求第 %d 版以上）", ref.Asset, *ref.Revision)}
+			}
+			continue
+		}
+		if facts.Bound[ref.Asset] || facts.Revision[ref.Asset] > 0 {
+			continue
+		}
+		return &BlockReason{Code: "inputs_missing",
+			Params: map[string]any{"asset": ref.Asset, "version": 1},
+			Text:   fmt.Sprintf("缺 %s（还没有内容，也没有绑定）", ref.Asset)}
+	}
+	return nil
+}
+
+func outputsReason(t *store.Task, def *spec.Task, facts TaskFacts) *BlockReason {
+	var missing []string
+	for _, ref := range def.Writes {
+		if !facts.Produced[ref.Asset][t.ID] {
+			missing = append(missing, ref.Asset)
+		}
+	}
+	if len(missing) == 0 {
+		return nil
+	}
+	return &BlockReason{Code: "outputs_missing", Params: map[string]any{"assets": missing},
+		Text: "还差 " + strings.Join(missing, "、") + " 未提交"}
+}
+
+// ReasonAction is the one word the row's button carries for a reason.
+func ReasonAction(code string) string {
+	switch code {
+	case "waiting_join":
+		return "查看上游"
+	case "inputs_missing":
+		return "去补资产"
+	case "outputs_missing":
+		return "去提交"
+	case "intent_unknown":
+		return "补充证据"
+	case "commitment_breached":
+		return "升级 / 转派"
+	}
+	return "去处理"
+}
+
+// parseDue reads the ISO-8601 duration the spec allows (P1D, PT2H, PT1H30M).
+func parseDue(in string, from time.Time) (time.Time, bool) {
+	if from.IsZero() {
+		from = time.Now().UTC()
+	}
+	s := strings.TrimSpace(strings.ToUpper(in))
+	if s == "" {
+		return time.Time{}, false
+	}
+	days := 0
+	rest := s
+	if strings.HasPrefix(s, "P") {
+		rest = s[1:]
+		if i := strings.Index(rest, "T"); i >= 0 {
+			days = leadingNumber(rest[:i])
+			rest = rest[i+1:]
+		} else {
+			days = leadingNumber(rest)
+			rest = ""
+		}
+	}
+	hours := 0
+	minutes := 0
+	for rest != "" {
+		n := leadingNumber(rest)
+		unit := ""
+		for i, r := range rest {
+			if r < '0' || r > '9' {
+				unit = string(r)
+				rest = rest[i+1:]
+				break
+			}
+			if i == len(rest)-1 {
+				rest = ""
+			}
+		}
+		switch unit {
+		case "H":
+			hours = n
+		case "M":
+			minutes = n
+		case "S":
+			// seconds do not change a sentence that says "hours"
+		default:
+			return time.Time{}, false
+		}
+	}
+	if days == 0 && hours == 0 && minutes == 0 {
+		return time.Time{}, false
+	}
+	return from.Add(time.Duration(days)*24*time.Hour + time.Duration(hours)*time.Hour + time.Duration(minutes)*time.Minute), true
+}
+
+func leadingNumber(s string) int {
+	i := 0
+	for i < len(s) && s[i] >= '0' && s[i] <= '9' {
+		i++
+	}
+	n, _ := strconv.Atoi(s[:i])
+	return n
+}
+
+// factsFor reads one instance's asset ledger into the shape ReasonFor wants.
+func (s *Service) factsFor(ctx context.Context, wf *store.Workflow) (TaskFacts, error) {
+	out := TaskFacts{
+		Revision: map[string]int{}, Produced: map[string]map[string]bool{},
+		Bound: map[string]bool{}, StartedAt: wf.StartedAt,
+	}
+	for asset, b := range wf.AssetBindings {
+		if b.Read != nil {
+			out.Bound[asset] = true
+		}
+	}
+	rows, err := s.revisions(ctx, wf.ID)
+	if err != nil {
+		return out, err
+	}
+	for _, r := range rows {
+		if r.Revision > out.Revision[r.Asset] {
+			out.Revision[r.Asset] = r.Revision
+		}
+		if out.Produced[r.Asset] == nil {
+			out.Produced[r.Asset] = map[string]bool{}
+		}
+		out.Produced[r.Asset][r.Task] = true
+	}
+	return out, nil
+}
+
+// workflowSpec loads the definition an instance is pinned to.
+func (s *Service) workflowSpec(ctx context.Context, wf *store.Workflow) (spec.Workflow, error) {
+	var wfSpec spec.Workflow
+	if wf.VersionID == "" {
+		return wfSpec, ErrNotPublished
+	}
+	var v WorkflowVersion
+	if err := s.DB.Collection("bu_workflow_versions").FindOne(ctx, bson.M{"_id": wf.VersionID}).Decode(&v); err != nil {
+		return wfSpec, err
+	}
+	if err := json.Unmarshal(v.Spec, &wfSpec); err != nil {
+		return wfSpec, err
+	}
+	return wfSpec, nil
+}

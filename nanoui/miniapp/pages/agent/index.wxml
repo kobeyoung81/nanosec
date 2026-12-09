@@ -1,0 +1,12 @@
+<view class="page">
+  <view class="card">
+    <view class="title">Binding agent</view>
+    <view>Binding: {{bindingType}}</view>
+    <view class="muted">Runtime status: {{runtimeStatus}}</view>
+  </view>
+
+  <view class="card">
+    <view class="title">Preferences</view>
+    <view class="muted">Binding-scoped agent preferences will be managed here.</view>
+  </view>
+</view>

@@ -1,0 +1,123 @@
+{
+  "business_unit": {
+    "id": "join-all-revise",
+    "name": "死锁样例",
+    "version": "1.0.0",
+    "description": "P2 有 revise 入向却写 join:all，发布必须被 W-3 挡住",
+    "parameters": [],
+    "roles": [
+      {
+        "id": "r",
+        "name": "执行者",
+        "kind": "human",
+        "description": "做事",
+        "default_prompt": "按职责完成"
+      }
+    ],
+    "assets": [
+      {
+        "id": "a",
+        "name": "A",
+        "description": "A",
+        "scope": "unit"
+      }
+    ],
+    "workflows": [
+      {
+        "id": "delivery",
+        "name": "交付",
+        "description": "一条会死锁的最小流程",
+        "intent": {
+          "desired": "交付完成",
+          "acceptance": "intent:done",
+          "evaluator": "evaluator:done"
+        },
+        "tasks": [
+          {
+            "id": "P1",
+            "title": "准备",
+            "preset": "execute",
+            "grant": "role:r",
+            "intent": "准备完",
+            "writes": [
+              {
+                "asset": "a"
+              }
+            ]
+          },
+          {
+            "id": "P2",
+            "title": "评审",
+            "preset": "review",
+            "grant": "role:r",
+            "intent": "评审完",
+            "join": {
+              "strategy": "all"
+            }
+          },
+          {
+            "id": "P3",
+            "title": "复审",
+            "preset": "review",
+            "grant": "role:r",
+            "intent": "复审完"
+          }
+        ],
+        "transitions": [
+          {
+            "id": "t1",
+            "on": {
+              "type": "workflow.started"
+            },
+            "activate": "P1"
+          },
+          {
+            "id": "t2",
+            "on": {
+              "type": "task.completed",
+              "node": "P1",
+              "outcome": "done"
+            },
+            "activate": "P2"
+          },
+          {
+            "id": "t3",
+            "on": {
+              "type": "task.completed",
+              "node": "P2",
+              "outcome": "approved"
+            },
+            "activate": "$end"
+          },
+          {
+            "id": "t4",
+            "on": {
+              "type": "task.completed",
+              "node": "P2",
+              "outcome": "revise"
+            },
+            "activate": "P3"
+          },
+          {
+            "id": "t5",
+            "on": {
+              "type": "task.completed",
+              "node": "P3",
+              "outcome": "approved"
+            },
+            "activate": "P2"
+          },
+          {
+            "id": "t6",
+            "on": {
+              "type": "task.completed",
+              "node": "P3",
+              "outcome": "revise"
+            },
+            "activate": "P2"
+          }
+        ]
+      }
+    ]
+  }
+}

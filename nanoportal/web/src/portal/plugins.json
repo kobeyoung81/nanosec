@@ -1,0 +1,35 @@
+{
+  "contract": 1,
+  "plugins": {
+    "shell": {
+      "impl": "@nanosec/portal-ui",
+      "panels": [
+        "agents",
+        "chat",
+        "files",
+        "terminal",
+        "user-config"
+      ]
+    },
+    "nanoartifacts": {
+      "impl": "@nanosec/nanoartifacts-ui",
+      "manifest": "/nanoartifacts/plugin.json"
+    },
+    "auth": {
+      "impl": "@nanosec/auth-ui",
+      "manifest": "/plugins/auth/plugin.json"
+    },
+    "admin": {
+      "impl": "@nanosec/admin-ui",
+      "manifest": "/plugins/admin/plugin.json"
+    },
+    "workspace": {
+      "impl": "@nanosec/workspace-ui",
+      "manifest": "/plugins/workspace/plugin.json"
+    },
+    "business": {
+      "impl": "@nanosec/business-ui",
+      "manifest": "/plugins/business/plugin.json"
+    }
+  }
+}

@@ -1,0 +1,248 @@
+package store
+
+import (
+	"errors"
+	"sync"
+	"time"
+)
+
+// Errors the callers branch on. They are the only two: a conflict means "someone
+// else moved first, re-read", not a failure.
+var (
+	ErrConflict = errors.New("store: conflict")
+	ErrNotFound = errors.New("store: not found")
+)
+
+// Port is the whole persistence surface the module needs. The MongoDB
+// implementation maps each method to one or two operations; the in-memory one
+// below is what the tests drive.
+type Port interface {
+	InsertWorkflow(w *Workflow) error
+	LoadWorkflow(id string) (*Workflow, bool)
+	NextSeq(workflowID string) (int64, error)
+
+	InsertTask(t *Task) error
+	LoadTask(id string) (*Task, bool)
+	ListTasks(match func(*Task) bool) []*Task
+	CASUpdateTask(id, expectState string, expectSeq int64, mutate func(*Task)) error
+
+	AppendEvent(ev *Event) (bool, error) // false when the id already exists
+	MarkEventApplied(id string, at time.Time) error
+	Unapplied(workflowID string, olderThan time.Time) []*Event
+	Events(workflowID string) []*Event
+	CompleteWorkflow(id string, expectSeq int64, at time.Time) error
+	SetWorkflowState(id string, expectSeq int64, state string, at time.Time) error
+}
+
+// MemPort is the in-memory Port. It is not a toy: the compare-and-set window is
+// protected by one mutex, exactly the atomicity a single MongoDB document gives,
+// so the concurrency tests exercise the same protocol the real backend must
+// implement.
+type MemPort struct {
+	mu        sync.Mutex
+	workflows map[string]*Workflow
+	tasks     map[string]*Task
+	events    map[string]*Event
+	order     []string
+}
+
+// NewMemPort returns an empty in-memory backend.
+func NewMemPort() *MemPort {
+	return &MemPort{
+		workflows: map[string]*Workflow{},
+		tasks:     map[string]*Task{},
+		events:    map[string]*Event{},
+	}
+}
+
+func (m *MemPort) InsertWorkflow(w *Workflow) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, ok := m.workflows[w.ID]; ok {
+		return ErrConflict
+	}
+	cp := *w
+	m.workflows[w.ID] = &cp
+	return nil
+}
+
+func (m *MemPort) LoadWorkflow(id string) (*Workflow, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	w, ok := m.workflows[id]
+	if !ok {
+		return nil, false
+	}
+	cp := *w
+	return &cp, true
+}
+
+// NextSeq allocates the next event number for one workflow. It is a single
+// atomic increment; a gap is allowed (the event may fail to insert), a repeat is
+// not.
+func (m *MemPort) NextSeq(workflowID string) (int64, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	w, ok := m.workflows[workflowID]
+	if !ok {
+		return 0, ErrNotFound
+	}
+	w.Seq++
+	return w.Seq, nil
+}
+
+func (m *MemPort) InsertTask(t *Task) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, ok := m.tasks[t.ID]; ok {
+		return ErrConflict
+	}
+	cp := cloneTask(t)
+	m.tasks[t.ID] = cp
+	return nil
+}
+
+func (m *MemPort) LoadTask(id string) (*Task, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	t, ok := m.tasks[id]
+	if !ok {
+		return nil, false
+	}
+	return cloneTask(t), true
+}
+
+func (m *MemPort) ListTasks(match func(*Task) bool) []*Task {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []*Task
+	for _, t := range m.tasks {
+		if match(t) {
+			out = append(out, cloneTask(t))
+		}
+	}
+	return out
+}
+
+func (m *MemPort) CASUpdateTask(id, expectState string, expectSeq int64, mutate func(*Task)) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	t, ok := m.tasks[id]
+	if !ok {
+		return ErrNotFound
+	}
+	if t.State != expectState || t.Seq != expectSeq {
+		return ErrConflict
+	}
+	mutate(t)
+	t.Seq++
+	return nil
+}
+
+func (m *MemPort) AppendEvent(ev *Event) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, ok := m.events[ev.ID]; ok {
+		return false, nil
+	}
+	cp := *ev
+	m.events[ev.ID] = &cp
+	m.order = append(m.order, ev.ID)
+	return true, nil
+}
+
+func (m *MemPort) MarkEventApplied(id string, at time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	ev, ok := m.events[id]
+	if !ok {
+		return ErrNotFound
+	}
+	ev.Applied = true
+	t := at
+	ev.AppliedAt = &t
+	return nil
+}
+
+func (m *MemPort) Unapplied(workflowID string, olderThan time.Time) []*Event {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []*Event
+	for _, id := range m.order {
+		ev := m.events[id]
+		if ev.WorkflowID != workflowID || ev.Applied {
+			continue
+		}
+		if ev.At.After(olderThan) {
+			continue
+		}
+		cp := *ev
+		out = append(out, &cp)
+	}
+	return out
+}
+
+func (m *MemPort) Events(workflowID string) []*Event {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []*Event
+	for _, id := range m.order {
+		ev := m.events[id]
+		if ev.WorkflowID != workflowID {
+			continue
+		}
+		cp := *ev
+		out = append(out, &cp)
+	}
+	return out
+}
+
+func (m *MemPort) CompleteWorkflow(id string, expectSeq int64, at time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	w, ok := m.workflows[id]
+	if !ok {
+		return ErrNotFound
+	}
+	if w.Seq != expectSeq {
+		return ErrConflict
+	}
+	w.State = "completed"
+	t := at
+	w.EndedAt = &t
+	return nil
+}
+
+// SetWorkflowState is the cancel path: the instance stops where it is, and the
+// ledger keeps every event that already happened.
+func (m *MemPort) SetWorkflowState(id string, expectSeq int64, state string, at time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	w, ok := m.workflows[id]
+	if !ok {
+		return ErrNotFound
+	}
+	if w.Seq != expectSeq {
+		return ErrConflict
+	}
+	w.State = state
+	t := at
+	w.EndedAt = &t
+	return nil
+}
+
+func cloneTask(t *Task) *Task {
+	cp := *t
+	if t.LeaseUntil != nil {
+		l := *t.LeaseUntil
+		cp.LeaseUntil = &l
+	}
+	cp.Arrivals = append([]string(nil), t.Arrivals...)
+	if t.ReadsPinned != nil {
+		cp.ReadsPinned = make(map[string]int, len(t.ReadsPinned))
+		for k, v := range t.ReadsPinned {
+			cp.ReadsPinned[k] = v
+		}
+	}
+	return &cp
+}

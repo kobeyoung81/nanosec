@@ -1,0 +1,372 @@
+/*
+ * Layer order, declared before anything is imported.
+ *
+ * `plugin` sits between the components layer and `utilities`: a plugin's
+ * stylesheet ships its own copy of the utility classes Tailwind emits for *its*
+ * sources, and that copy is appended to <head> after this file. Same layer plus
+ * same specificity means the later file wins, and a media query adds no
+ * specificity — so a bare `.hidden` from a plugin used to beat this sheet's
+ * `.sm\:block`, and every `hidden sm:block` / `hidden md:flex` stayed hidden on
+ * a desktop. Putting plugin rules one layer lower restores the shell's variants
+ * while still letting a plugin emit classes this sheet never had.
+ */
+@layer theme, base, components, plugin, utilities;
+
+@import 'tailwindcss';
+@import './styles/tokens.structure.css';
+@import './styles/tokens.palette.css';
+@import './styles/primitives.css';
+
+@plugin "@tailwindcss/typography";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-danger: var(--danger);
+  --color-info: var(--info);
+  --color-user-message: var(--user-message-bg);
+  --color-user-message-foreground: var(--user-message-fg);
+  --color-user-message-border: var(--user-message-border);
+
+  /* 2026-11 主题升级（石墨办公）：新增的语义面。
+     全部是不透明色，避免 Tailwind v4 的 /NN 在 Chrome < 111 上退化成实色。 */
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-border-subtle: var(--border-subtle);
+  --color-border-strong: var(--border-strong);
+  --color-primary-weak: var(--primary-weak);
+  --color-sidebar: var(--sidebar);
+  --color-chart-bar: var(--chart-bar);
+
+  --radius-sm: var(--ui-radius-sm);
+  --radius-md: var(--ui-radius-md);
+  --radius-lg: var(--ui-radius-lg);
+  --radius-xl: var(--ui-radius-xl);
+}
+
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  body {
+    @apply bg-background text-foreground antialiased;
+    font-family:
+      Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Color Emoji',
+      sans-serif;
+    font-feature-settings: 'rlig' 1, 'calt' 1;
+  }
+
+  #root {
+    min-height: 100vh;
+  }
+}
+
+/*
+ * Legacy browser support (Chrome < 111, Safari < 16.4, Firefox < 113):
+ * `color-mix()` is unsupported there, so Tailwind's /NN opacity modifiers for
+ * theme tokens fall back to the fully-opaque base color. These un-layered
+ * rules (wrapped in a @supports guard so modern browsers are unaffected)
+ * restore the intended translucent tints. The list has to cover every
+ * modifier the sources use; legacyColorFallbacks.test.ts enforces that.
+ */
+@supports not (color: color-mix(in srgb, red, blue)) {
+  .bg-primary\/5 { background-color: rgb(37 99 235 / 0.05); }
+  .dark .bg-primary\/5 { background-color: rgb(91 155 255 / 0.05); }
+
+  .bg-primary\/10 { background-color: rgb(37 99 235 / 0.1); }
+  .dark .bg-primary\/10 { background-color: rgb(91 155 255 / 0.1); }
+
+  .bg-primary\/15 { background-color: rgb(37 99 235 / 0.15); }
+  .dark .bg-primary\/15 { background-color: rgb(91 155 255 / 0.15); }
+
+  .bg-primary\/80 { background-color: rgb(37 99 235 / 0.8); }
+  .dark .bg-primary\/80 { background-color: rgb(91 155 255 / 0.8); }
+
+  .hover\:bg-primary\/90:hover { background-color: rgb(37 99 235 / 0.9); }
+  .dark .hover\:bg-primary\/90:hover { background-color: rgb(91 155 255 / 0.9); }
+
+  .hover\:bg-secondary\/80:hover { background-color: rgb(245 248 252 / 0.8); }
+  .dark .hover\:bg-secondary\/80:hover { background-color: rgb(28 38 52 / 0.8); }
+
+  .bg-destructive\/10 { background-color: rgb(217 45 32 / 0.1); }
+  .dark .bg-destructive\/10 { background-color: rgb(255 107 107 / 0.1); }
+
+  .hover\:bg-destructive\/90:hover { background-color: rgb(217 45 32 / 0.9); }
+  .dark .hover\:bg-destructive\/90:hover { background-color: rgb(255 107 107 / 0.9); }
+
+  .bg-muted\/30 { background-color: rgb(245 248 252 / 0.3); }
+  .dark .bg-muted\/30 { background-color: rgb(28 38 52 / 0.3); }
+
+  .bg-muted\/50 { background-color: rgb(245 248 252 / 0.5); }
+  .dark .bg-muted\/50 { background-color: rgb(28 38 52 / 0.5); }
+
+  .hover\:bg-muted\/50:hover { background-color: rgb(245 248 252 / 0.5); }
+  .dark .hover\:bg-muted\/50:hover { background-color: rgb(28 38 52 / 0.5); }
+
+  .bg-success\/15 { background-color: rgb(14 138 95 / 0.15); }
+  .dark .bg-success\/15 { background-color: rgb(61 214 140 / 0.15); }
+
+  .bg-success\/60 { background-color: rgb(14 138 95 / 0.6); }
+  .dark .bg-success\/60 { background-color: rgb(61 214 140 / 0.6); }
+
+  .bg-warning\/15 { background-color: rgb(180 83 9 / 0.15); }
+  .dark .bg-warning\/15 { background-color: rgb(245 181 68 / 0.15); }
+
+  .bg-danger\/15 { background-color: rgb(217 45 32 / 0.15); }
+  .dark .bg-danger\/15 { background-color: rgb(255 107 107 / 0.15); }
+
+  .bg-info\/15 { background-color: rgb(29 78 216 / 0.15); }
+  .dark .bg-info\/15 { background-color: rgb(99 168 255 / 0.15); }
+
+  .bg-background\/80 { background-color: rgb(238 242 247 / 0.8); }
+  .dark .bg-background\/80 { background-color: rgb(7 11 18 / 0.8); }
+
+  .hover\:border-primary\/40:hover { border-color: rgb(37 99 235 / 0.4); }
+  .dark .hover\:border-primary\/40:hover { border-color: rgb(91 155 255 / 0.4); }
+
+  .border-destructive\/30 { border-color: rgb(217 45 32 / 0.3); }
+  .dark .border-destructive\/30 { border-color: rgb(255 107 107 / 0.3); }
+
+  .hover\:bg-primary\/20:hover { background-color: rgb(37 99 235 / 0.2); }
+  .dark .hover\:bg-primary\/20:hover { background-color: rgb(91 155 255 / 0.2); }
+
+  .active\:bg-primary\/40:active { background-color: rgb(37 99 235 / 0.4); }
+  .dark .active\:bg-primary\/40:active { background-color: rgb(91 155 255 / 0.4); }
+
+  .bg-black\/20 { background-color: rgb(0 0 0 / 0.2); }
+
+  /* Every colour/NN the sources actually use (checked 2026-10-19), generated
+     from the token values above and grouped by utility. Keep the block
+     complete: src/lib/legacyColorFallbacks.test.ts fails when a class in use
+     has no rule here, and on these engines the missing rule means the fully
+     opaque colour. */
+
+  /* backgrounds */
+  .bg-accent\/20 { background-color: rgb(226 232 240 / 0.2); }
+  .dark .bg-accent\/20 { background-color: rgb(29 42 59 / 0.2); }
+  .bg-background\/70 { background-color: rgb(238 242 247 / 0.7); }
+  .dark .bg-background\/70 { background-color: rgb(7 11 18 / 0.7); }
+  .bg-card\/40 { background-color: rgb(255 255 255 / 0.4); }
+  .dark .bg-card\/40 { background-color: rgb(20 28 40 / 0.4); }
+  .bg-card\/50 { background-color: rgb(255 255 255 / 0.5); }
+  .dark .bg-card\/50 { background-color: rgb(20 28 40 / 0.5); }
+  .bg-card\/60 { background-color: rgb(255 255 255 / 0.6); }
+  .dark .bg-card\/60 { background-color: rgb(20 28 40 / 0.6); }
+  .bg-destructive\/15 { background-color: rgb(217 45 32 / 0.15); }
+  .dark .bg-destructive\/15 { background-color: rgb(255 107 107 / 0.15); }
+  .bg-destructive\/20 { background-color: rgb(217 45 32 / 0.2); }
+  .dark .bg-destructive\/20 { background-color: rgb(255 107 107 / 0.2); }
+  .bg-destructive\/70 { background-color: rgb(217 45 32 / 0.7); }
+  .dark .bg-destructive\/70 { background-color: rgb(255 107 107 / 0.7); }
+  .bg-muted-foreground\/40 { background-color: rgb(76 92 114 / 0.4); }
+  .dark .bg-muted-foreground\/40 { background-color: rgb(169 183 200 / 0.4); }
+  .bg-muted-foreground\/70 { background-color: rgb(76 92 114 / 0.7); }
+  .dark .bg-muted-foreground\/70 { background-color: rgb(169 183 200 / 0.7); }
+  .bg-muted\/20 { background-color: rgb(245 248 252 / 0.2); }
+  .dark .bg-muted\/20 { background-color: rgb(28 38 52 / 0.2); }
+  .bg-muted\/40 { background-color: rgb(245 248 252 / 0.4); }
+  .dark .bg-muted\/40 { background-color: rgb(28 38 52 / 0.4); }
+  .bg-muted\/60 { background-color: rgb(245 248 252 / 0.6); }
+  .dark .bg-muted\/60 { background-color: rgb(28 38 52 / 0.6); }
+  .bg-primary\/20 { background-color: rgb(37 99 235 / 0.2); }
+  .dark .bg-primary\/20 { background-color: rgb(91 155 255 / 0.2); }
+  .bg-success\/10 { background-color: rgb(14 138 95 / 0.1); }
+  .dark .bg-success\/10 { background-color: rgb(61 214 140 / 0.1); }
+  .bg-warning\/10 { background-color: rgb(180 83 9 / 0.1); }
+  .dark .bg-warning\/10 { background-color: rgb(245 181 68 / 0.1); }
+  .hover\:bg-accent\/60:hover { background-color: rgb(231 237 246 / 0.6); }
+  .dark .hover\:bg-accent\/60:hover { background-color: rgb(29 42 59 / 0.6); }
+  .hover\:bg-destructive\/10:hover { background-color: rgb(217 45 32 / 0.1); }
+  .dark .hover\:bg-destructive\/10:hover { background-color: rgb(255 107 107 / 0.1); }
+  .hover\:bg-muted-foreground\/30:hover { background-color: rgb(76 92 114 / 0.3); }
+  .dark .hover\:bg-muted-foreground\/30:hover { background-color: rgb(169 183 200 / 0.3); }
+  .hover\:bg-primary\/10:hover { background-color: rgb(37 99 235 / 0.1); }
+  .dark .hover\:bg-primary\/10:hover { background-color: rgb(91 155 255 / 0.1); }
+  .active\:bg-primary\/20:active { background-color: rgb(37 99 235 / 0.2); }
+  .dark .active\:bg-primary\/20:active { background-color: rgb(91 155 255 / 0.2); }
+  .focus-visible\:bg-primary\/20:focus-visible { background-color: rgb(37 99 235 / 0.2); }
+  .dark .focus-visible\:bg-primary\/20:focus-visible { background-color: rgb(91 155 255 / 0.2); }
+
+  /* borders */
+  .border-border\/50 { border-color: rgb(210 218 230 / 0.5); }
+  .dark .border-border\/50 { border-color: rgb(51 69 92 / 0.5); }
+  .border-border\/70 { border-color: rgb(210 218 230 / 0.7); }
+  .dark .border-border\/70 { border-color: rgb(51 69 92 / 0.7); }
+  .border-muted-foreground\/30 { border-color: rgb(76 92 114 / 0.3); }
+  .dark .border-muted-foreground\/30 { border-color: rgb(169 183 200 / 0.3); }
+  .border-primary\/40 { border-color: rgb(37 99 235 / 0.4); }
+  .dark .border-primary\/40 { border-color: rgb(91 155 255 / 0.4); }
+  .border-primary\/70 { border-color: rgb(37 99 235 / 0.7); }
+  .dark .border-primary\/70 { border-color: rgb(91 155 255 / 0.7); }
+  .border-warning\/40 { border-color: rgb(180 83 9 / 0.4); }
+  .dark .border-warning\/40 { border-color: rgb(245 181 68 / 0.4); }
+  .border-warning\/50 { border-color: rgb(180 83 9 / 0.5); }
+  .dark .border-warning\/50 { border-color: rgb(245 181 68 / 0.5); }
+
+  /* rings */
+  .ring-primary\/30 { --tw-ring-color: rgb(37 99 235 / 0.3); }
+  .dark .ring-primary\/30 { --tw-ring-color: rgb(91 155 255 / 0.3); }
+
+  /* text */
+  .text-muted-foreground\/60 { color: rgb(76 92 114 / 0.6); }
+  .dark .text-muted-foreground\/60 { color: rgb(169 183 200 / 0.6); }
+  .text-foreground\/80 { color: rgb(15 23 42 / 0.8); }
+  .dark .text-foreground\/80 { color: rgb(241 245 249 / 0.8); }
+  .text-foreground\/90 { color: rgb(15 23 42 / 0.9); }
+  .dark .text-foreground\/90 { color: rgb(241 245 249 / 0.9); }
+  .text-muted-foreground\/50 { color: rgb(76 92 114 / 0.5); }
+  .dark .text-muted-foreground\/50 { color: rgb(169 183 200 / 0.5); }
+  .text-muted-foreground\/70 { color: rgb(76 92 114 / 0.7); }
+  .dark .text-muted-foreground\/70 { color: rgb(169 183 200 / 0.7); }
+  .text-muted-foreground\/80 { color: rgb(76 92 114 / 0.8); }
+  .dark .text-muted-foreground\/80 { color: rgb(169 183 200 / 0.8); }
+}
+
+/*
+ * Transform behaviour on Chrome < 104. Three outputs of Tailwind v4 need it:
+ *
+ *  - `translate-*` compiles to the CSS `translate` property, so the affected
+ *    elements (dialog, drag overlay, resizable handles, search icons, the "go
+ *    to latest" button, the switch thumb, select offsets) are positioned
+ *    without their translation;
+ *  - `rotate-*` compiles to the individual `rotate` property, so the collapse
+ *    chevrons keep the angle they were authored with;
+ *  - a rotating icon is an inline <svg>, and this engine resolves an SVG's
+ *    default transform origin to the corner of its viewBox instead of its
+ *    centre — the glyph swings around that corner, which reads as a jitter next
+ *    to "thinking".
+ *
+ * These un-layered rules (guarded by @supports) restore the transform-based
+ * equivalents, so modern browsers (which have the individual properties and
+ * already centre an SVG) are unaffected.
+ */
+@supports not (translate: none) {
+  .-translate-x-1\/2 { transform: translateX(-50%); }
+  .-translate-y-1\/2 { transform: translateY(-50%); }
+  .-translate-x-1\/2.-translate-y-1\/2 { transform: translate(-50%, -50%); }
+  .data-\[state\=checked\]\:translate-x-4[data-state=checked] { transform: translateX(1rem); }
+  .data-\[state\=unchecked\]\:translate-x-0[data-state=unchecked] { transform: translateX(0); }
+  .data-\[side\=bottom\]\:translate-y-1[data-side=bottom] { transform: translateY(0.25rem); }
+  .data-\[side\=top\]\:-translate-y-1[data-side=top] { transform: translateY(-0.25rem); }
+
+  /* The rotate fallbacks must stay inside this gate: an engine that has the
+     `rotate` property would otherwise apply it *and* the transform below, and
+     turn the chevron twice as far. */
+  .rotate-180 { transform: rotate(180deg); }
+  .-rotate-90 { transform: rotate(-90deg); }
+
+  /* A rotation about the wrong origin is a swing, not a spin. */
+  .animate-spin,
+  .rotate-180,
+  .-rotate-90 {
+    transform-origin: center;
+  }
+}
+
+/*
+ * `h-dvh` compiles to `height: 100dvh` (Chrome 108+). The workspace shell needs
+ * a definite height for its flex chain, so fall back to 100vh on older browsers
+ * and upgrade to dvh where supported.
+ */
+.h-dvh { height: 100vh; }
+@supports (height: 100dvh) {
+  .h-dvh { height: 100dvh; }
+}
+
+/*
+ * Slim, low-visibility scrollbars. Chrome 103 supports the ::-webkit-scrollbar
+ * pseudo-elements; the modern scrollbar-width/color properties need Chrome 121+
+ * so they are intentionally omitted for the target floor.
+ */
+*::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  background: rgb(100 116 139 / 0.35);
+  border-radius: 3px;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background: rgb(100 116 139 / 0.55);
+}
+
+/* Agent thought/tool animations */
+@keyframes thinking-flash {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+.thinking-flash {
+  animation: thinking-flash 0.9s ease-in-out infinite;
+}
+
+@keyframes count-pop {
+  0% {
+    transform: scale(1.5);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+.count-pop {
+  animation: count-pop 0.25s ease-out;
+}
+
+/* Composer working indicator: a single dot lights up and chases left -> right,
+   then the cycle restarts from the left. Eight dots, so each starts its 1.8s
+   cycle var(--dot-index) * 225ms later and the lit window ends before the next
+   dot lights, keeping exactly one dot lit at a time. */
+@keyframes composer-dot {
+  0%,
+  12% {
+    transform: translateY(-2px) scale(1.2);
+    opacity: 1;
+  }
+  24%,
+  100% {
+    transform: none;
+    opacity: 0.35;
+  }
+}
+.composer-dot {
+  background-color: var(--primary);
+  animation: composer-dot 1.8s linear infinite;
+  animation-delay: calc(var(--dot-index, 0) * 225ms);
+}
+.composer-dots-idle .composer-dot {
+  animation: none;
+  opacity: 0.3;
+}

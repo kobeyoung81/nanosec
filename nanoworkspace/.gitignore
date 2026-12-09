@@ -1,0 +1,6 @@
+
+# this module's front end
+ui/node_modules/
+ui/dist/
+ui/.mf/
+ui/tsconfig.tsbuildinfo

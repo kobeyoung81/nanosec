@@ -1,0 +1,29 @@
+{
+  "collections": {
+    "bus_threads": {
+      "indexes": [
+        {
+          "name": "owner_updated",
+          "keys": [["owner_id", 1], ["updated_at", -1]]
+        },
+        {
+          "name": "owner_archived_updated",
+          "keys": [["owner_id", 1], ["archived_at", 1], ["updated_at", -1]]
+        }
+      ]
+    },
+    "bus_thread_messages": {
+      "indexes": [
+        {
+          "name": "thread_seq",
+          "keys": [["thread_id", 1], ["seq", 1]],
+          "unique": true
+        },
+        {
+          "name": "thread_created",
+          "keys": [["thread_id", 1], ["created_at", 1]]
+        }
+      ]
+    }
+  }
+}

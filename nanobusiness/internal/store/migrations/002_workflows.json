@@ -1,0 +1,23 @@
+{
+  "collections": {
+    "bu_workflow_versions": {
+      "indexes": [
+        {"name": "org_bu_wf_number", "keys": [["org_id", 1], ["bu_id", 1], ["workflow_id", 1], ["number", -1]], "unique": true}
+      ]
+    },
+    "bu_workflows": {
+      "indexes": [
+        {"name": "bu_state_updated", "keys": [["bu_id", 1], ["state", 1], ["updated_at", -1]]},
+        {"name": "version_id", "keys": [["version_id", 1]]},
+        {"name": "blocked_since", "keys": [["blocked_since", 1]]}
+      ]
+    },
+    "bu_tasks": {
+      "indexes": [
+        {"name": "wf_state", "keys": [["workflow_id", 1], ["state", 1]]},
+        {"name": "assignee_state", "keys": [["assignee", 1], ["state", 1], ["updated_at", -1]]},
+        {"name": "lease_until", "keys": [["lease_until", 1]], "sparse": true}
+      ]
+    }
+  }
+}

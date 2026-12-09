@@ -1,0 +1,9 @@
+{
+  "collections": {
+    "bu_blobs": {
+      "indexes": [
+        {"name": "blob_expiry", "keys": [["expires_at", 1]], "expireAfterSeconds": 0}
+      ]
+    }
+  }
+}

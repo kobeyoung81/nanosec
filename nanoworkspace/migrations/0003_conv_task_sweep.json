@@ -1,0 +1,21 @@
+{
+  "collections": {
+    "workspace_conv_threads": {
+      "indexes": [
+        {
+          "name": "task_ref",
+          "keys": [["task_ref", 1]],
+          "sparse": true
+        }
+      ]
+    },
+    "workspace_conv_messages": {
+      "indexes": [
+        {
+          "name": "pending_created",
+          "keys": [["pending_agents", 1], ["created_at", 1]]
+        }
+      ]
+    }
+  }
+}

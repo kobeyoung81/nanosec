@@ -1,0 +1,107 @@
+// The business keys are the one place the module and the shell meet: the
+// translations live in the shell's locales, the components read them through
+// ctx.t. A missing key renders the raw key, so this test compares the two trees
+// and the placeholders.
+
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { describe, expect, it } from 'vitest'
+
+const LOCALES = '../../../nanoportal/web/src/i18n/locales'
+
+type Tree = Record<string, unknown>
+
+function load(locale: string): Tree {
+  const url = new URL(`${LOCALES}/${locale}.json`, import.meta.url)
+  return JSON.parse(readFileSync(fileURLToPath(url), 'utf8')) as Tree
+}
+
+function flatten(tree: Tree, prefix = ''): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const [key, value] of Object.entries(tree)) {
+    const path = prefix ? `${prefix}.${key}` : key
+    if (value && typeof value === 'object') Object.assign(out, flatten(value as Tree, path))
+    else out[path] = String(value)
+  }
+  return out
+}
+
+function placeholders(text: string): string[] {
+  return [...text.matchAll(/\{\{(\w+)\}\}/g)].map((m) => m[1]).sort()
+}
+
+const zh = flatten(load('zh-CN'))
+const en = flatten(load('en'))
+
+describe('business i18n keys', () => {
+  it('exists in both locales with the same key set', () => {
+    const zhKeys = Object.keys(zh).filter((k) => k.startsWith('bu.')).sort()
+    const enKeys = Object.keys(en).filter((k) => k.startsWith('bu.')).sort()
+    expect(zhKeys.length).toBeGreaterThan(40)
+    expect(zhKeys).toEqual(enKeys)
+  })
+
+  it('carries the six states, five block codes, three panels and the page', () => {
+    for (const state of ['draft', 'active', 'paused', 'disabled', 'closed', 'archived']) {
+      expect(zh[`bu.status.${state}`]).toBeTruthy()
+      expect(en[`bu.status.${state}`]).toBeTruthy()
+    }
+    for (const code of ['waiting_join', 'inputs_missing', 'outputs_missing', 'intent_unknown', 'commitment_breached']) {
+      expect(zh[`bu.block.${code}`]).toContain('{{')
+      expect(en[`bu.block.${code}`]).toContain('{{')
+    }
+    for (const panel of ['workflows', 'tasks', 'inbox']) {
+      expect(zh[`bu.panel.${panel}`]).toBeTruthy()
+    }
+    expect(zh['bu.console.title']).toBe('业务单元')
+    expect(zh['nav.business']).toBe('业务单元')
+    expect(zh['panel.goals.title']).toBe('目标')
+    expect(zh['bu.taskState.ready']).toBeTruthy()
+  })
+
+  it('has every key the workbench panel renders', () => {
+    // The panel shipped raw `bu.panel.*` keys once: they had been inserted into
+    // the goal-draft block by mistake. These explicit keys keep that from
+    // passing the key-set comparison above.
+    const panelKeys = [
+      'bu.panel.filter.running',
+      'bu.panel.filter.completed',
+      'bu.panel.filter.cancelled',
+      'bu.panel.filter.all',
+      'bu.panel.search',
+      'bu.panel.searchAction',
+      'bu.panel.noMatch',
+      'bu.panel.clear',
+      'bu.panel.pageInfo',
+      'bu.panel.prev',
+      'bu.panel.next',
+      'bu.panel.selectRun',
+      'bu.panel.completedAt',
+      'bu.panel.cancelledAt',
+      'bu.panel.state.cancelled',
+      'bu.panel.splitLabel',
+      'bu.panel.splitHint',
+      'bu.panel.waiting',
+      'bu.panel.neverStarted',
+    ]
+    for (const key of panelKeys) {
+      expect(zh[key], `zh missing ${key}`).toBeTruthy()
+      expect(en[key], `en missing ${key}`).toBeTruthy()
+    }
+    for (const action of ['pause', 'resume', 'freeze', 'enable', 'close', 'archive', 'delete', 'restore']) {
+      expect(zh[`bu.console.more.${action}`]).toBeTruthy()
+      expect(en[`bu.console.more.${action}`]).toBeTruthy()
+    }
+  })
+
+  it('carries the digest label in both locales', () => {
+    expect(zh['bu.task.assetDigest.absent']).toBe('未提供摘要')
+    expect(en['bu.task.assetDigest.absent']).toBe('No summary provided')
+  })
+
+  it('uses the same placeholders in both locales', () => {
+    for (const key of Object.keys(zh).filter((k) => k.startsWith('bu.'))) {
+      expect(placeholders(zh[key])).toEqual(placeholders(en[key]))
+    }
+  })
+})

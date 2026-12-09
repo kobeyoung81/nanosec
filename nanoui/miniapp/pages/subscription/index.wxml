@@ -1,0 +1,44 @@
+<view class="page">
+  <view class="card" wx:if="{{error}}">
+    <view class="error">{{error}}</view>
+  </view>
+
+  <view class="card">
+    <view class="title">Current plan</view>
+    <view wx:if="{{subscription}}">
+      <view class="row">
+        <text class="muted">Tier</text>
+        <text>{{subscription.tier}}</text>
+      </view>
+      <view class="row">
+        <text class="muted">Status</text>
+        <text>{{subscription.status}}</text>
+      </view>
+      <view class="row" wx:if="{{subscription.order_no}}">
+        <text class="muted">Latest order</text>
+        <text>{{subscription.order_no}}</text>
+      </view>
+    </view>
+    <view wx:else class="muted">Loading…</view>
+  </view>
+
+  <view class="card">
+    <view class="title">Plans</view>
+    <view wx:for="{{plans}}" wx:key="code" class="plan">
+      <view class="plan-body">
+        <view class="plan-name">{{item.name}}</view>
+        <view class="muted">{{item.tier}} · {{(item.price_cents / 100).toFixed(2)}} {{item.currency}}/{{item.interval}}</view>
+      </view>
+      <button
+        class="plan-btn"
+        size="mini"
+        data-code="{{item.code}}"
+        bindtap="subscribe"
+        disabled="{{creating}}"
+      >
+        Subscribe
+      </button>
+    </view>
+    <view wx:if="{{!plans.length}}" class="muted">No plans available.</view>
+  </view>
+</view>

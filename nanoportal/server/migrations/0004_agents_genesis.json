@@ -1,0 +1,25 @@
+{
+  "collections": {
+    "portal_agents": {
+      "indexes": [
+        {
+          "name": "user_genesis",
+          "keys": [
+            [
+              "user_id",
+              1
+            ],
+            [
+              "kind",
+              1
+            ]
+          ],
+          "unique": true,
+          "partialFilterExpression": {
+            "kind": "genesis"
+          }
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "collections": {
+    "workspace_conv_reads": {
+      "indexes": [
+        {
+          "name": "user_topic",
+          "keys": [["user_id", 1], ["topic_id", 1]],
+          "unique": true
+        },
+        {
+          "name": "topic",
+          "keys": [["topic_id", 1]]
+        }
+      ]
+    }
+  }
+}

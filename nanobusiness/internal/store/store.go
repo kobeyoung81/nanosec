@@ -1,0 +1,183 @@
+package store
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"sort"
+	"strings"
+	"time"
+)
+
+// Store is the module's writing discipline over a Port.
+type Store struct {
+	p   Port
+	now func() time.Time
+}
+
+// New builds a store. now is injected so lease tests do not sleep.
+func New(p Port) *Store { return &Store{p: p, now: func() time.Time { return time.Now().UTC() }} }
+
+// WithClock replaces the clock (tests).
+func (s *Store) WithClock(now func() time.Time) *Store { s.now = now; return s }
+
+// Claim takes a ready task for who, for at most lease. It is compare-and-set on
+// (state, seq): of N callers exactly one wins, the rest get ErrConflict. A task
+// held by a live lease is a conflict too — the lease is the only arbiter.
+func (s *Store) Claim(taskID, who string, lease time.Duration) (*Task, error) {
+	t, ok := s.p.LoadTask(taskID)
+	if !ok {
+		return nil, ErrNotFound
+	}
+	if t.State != TaskReady {
+		return nil, ErrConflict
+	}
+	now := s.now()
+	if t.LeaseUntil != nil && t.LeaseUntil.After(now) {
+		return nil, ErrConflict
+	}
+	until := now.Add(lease)
+	if err := s.p.CASUpdateTask(taskID, TaskReady, t.Seq, func(cur *Task) {
+		cur.State = TaskInProgress
+		cur.Assignee = who
+		cur.LeaseUntil = &until
+		cur.Attempts++
+		cur.UpdatedAt = now
+	}); err != nil {
+		return nil, err
+	}
+	got, _ := s.p.LoadTask(taskID)
+	return got, nil
+}
+
+// ReleaseExpired returns tasks whose lease ran out to ready. Returning them is
+// not a failure: the attempt counter is kept and the task means the same thing.
+func (s *Store) ReleaseExpired(now time.Time) (int, error) {
+	released := 0
+	for _, t := range s.p.ListTasks(func(t *Task) bool {
+		return t.State == TaskInProgress && t.LeaseUntil != nil && !t.LeaseUntil.After(now)
+	}) {
+		err := s.p.CASUpdateTask(t.ID, TaskInProgress, t.Seq, func(cur *Task) {
+			cur.State = TaskReady
+			cur.Assignee = ""
+			cur.LeaseUntil = nil
+			cur.UpdatedAt = now
+		})
+		switch err {
+		case nil:
+			released++
+		case ErrConflict, ErrNotFound:
+			// somebody else moved it; the next sweep will see the new state
+		default:
+			return released, err
+		}
+	}
+	return released, nil
+}
+
+// AppendEvent writes one event. The id is derived from the content when absent,
+// so replaying the same event three times stores it once: the second and third
+// calls report created=false and no second row exists.
+func (s *Store) AppendEvent(ev Event) (*Event, bool, error) {
+	if ev.ID == "" {
+		ev.ID = EventID(ev)
+	}
+	if ev.Seq == 0 {
+		seq, err := s.p.NextSeq(ev.WorkflowID)
+		if err != nil {
+			return nil, false, err
+		}
+		ev.Seq = seq
+	}
+	if ev.At.IsZero() {
+		ev.At = s.now()
+	}
+	created, err := s.p.AppendEvent(&ev)
+	if err != nil {
+		return nil, false, err
+	}
+	return &ev, created, nil
+}
+
+// MarkApplied closes the third step of the three-phase write.
+func (s *Store) MarkApplied(eventID string) error {
+	return s.p.MarkEventApplied(eventID, s.now())
+}
+
+// EventID is the content hash the card pins: sha256 over the six identifying
+// fields, first 32 hex characters, prefixed evt_.
+func EventID(ev Event) string {
+	parts := []string{ev.WorkflowID, ev.Type, ev.Node, ev.Outcome, ev.Cause, ev.Dedupe}
+	sum := sha256.Sum256([]byte(strings.Join(parts, "|")))
+	return "evt_" + hex.EncodeToString(sum[:])[:32]
+}
+
+// SortedArrivals is a helper for assertions and for stable event payloads.
+func SortedArrivals(in []string) []string {
+	out := append([]string(nil), in...)
+	sort.Strings(out)
+	return out
+}
+
+// RequireState is used by callers that want a readable error.
+func RequireState(t *Task, want string) error {
+	if t.State != want {
+		return fmt.Errorf("task %s is %s, want %s", t.ID, t.State, want)
+	}
+	return nil
+}
+
+// Passthroughs the engine needs. They keep the Port unexported so callers
+// cannot reach around the writing discipline.
+func (s *Store) CreateWorkflow(w *Workflow) error { return s.p.InsertWorkflow(w) }
+
+func (s *Store) CreateTask(t *Task) error { return s.p.InsertTask(t) }
+
+func (s *Store) LoadWorkflow(id string) (*Workflow, bool) { return s.p.LoadWorkflow(id) }
+
+func (s *Store) LoadTask(id string) (*Task, bool) { return s.p.LoadTask(id) }
+
+func (s *Store) ListTasks(match func(*Task) bool) []*Task { return s.p.ListTasks(match) }
+
+// PendingEvents returns events that were written but not applied yet. The
+// engine drains them in seq order (the in-memory port keeps insertion order).
+func (s *Store) PendingEvents(workflowID string) []*Event {
+	return s.p.Unapplied(workflowID, s.now())
+}
+
+// UpdateTask applies a mutation under compare-and-set.
+func (s *Store) UpdateTask(id, expectState string, expectSeq int64, mutate func(*Task)) error {
+	return s.p.CASUpdateTask(id, expectState, expectSeq, mutate)
+}
+
+// CompleteWorkflow closes an instance. It is CAS on the current state so two
+// workers cannot both write the ending.
+func (s *Store) CompleteWorkflow(id string) error {
+	w, ok := s.p.LoadWorkflow(id)
+	if !ok {
+		return ErrNotFound
+	}
+	if w.State == "completed" {
+		return nil
+	}
+	now := s.now()
+	// The port has no workflow CAS; the in-memory one is single-threaded by
+	// mutex and the Mongo implementation will use the same filter shape.
+	return s.p.CompleteWorkflow(id, w.Seq, now)
+}
+
+// Events lists the ledger in insertion order, for the CLI and replay checks.
+func (s *Store) Events(workflowID string) []*Event { return s.p.Events(workflowID) }
+
+// SetWorkflowState is the cancel path. It re-reads the seq and passes it to the
+// port, so a racing tick sees a conflict instead of overwriting the ending.
+func (s *Store) SetWorkflowState(id, state string) error {
+	w, ok := s.p.LoadWorkflow(id)
+	if !ok {
+		return ErrNotFound
+	}
+	if w.State == state {
+		return nil
+	}
+	return s.p.SetWorkflowState(id, w.Seq, state, s.now())
+}

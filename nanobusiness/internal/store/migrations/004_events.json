@@ -1,0 +1,21 @@
+{
+  "collections": {
+    "bu_events": {
+      "indexes": [
+        {"name": "wf_seq", "keys": [["workflow_id", 1], ["seq", 1]], "unique": true},
+        {"name": "applied_at", "keys": [["applied", 1], ["at", 1]], "partialFilterExpression": {"applied": false}},
+        {"name": "type_at", "keys": [["type", 1], ["at", -1]]}
+      ]
+    },
+    "bu_check_reports": {
+      "indexes": [
+        {"name": "target_at", "keys": [["target_type", 1], ["target_id", 1], ["at", -1]]}
+      ]
+    },
+    "bu_subscriptions": {
+      "indexes": [
+        {"name": "org_type", "keys": [["org_id", 1], ["event_type", 1]]}
+      ]
+    }
+  }
+}

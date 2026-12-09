@@ -1,0 +1,18 @@
+{
+  "collections": {
+    "bus_thread_messages": {
+      "indexes": [
+        {
+          "name": "thread_source",
+          "keys": [["thread_id", 1], ["source_message_id", 1]],
+          "unique": true,
+          "partialFilterExpression": {
+            "source_message_id": {
+              "$exists": true
+            }
+          }
+        }
+      ]
+    }
+  }
+}

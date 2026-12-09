@@ -1,0 +1,10 @@
+{
+  "collections": {
+    "bu_tasks": {
+      "indexes": [
+        {"name": "org_bu_state_updated", "keys": [["org_id", 1], ["bu_id", 1], ["state", 1], ["updated_at", -1]]},
+        {"name": "org_assignee_state", "keys": [["org_id", 1], ["assignee", 1], ["state", 1], ["updated_at", -1]]}
+      ]
+    }
+  }
+}

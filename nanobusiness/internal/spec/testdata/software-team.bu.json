@@ -1,0 +1,1327 @@
+{
+  "business_unit": {
+    "id": "product_line_a",
+    "name": "产品线 A",
+    "version": "3.0.0",
+    "description": "一个软件项目的完整业务单元：生产（PRD 交付 / 变更交付）、发布、事故与维护。",
+    "parameters": [
+      {
+        "id": "client",
+        "type": "string",
+        "required": true,
+        "description": "委托方名称"
+      },
+      {
+        "id": "release_window",
+        "type": "string",
+        "required": false,
+        "default": "Tue 10:00-12:00",
+        "description": "变更窗口"
+      },
+      {
+        "id": "sla_hours",
+        "type": "number",
+        "required": false,
+        "default": 48,
+        "description": "评审响应时限"
+      }
+    ],
+    "roles": [
+      {
+        "id": "product_owner",
+        "name": "产品负责人",
+        "kind": "human",
+        "description": "对业务结果负责，提供需求与验收。",
+        "default_prompt": "你是产品负责人，按职责完成所承担的任务。",
+        "models": [],
+        "skills": [
+          "review"
+        ],
+        "tools": [],
+        "mcp": []
+      },
+      {
+        "id": "product_agent",
+        "name": "产品智能体",
+        "kind": "agent",
+        "description": "把需求转成 PRD 与验收标准。",
+        "default_prompt": "你是产品智能体，按职责完成所承担的任务。",
+        "models": [
+          "gpt-5.4"
+        ],
+        "skills": [
+          "implementation"
+        ],
+        "tools": [],
+        "mcp": []
+      },
+      {
+        "id": "architect",
+        "name": "架构师",
+        "kind": "agent",
+        "description": "负责架构与详细设计。",
+        "default_prompt": "你是架构师，按职责完成所承担的任务。",
+        "models": [
+          "gpt-5.4"
+        ],
+        "skills": [
+          "implementation"
+        ],
+        "tools": [],
+        "mcp": []
+      },
+      {
+        "id": "engineer",
+        "name": "工程师",
+        "kind": "agent",
+        "description": "实现与修复。",
+        "default_prompt": "你是工程师，按职责完成所承担的任务。",
+        "models": [
+          "gpt-5.4"
+        ],
+        "skills": [
+          "implementation"
+        ],
+        "tools": [],
+        "mcp": []
+      },
+      {
+        "id": "qa",
+        "name": "测试",
+        "kind": "agent",
+        "description": "集成与系统测试。",
+        "default_prompt": "你是测试，按职责完成所承担的任务。",
+        "models": [
+          "gpt-5.4"
+        ],
+        "skills": [
+          "implementation"
+        ],
+        "tools": [],
+        "mcp": []
+      },
+      {
+        "id": "reviewer",
+        "name": "评审人",
+        "kind": "human",
+        "description": "对阶段资产做批准/打回。",
+        "default_prompt": "你是评审人，按职责完成所承担的任务。",
+        "models": [],
+        "skills": [
+          "review"
+        ],
+        "tools": [],
+        "mcp": []
+      },
+      {
+        "id": "release_manager",
+        "name": "发布经理",
+        "kind": "human",
+        "description": "批准上线。",
+        "default_prompt": "你是发布经理，按职责完成所承担的任务。",
+        "models": [],
+        "skills": [
+          "review"
+        ],
+        "tools": [],
+        "mcp": []
+      },
+      {
+        "id": "sre",
+        "name": "运维",
+        "kind": "agent",
+        "description": "灰度与全量发布。",
+        "default_prompt": "你是运维，按职责完成所承担的任务。",
+        "models": [
+          "gpt-5.4"
+        ],
+        "skills": [
+          "implementation"
+        ],
+        "tools": [],
+        "mcp": []
+      },
+      {
+        "id": "security",
+        "name": "安全",
+        "kind": "agent",
+        "description": "发布前安全检查。",
+        "default_prompt": "你是安全，按职责完成所承担的任务。",
+        "models": [
+          "gpt-5.4"
+        ],
+        "skills": [
+          "implementation"
+        ],
+        "tools": [],
+        "mcp": []
+      },
+      {
+        "id": "support",
+        "name": "客服",
+        "kind": "human",
+        "description": "收集用户反馈。",
+        "default_prompt": "你是客服，按职责完成所承担的任务。",
+        "models": [],
+        "skills": [
+          "review"
+        ],
+        "tools": [],
+        "mcp": []
+      },
+      {
+        "id": "maintainer",
+        "name": "维护负责人",
+        "kind": "human",
+        "description": "缺陷分诊与指派。",
+        "default_prompt": "你是维护负责人，按职责完成所承担的任务。",
+        "models": [],
+        "skills": [
+          "review"
+        ],
+        "tools": [],
+        "mcp": []
+      }
+    ],
+    "assets": [
+      {
+        "id": "brief",
+        "name": "项目简报",
+        "description": "项目范围、目标与干系人；R1 首次产出，其余流程读它。",
+        "scope": "unit",
+        "kind": "document"
+      },
+      {
+        "id": "source",
+        "name": "源代码",
+        "description": "本项目的代码仓库；单元级绑定到具体仓库，各流程读写它。",
+        "scope": "unit",
+        "kind": "code"
+      },
+      {
+        "id": "standards",
+        "name": "研发规范",
+        "description": "代码风格、评审规则与交付标准；只读，按需绑定。",
+        "scope": "unit",
+        "kind": "document"
+      },
+      {
+        "id": "environments",
+        "name": "环境清单",
+        "description": "dev / staging / prod 的地址与发布窗口；只读，按需绑定。",
+        "scope": "unit",
+        "kind": "document"
+      },
+      {
+        "id": "glossary",
+        "name": "术语表",
+        "description": "业务与领域术语；只读，可选。",
+        "scope": "unit",
+        "kind": "document"
+      },
+      {
+        "id": "change-log",
+        "name": "变更台账",
+        "description": "每一次变更的记录；由变更流程写入。",
+        "scope": "unit",
+        "kind": "document"
+      }
+    ],
+    "workflows": [
+      {
+        "id": "prd_delivery",
+        "name": "PRD 交付",
+        "description": "从简报到测试评审通过：需求、设计、实现与测试；发布由 release 流程负责。",
+        "intent": {
+          "desired": "需求、设计、实现与测试全部通过评审",
+          "acceptance": "测试评审通过且交付物齐全",
+          "evaluator": "asset_exists:requirements"
+        },
+        "assets": [
+          {
+            "id": "requirements",
+            "name": "需求规格",
+            "description": "需求分析与验收标准的正式稿。",
+            "scope": "workflow",
+            "kind": "document"
+          },
+          {
+            "id": "architecture",
+            "name": "架构设计",
+            "description": "系统结构、接口与关键技术决策。",
+            "scope": "workflow",
+            "kind": "document"
+          },
+          {
+            "id": "detailed-design",
+            "name": "详细设计",
+            "description": "模块、数据与接口的详细设计。",
+            "scope": "workflow",
+            "kind": "document"
+          },
+          {
+            "id": "test-report",
+            "name": "集成测试报告",
+            "description": "集成测试的用例、结果与结论。",
+            "scope": "workflow",
+            "kind": "document"
+          },
+          {
+            "id": "uat-report",
+            "name": "验收测试报告",
+            "description": "验收测试的结果与遗留问题。",
+            "scope": "workflow",
+            "kind": "document"
+          },
+          {
+            "id": "prd-seed",
+            "name": "既有 PRD（可选起点）",
+            "description": "如果这次是基于一份已经存在的 PRD 迭代，就在这里绑定它；不绑定时从零开始写。",
+            "scope": "workflow",
+            "kind": "document"
+          }
+        ],
+        "tasks": [
+          {
+            "id": "R1",
+            "title": "采集需求",
+            "preset": "intake",
+            "grant": "role:product_owner",
+            "writes": [
+              {
+                "asset": "brief"
+              }
+            ],
+            "intent": {
+              "desired": "项目简报",
+              "acceptance": "brief 有修订",
+              "evaluator": "asset_exists:brief"
+            }
+          },
+          {
+            "id": "R2",
+            "title": "需求分析",
+            "preset": "execute",
+            "grant": "role:product_agent",
+            "reads": [
+              {
+                "asset": "brief"
+              },
+              {
+                "asset": "prd-seed",
+                "required": false
+              }
+            ],
+            "writes": [
+              {
+                "asset": "requirements"
+              }
+            ],
+            "join": {
+              "strategy": "any"
+            },
+            "intent": {
+              "desired": "需求规格",
+              "acceptance": "requirements 有修订",
+              "evaluator": "asset_exists:requirements"
+            }
+          },
+          {
+            "id": "R3",
+            "title": "需求评审",
+            "preset": "review",
+            "grant": "role:reviewer",
+            "reads": [
+              {
+                "asset": "requirements"
+              }
+            ],
+            "intent": "approvals >= 1",
+            "commitment": {
+              "due": "PT48H",
+              "escalation": [
+                "role:product_owner"
+              ]
+            }
+          },
+          {
+            "id": "D1",
+            "title": "架构设计",
+            "preset": "execute",
+            "grant": "role:architect",
+            "reads": [
+              {
+                "asset": "requirements"
+              },
+              {
+                "asset": "standards",
+                "required": false
+              }
+            ],
+            "writes": [
+              {
+                "asset": "architecture"
+              }
+            ],
+            "intent": {
+              "desired": "架构设计",
+              "acceptance": "architecture 有修订",
+              "evaluator": "asset_exists:architecture"
+            }
+          },
+          {
+            "id": "D2",
+            "title": "详细设计",
+            "preset": "execute",
+            "grant": "role:architect",
+            "reads": [
+              {
+                "asset": "architecture"
+              },
+              {
+                "asset": "requirements"
+              }
+            ],
+            "writes": [
+              {
+                "asset": "detailed-design"
+              }
+            ],
+            "join": {
+              "strategy": "any"
+            },
+            "intent": {
+              "desired": "详细设计",
+              "acceptance": "detailed-design 有修订",
+              "evaluator": "asset_exists:detailed-design"
+            }
+          },
+          {
+            "id": "D3",
+            "title": "设计评审",
+            "preset": "review",
+            "grant": "role:reviewer",
+            "reads": [
+              {
+                "asset": "detailed-design"
+              }
+            ],
+            "intent": "approvals >= 1 且接口覆盖 SRS 用例",
+            "commitment": {
+              "due": "PT48H",
+              "escalation": [
+                "role:product_owner"
+              ]
+            }
+          },
+          {
+            "id": "I1",
+            "title": "编码实现",
+            "preset": "execute",
+            "grant": "role:engineer",
+            "reads": [
+              {
+                "asset": "detailed-design"
+              },
+              {
+                "asset": "standards",
+                "required": false
+              }
+            ],
+            "writes": [
+              {
+                "asset": "source"
+              },
+              {
+                "asset": "coverage"
+              }
+            ],
+            "assets": [
+              {
+                "id": "coverage",
+                "name": "覆盖率报告",
+                "description": "本次实现的测试覆盖率。",
+                "scope": "task",
+                "kind": "document"
+              }
+            ],
+            "join": {
+              "strategy": "any"
+            },
+            "intent": {
+              "desired": "实现完成",
+              "acceptance": "coverage 有修订",
+              "evaluator": "asset_exists:coverage"
+            }
+          },
+          {
+            "id": "I2",
+            "title": "代码评审",
+            "preset": "review",
+            "grant": "role:reviewer",
+            "reads": [
+              {
+                "asset": "source"
+              },
+              {
+                "asset": "standards",
+                "required": false
+              }
+            ],
+            "intent": "approvals >= 1（评审人 ≠ 作者）",
+            "commitment": {
+              "due": "PT24H",
+              "escalation": [
+                "role:product_owner"
+              ]
+            }
+          },
+          {
+            "id": "T1",
+            "title": "集成测试",
+            "preset": "execute",
+            "grant": "role:qa",
+            "reads": [
+              {
+                "asset": "source"
+              },
+              {
+                "asset": "detailed-design"
+              },
+              {
+                "asset": "coverage"
+              }
+            ],
+            "writes": [
+              {
+                "asset": "test-report"
+              }
+            ],
+            "intent": {
+              "desired": "集成测试",
+              "acceptance": "test-report 有修订",
+              "evaluator": "asset_exists:test-report"
+            }
+          },
+          {
+            "id": "T2",
+            "title": "系统测试",
+            "preset": "execute",
+            "grant": "role:qa",
+            "reads": [
+              {
+                "asset": "requirements"
+              },
+              {
+                "asset": "test-report"
+              }
+            ],
+            "writes": [
+              {
+                "asset": "uat-report"
+              }
+            ],
+            "intent": {
+              "desired": "系统测试",
+              "acceptance": "uat-report 有修订",
+              "evaluator": "asset_exists:uat-report"
+            }
+          },
+          {
+            "id": "T3",
+            "title": "测试评审",
+            "preset": "review",
+            "grant": "role:reviewer",
+            "reads": [
+              {
+                "asset": "uat-report"
+              },
+              {
+                "asset": "test-report"
+              }
+            ],
+            "intent": "approvals >= 1",
+            "commitment": {
+              "due": "PT48H",
+              "escalation": [
+                "role:product_owner"
+              ]
+            }
+          }
+        ],
+        "transitions": [
+          {
+            "id": "t1",
+            "on": {
+              "type": "workflow.started"
+            },
+            "activate": "R1"
+          },
+          {
+            "id": "t2",
+            "on": {
+              "type": "task.completed",
+              "node": "R1",
+              "outcome": "done"
+            },
+            "activate": "R2"
+          },
+          {
+            "id": "t3",
+            "on": {
+              "type": "task.completed",
+              "node": "R2",
+              "outcome": "done"
+            },
+            "activate": "R3"
+          },
+          {
+            "id": "t4",
+            "on": {
+              "type": "task.completed",
+              "node": "R3",
+              "outcome": "approved"
+            },
+            "activate": "D1"
+          },
+          {
+            "id": "t5",
+            "on": {
+              "type": "task.completed",
+              "node": "R3",
+              "outcome": "revise"
+            },
+            "activate": "R2"
+          },
+          {
+            "id": "t6",
+            "on": {
+              "type": "task.completed",
+              "node": "D1",
+              "outcome": "done"
+            },
+            "activate": "D2"
+          },
+          {
+            "id": "t7",
+            "on": {
+              "type": "task.completed",
+              "node": "D2",
+              "outcome": "done"
+            },
+            "activate": "D3"
+          },
+          {
+            "id": "t8",
+            "on": {
+              "type": "task.completed",
+              "node": "D3",
+              "outcome": "approved"
+            },
+            "activate": "I1"
+          },
+          {
+            "id": "t9",
+            "on": {
+              "type": "task.completed",
+              "node": "D3",
+              "outcome": "revise"
+            },
+            "activate": "D2"
+          },
+          {
+            "id": "t10",
+            "on": {
+              "type": "task.completed",
+              "node": "I1",
+              "outcome": "done"
+            },
+            "activate": "I2"
+          },
+          {
+            "id": "t11",
+            "on": {
+              "type": "task.completed",
+              "node": "I2",
+              "outcome": "approved"
+            },
+            "activate": "T1"
+          },
+          {
+            "id": "t12",
+            "on": {
+              "type": "task.completed",
+              "node": "I2",
+              "outcome": "revise"
+            },
+            "activate": "I1"
+          },
+          {
+            "id": "t13",
+            "on": {
+              "type": "task.completed",
+              "node": "T1",
+              "outcome": "done"
+            },
+            "activate": "T2"
+          },
+          {
+            "id": "t14",
+            "on": {
+              "type": "task.completed",
+              "node": "T2",
+              "outcome": "done"
+            },
+            "activate": "T3"
+          },
+          {
+            "id": "t15",
+            "on": {
+              "type": "task.completed",
+              "node": "T3",
+              "outcome": "approved"
+            },
+            "activate": "$end"
+          },
+          {
+            "id": "t16",
+            "on": {
+              "type": "task.completed",
+              "node": "T3",
+              "outcome": "revise"
+            },
+            "activate": "I1"
+          }
+        ]
+      },
+      {
+        "id": "release",
+        "name": "发布",
+        "description": "把一次已验证的交付安全上线：安全检查、发布准备、审批、灰度、全量。",
+        "intent": {
+          "desired": "本次变更安全上线并稳定",
+          "acceptance": "全量发布完成",
+          "evaluator": "asset_exists:deploy-log"
+        },
+        "assets": [
+          {
+            "id": "release-request",
+            "name": "发布申请",
+            "description": "本次发布要交付什么、测试报告在哪里；启动时由发布申请人提供。",
+            "scope": "workflow",
+            "kind": "document"
+          },
+          {
+            "id": "release-notes",
+            "name": "发布说明",
+            "description": "本次发布的变更清单、影响面与回滚方案。",
+            "scope": "workflow",
+            "kind": "document"
+          },
+          {
+            "id": "security-report",
+            "name": "安全报告",
+            "description": "上线前的安全检查结论。",
+            "scope": "workflow",
+            "kind": "document"
+          },
+          {
+            "id": "canary-log",
+            "name": "灰度日志",
+            "description": "灰度期间的观察记录与结论。",
+            "scope": "workflow",
+            "kind": "document"
+          },
+          {
+            "id": "deploy-log",
+            "name": "发布日志",
+            "description": "全量发布的过程与结果。",
+            "scope": "workflow",
+            "kind": "document"
+          }
+        ],
+        "tasks": [
+          {
+            "id": "RP1",
+            "title": "安全检查",
+            "preset": "execute",
+            "grant": "role:security",
+            "reads": [
+              {
+                "asset": "source"
+              },
+              {
+                "asset": "standards",
+                "required": false
+              }
+            ],
+            "writes": [
+              {
+                "asset": "security-report"
+              }
+            ],
+            "intent": {
+              "desired": "安全检查",
+              "acceptance": "security-report 有修订",
+              "evaluator": "asset_exists:security-report"
+            }
+          },
+          {
+            "id": "RP2",
+            "title": "发布准备",
+            "preset": "execute",
+            "grant": "role:release_manager",
+            "reads": [
+              {
+                "asset": "release-request"
+              },
+              {
+                "asset": "security-report"
+              },
+              {
+                "asset": "environments",
+                "required": false
+              }
+            ],
+            "writes": [
+              {
+                "asset": "release-notes"
+              }
+            ],
+            "join": {
+              "strategy": "any"
+            },
+            "intent": {
+              "desired": "发布准备",
+              "acceptance": "release-notes 有修订",
+              "evaluator": "asset_exists:release-notes"
+            }
+          },
+          {
+            "id": "RP3",
+            "title": "上线审批",
+            "preset": "review",
+            "grant": "role:reviewer",
+            "reads": [
+              {
+                "asset": "release-notes"
+              },
+              {
+                "asset": "security-report"
+              }
+            ],
+            "intent": "approvals >= 1 且在上线窗口内（人工确认）",
+            "commitment": {
+              "due": "PT4H",
+              "escalation": [
+                "role:product_owner"
+              ]
+            }
+          },
+          {
+            "id": "RP4",
+            "title": "灰度发布",
+            "preset": "execute",
+            "grant": "role:sre",
+            "reads": [
+              {
+                "asset": "release-notes"
+              },
+              {
+                "asset": "environments",
+                "required": false
+              }
+            ],
+            "writes": [
+              {
+                "asset": "canary-log"
+              }
+            ],
+            "intent": {
+              "desired": "灰度发布",
+              "acceptance": "canary-log 有修订",
+              "evaluator": "asset_exists:canary-log"
+            }
+          },
+          {
+            "id": "RP5",
+            "title": "全量发布",
+            "preset": "execute",
+            "grant": "role:sre",
+            "reads": [
+              {
+                "asset": "canary-log"
+              }
+            ],
+            "writes": [
+              {
+                "asset": "deploy-log"
+              }
+            ],
+            "intent": {
+              "desired": "全量发布",
+              "acceptance": "deploy-log 有修订",
+              "evaluator": "asset_exists:deploy-log"
+            }
+          }
+        ],
+        "transitions": [
+          {
+            "id": "t1",
+            "on": {
+              "type": "workflow.started"
+            },
+            "activate": "RP1"
+          },
+          {
+            "id": "t2",
+            "on": {
+              "type": "task.completed",
+              "node": "RP1",
+              "outcome": "done"
+            },
+            "activate": "RP2"
+          },
+          {
+            "id": "t3",
+            "on": {
+              "type": "task.completed",
+              "node": "RP2",
+              "outcome": "done"
+            },
+            "activate": "RP3"
+          },
+          {
+            "id": "t4",
+            "on": {
+              "type": "task.completed",
+              "node": "RP3",
+              "outcome": "approved"
+            },
+            "activate": "RP4"
+          },
+          {
+            "id": "t5",
+            "on": {
+              "type": "task.completed",
+              "node": "RP3",
+              "outcome": "revise"
+            },
+            "activate": "RP2"
+          },
+          {
+            "id": "t6",
+            "on": {
+              "type": "task.completed",
+              "node": "RP3",
+              "outcome": "rejected"
+            },
+            "activate": "$end"
+          },
+          {
+            "id": "t7",
+            "on": {
+              "type": "task.completed",
+              "node": "RP4",
+              "outcome": "done"
+            },
+            "activate": "RP5"
+          },
+          {
+            "id": "t8",
+            "on": {
+              "type": "task.completed",
+              "node": "RP5",
+              "outcome": "done"
+            },
+            "activate": "$end"
+          }
+        ]
+      },
+      {
+        "id": "change_delivery",
+        "name": "变更交付",
+        "description": "已有项目的变更：受理、影响分析、评审、实施、回归；发布交给 release。",
+        "intent": {
+          "desired": "变更实施完成且回归通过",
+          "acceptance": "回归报告存在",
+          "evaluator": "asset_exists:regression-report"
+        },
+        "assets": [
+          {
+            "id": "change-scope",
+            "name": "变更范围",
+            "description": "这次变更要改什么、不改什么。",
+            "scope": "workflow",
+            "kind": "document"
+          },
+          {
+            "id": "impact-analysis",
+            "name": "影响分析",
+            "description": "对现有功能、数据与接口的影响与回归范围。",
+            "scope": "workflow",
+            "kind": "document"
+          },
+          {
+            "id": "regression-report",
+            "name": "回归报告",
+            "description": "回归测试的范围、结果与结论。",
+            "scope": "workflow",
+            "kind": "document"
+          },
+          {
+            "id": "patch",
+            "name": "修复记录",
+            "description": "本次变更实际改动的说明。",
+            "scope": "workflow",
+            "kind": "document"
+          }
+        ],
+        "tasks": [
+          {
+            "id": "C1",
+            "title": "变更受理",
+            "preset": "intake",
+            "grant": "role:product_owner",
+            "reads": [
+              {
+                "asset": "brief"
+              }
+            ],
+            "writes": [
+              {
+                "asset": "change-scope"
+              }
+            ],
+            "intent": {
+              "desired": "变更范围",
+              "acceptance": "change-scope 有修订",
+              "evaluator": "asset_exists:change-scope"
+            }
+          },
+          {
+            "id": "C2",
+            "title": "影响分析",
+            "preset": "execute",
+            "grant": "role:architect",
+            "reads": [
+              {
+                "asset": "change-scope"
+              },
+              {
+                "asset": "source"
+              },
+              {
+                "asset": "standards",
+                "required": false
+              },
+              {
+                "asset": "glossary",
+                "required": false
+              }
+            ],
+            "writes": [
+              {
+                "asset": "impact-analysis"
+              }
+            ],
+            "join": {
+              "strategy": "any"
+            },
+            "intent": {
+              "desired": "影响分析",
+              "acceptance": "impact-analysis 有修订",
+              "evaluator": "asset_exists:impact-analysis"
+            }
+          },
+          {
+            "id": "C3",
+            "title": "变更评审",
+            "preset": "review",
+            "grant": "role:reviewer",
+            "reads": [
+              {
+                "asset": "impact-analysis"
+              }
+            ],
+            "intent": "approvals >= 1",
+            "commitment": {
+              "due": "PT48H",
+              "escalation": [
+                "role:product_owner"
+              ]
+            }
+          },
+          {
+            "id": "C4",
+            "title": "实施变更",
+            "preset": "execute",
+            "grant": "role:engineer",
+            "reads": [
+              {
+                "asset": "impact-analysis"
+              },
+              {
+                "asset": "source"
+              },
+              {
+                "asset": "standards",
+                "required": false
+              }
+            ],
+            "writes": [
+              {
+                "asset": "source"
+              },
+              {
+                "asset": "patch"
+              },
+              {
+                "asset": "change-log"
+              }
+            ],
+            "intent": {
+              "desired": "变更落地",
+              "acceptance": "patch 有修订",
+              "evaluator": "asset_exists:patch"
+            }
+          },
+          {
+            "id": "C5",
+            "title": "回归测试",
+            "preset": "execute",
+            "grant": "role:qa",
+            "reads": [
+              {
+                "asset": "source"
+              },
+              {
+                "asset": "patch"
+              }
+            ],
+            "writes": [
+              {
+                "asset": "regression-report"
+              }
+            ],
+            "intent": {
+              "desired": "回归测试",
+              "acceptance": "regression-report 有修订",
+              "evaluator": "asset_exists:regression-report"
+            }
+          }
+        ],
+        "transitions": [
+          {
+            "id": "t1",
+            "on": {
+              "type": "workflow.started"
+            },
+            "activate": "C1"
+          },
+          {
+            "id": "t2",
+            "on": {
+              "type": "task.completed",
+              "node": "C1",
+              "outcome": "done"
+            },
+            "activate": "C2"
+          },
+          {
+            "id": "t3",
+            "on": {
+              "type": "task.completed",
+              "node": "C2",
+              "outcome": "done"
+            },
+            "activate": "C3"
+          },
+          {
+            "id": "t4",
+            "on": {
+              "type": "task.completed",
+              "node": "C3",
+              "outcome": "approved"
+            },
+            "activate": "C4"
+          },
+          {
+            "id": "t5",
+            "on": {
+              "type": "task.completed",
+              "node": "C3",
+              "outcome": "revise"
+            },
+            "activate": "C2"
+          },
+          {
+            "id": "t6",
+            "on": {
+              "type": "task.completed",
+              "node": "C3",
+              "outcome": "rejected"
+            },
+            "activate": "$end"
+          },
+          {
+            "id": "t7",
+            "on": {
+              "type": "task.completed",
+              "node": "C4",
+              "outcome": "done"
+            },
+            "activate": "C5"
+          },
+          {
+            "id": "t8",
+            "on": {
+              "type": "task.completed",
+              "node": "C5",
+              "outcome": "done"
+            },
+            "activate": "$end"
+          }
+        ]
+      },
+      {
+        "id": "incident",
+        "name": "事故处理",
+        "description": "从受理到复盘。",
+        "intent": {
+          "desired": "事故闭环",
+          "acceptance": "复盘完成并由产品负责人确认",
+          "evaluator": "human_signoff:product_owner:1"
+        },
+        "tasks": [
+          {
+            "id": "IN1",
+            "title": "受理定级",
+            "preset": "execute",
+            "grant": "role:support",
+            "intent": "受理人确认事故定级"
+          },
+          {
+            "id": "IN2",
+            "title": "止血",
+            "preset": "execute",
+            "grant": "role:engineer",
+            "intent": "止血完成且监控恢复"
+          },
+          {
+            "id": "IN3",
+            "title": "复盘",
+            "preset": "execute",
+            "grant": "role:maintainer",
+            "intent": "复盘报告由产品负责人确认"
+          }
+        ],
+        "transitions": [
+          {
+            "id": "t1",
+            "on": {
+              "type": "workflow.started"
+            },
+            "activate": "IN1"
+          },
+          {
+            "id": "t2",
+            "on": {
+              "type": "task.completed",
+              "node": "IN1",
+              "outcome": "done"
+            },
+            "activate": "IN2"
+          },
+          {
+            "id": "t3",
+            "on": {
+              "type": "task.completed",
+              "node": "IN2",
+              "outcome": "done"
+            },
+            "activate": "IN3"
+          },
+          {
+            "id": "t4",
+            "on": {
+              "type": "task.completed",
+              "node": "IN3",
+              "outcome": "done"
+            },
+            "activate": "$end"
+          }
+        ]
+      },
+      {
+        "id": "maintenance",
+        "name": "维护",
+        "description": "把用户反馈转成修复。",
+        "intent": {
+          "desired": "反馈闭环",
+          "acceptance": "修复完成并由产品负责人确认",
+          "evaluator": "human_signoff:product_owner:1"
+        },
+        "tasks": [
+          {
+            "id": "MT1",
+            "title": "反馈归档",
+            "preset": "execute",
+            "grant": "role:support",
+            "intent": "反馈已归档"
+          },
+          {
+            "id": "MT2",
+            "title": "分诊",
+            "preset": "execute",
+            "grant": "role:maintainer",
+            "intent": "每条反馈已定级并指派"
+          },
+          {
+            "id": "MT3",
+            "title": "修复",
+            "preset": "execute",
+            "grant": "role:engineer",
+            "intent": "修复完成且回归通过"
+          }
+        ],
+        "transitions": [
+          {
+            "id": "t1",
+            "on": {
+              "type": "workflow.started"
+            },
+            "activate": "MT1"
+          },
+          {
+            "id": "t2",
+            "on": {
+              "type": "task.completed",
+              "node": "MT1",
+              "outcome": "done"
+            },
+            "activate": "MT2"
+          },
+          {
+            "id": "t3",
+            "on": {
+              "type": "task.completed",
+              "node": "MT2",
+              "outcome": "done"
+            },
+            "activate": "MT3"
+          },
+          {
+            "id": "t4",
+            "on": {
+              "type": "task.completed",
+              "node": "MT3",
+              "outcome": "done"
+            },
+            "activate": "$end"
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,237 @@
+package mcp
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/kobeyoung81/nanosec/nanobusiness/internal/spec"
+)
+
+func TestTools_TheExecutionCardList(t *testing.T) {
+	want := []string{
+		"business_unit_list", "business_unit_get", "workflow_list", "workflow_start",
+		"workflow_cancel", "task_list", "task_get", "task_claim", "asset_put", "asset_get",
+		"task_submit", "task_release",
+	}
+	got := names()
+	if len(got) != len(want) {
+		t.Fatalf("want %d tools, got %d: %v", len(want), len(got), got)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("tool %d is %s, want %s", i, got[i], want[i])
+		}
+	}
+	for _, tool := range Tools() {
+		if tool.Description == "" || tool.InputSchema == nil {
+			t.Fatalf("%s has no description or schema", tool.Name)
+		}
+	}
+}
+
+func TestTools_TheAuthoringCardList(t *testing.T) {
+	want := []string{
+		"business_unit_import",
+		"business_unit_spec_get", "business_unit_draft_put", "business_unit_spec_patch",
+		"business_unit_check", "business_unit_activate", "business_unit_create",
+		"business_unit_upgrade", "business_unit_rename", "business_unit_export",
+		"business_unit_publish_spec", "business_unit_bind_roles", "business_unit_unbind_roles", "business_unit_bind_assets",
+	}
+	got := toolNames(AuthoringTools())
+	if len(got) != len(want) {
+		t.Fatalf("want %d tools, got %d: %v", len(want), len(got), got)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("tool %d is %s, want %s", i, got[i], want[i])
+		}
+	}
+	for _, tool := range AuthoringTools() {
+		if tool.Description == "" || tool.InputSchema == nil {
+			t.Fatalf("%s has no description or schema", tool.Name)
+		}
+	}
+}
+
+// The two surfaces must not overlap: a name on both would make the grant that
+// protects the editing tools meaningless.
+func TestTools_TheTwoSurfacesAreDisjoint(t *testing.T) {
+	exec := map[string]bool{}
+	for _, name := range names() {
+		exec[name] = true
+	}
+	for _, name := range toolNames(AuthoringTools()) {
+		if exec[name] {
+			t.Fatalf("%s appears on both endpoints", name)
+		}
+	}
+}
+
+func TestTools_FullNameRule(t *testing.T) {
+	if got := FullName(ServerID, "task_claim"); got != "mcp__mcp_bu__task_claim" {
+		t.Fatalf("execution full name %q", got)
+	}
+	if got := FullName(AuthoringServerID, "business_unit_spec_get"); got != "mcp__mcp_bu-authoring__business_unit_spec_get" {
+		t.Fatalf("authoring full name %q", got)
+	}
+	if ServerID != "mcp:bu" || AuthoringServerID != "mcp:bu-authoring" {
+		t.Fatalf("catalogue ids drifted: %q %q", ServerID, AuthoringServerID)
+	}
+	for _, tool := range append(Tools(), AuthoringTools()...) {
+		if strings.HasPrefix(tool.Name, "bu_") || strings.HasPrefix(tool.Name, "mcp_") {
+			t.Fatalf("%s repeats the server prefix", tool.Name)
+		}
+	}
+	if sanitize("mcp__mcp:bu__task.claim") != "mcp__mcp_bu__task_claim" {
+		t.Fatalf("sanitize rule drifted: %q", sanitize("mcp__mcp:bu__task.claim"))
+	}
+}
+
+func listTools(t *testing.T, path string) []Tool {
+	t.Helper()
+	h := Handler(nil)
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`))
+	req.Header.Set("X-Nanowork-Agent-ID", "a-1")
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("%s tools/list: %d %s", path, rec.Code, rec.Body.String())
+	}
+	var body struct {
+		Result struct {
+			Tools []Tool `json:"tools"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	return body.Result.Tools
+}
+
+func TestTools_EachEndpointServesItsOwnList(t *testing.T) {
+	exec := listTools(t, "/mcp")
+	authoring := listTools(t, "/mcp/authoring")
+	if len(exec) != 12 {
+		t.Fatalf("/mcp returned %d tools", len(exec))
+	}
+	if len(authoring) != 14 {
+		t.Fatalf("/mcp/authoring returned %d tools", len(authoring))
+	}
+	if exec[0].Name != "business_unit_list" {
+		t.Fatalf("/mcp served the wrong list: %s", exec[0].Name)
+	}
+	if authoring[0].Name != "business_unit_import" {
+		t.Fatalf("/mcp/authoring served the wrong list: %s", authoring[0].Name)
+	}
+}
+
+func TestTools_InitializeNamesTheServer(t *testing.T) {
+	h := Handler(nil)
+	for path, want := range map[string]string{
+		"/mcp":           "nanobusiness",
+		"/mcp/authoring": "nanobusiness-authoring",
+	} {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"initialize"}`))
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), want) {
+			t.Fatalf("%s initialize: %d %s", path, rec.Code, rec.Body.String())
+		}
+		if !strings.Contains(rec.Body.String(), ProtocolVersion) {
+			t.Fatalf("%s initialize lacks the protocol version", path)
+		}
+	}
+}
+
+func TestTools_AgentHeaderIsRequiredForCalls(t *testing.T) {
+	for _, path := range []string{"/mcp", "/mcp/authoring"} {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, path,
+			strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"task_list"}}`))
+		Handler(nil).ServeHTTP(rec, req)
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("%s answered %d, want 401", path, rec.Code)
+		}
+	}
+}
+
+// The admin probe has no agent header: initialize and tools/list must answer it,
+// while a tool call must still refuse.
+func TestInitializeWithoutAgentHeader(t *testing.T) {
+	h := Handler(nil)
+	for _, path := range []string{"/mcp", "/mcp/authoring"} {
+		for _, method := range []string{"initialize", "tools/list"} {
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, path,
+				strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"`+method+`"}`)))
+			if rec.Code != http.StatusOK {
+				t.Fatalf("%s %s answered %d without an agent header", path, method, rec.Code)
+			}
+		}
+	}
+}
+
+// A tool from the other surface must not be callable through this one.
+func TestCallAuthoring_RejectsExecutionTools(t *testing.T) {
+	s := &rpcServer{}
+	got := s.callAuthoring(t.Context(), "a-1", "u:1", []byte(`{"name":"task_claim","arguments":{}}`))
+	if got["isError"] != true {
+		t.Fatalf("task_claim must not exist on the authoring endpoint: %v", got)
+	}
+	got = s.callExecution(t.Context(), "a-1", "u:1", []byte(`{"name":"business_unit_spec_get","arguments":{}}`))
+	if got["isError"] != true {
+		t.Fatalf("business_unit_spec_get must not exist on the execution endpoint: %v", got)
+	}
+}
+
+// The wire shape names the asset once, as the map key. The service validates the
+// binding by its own field, so the key has to reach it.
+func TestFillBindingAssets(t *testing.T) {
+	got := fillBindingAssets(map[string]spec.AssetBinding{
+		"release-request": {Read: &spec.Locator{Type: "inline", Text: "x"}},
+		"named":           {Asset: "kept"},
+	})
+	if got["release-request"].Asset != "release-request" {
+		t.Fatalf("key not copied: %+v", got["release-request"])
+	}
+	if got["named"].Asset != "kept" {
+		t.Fatalf("an explicit asset was overwritten: %+v", got["named"])
+	}
+	if fillBindingAssets(nil) != nil {
+		t.Fatal("nil in, nil out")
+	}
+}
+
+// The import tool is the only way into a fresh organisation: create() needs a
+// library entry and draft_put() needs a unit, so without this one a new tenant
+// cannot get its first unit through MCP at all.
+func TestTools_ImportIsTheEntryPoint(t *testing.T) {
+	var found bool
+	for _, tool := range AuthoringTools() {
+		if tool.Name != "business_unit_import" {
+			continue
+		}
+		found = true
+		req, _ := tool.InputSchema["required"].([]string)
+		if len(req) != 1 || req[0] != "definition" {
+			t.Fatalf("import must require definition, got %v", req)
+		}
+		props, _ := tool.InputSchema["properties"].(map[string]any)
+		for _, key := range []string{"unit_id", "name", "create_unit"} {
+			if _, ok := props[key]; !ok {
+				t.Fatalf("import is missing the %s argument", key)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("business_unit_import is not on the authoring surface")
+	}
+	for _, tool := range Tools() {
+		if tool.Name == "business_unit_import" {
+			t.Fatal("import must not be on the execution surface")
+		}
+	}
+}

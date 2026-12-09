@@ -1,0 +1,22 @@
+{
+  "collections": {
+    "bu_assets": {
+      "indexes": [
+        {"name": "wf_asset", "keys": [["workflow_id", 1], ["asset_id", 1]], "unique": true}
+      ]
+    },
+    "bu_asset_revisions": {
+      "indexes": [
+        {"name": "asset_revision", "keys": [["asset_id", 1], ["revision", 1]], "unique": true},
+        {"name": "content_hash", "keys": [["content_hash", 1]]},
+        {"name": "produced_by", "keys": [["produced_by_task", 1]]}
+      ]
+    },
+    "bu_approvals": {
+      "indexes": [
+        {"name": "wf_task", "keys": [["workflow_id", 1], ["task_id", 1]]},
+        {"name": "approver", "keys": [["approver", 1]]}
+      ]
+    }
+  }
+}

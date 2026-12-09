@@ -1,0 +1,48 @@
+{
+  "contract": 1,
+  "plugin": "business",
+  "entry": "/plugins/business/remoteEntry.js",
+  "panels": [
+    {
+      "id": "tasks",
+      "title": {
+        "zh-CN": "任务",
+        "en": "Tasks"
+      },
+      "icon": "activity",
+      "slot": "center",
+      "mount": {
+        "kind": "module",
+        "module": "business/panels",
+        "export": "TasksPanel"
+      }
+    }
+  ],
+  "pages": [
+    {
+      "id": "console",
+      "path": "/business",
+      "title": {
+        "zh-CN": "业务单元",
+        "en": "Business units"
+      },
+      "mount": {
+        "kind": "module",
+        "module": "business/page",
+        "export": "BusinessConsolePage"
+      }
+    }
+  ],
+  "nav": [
+    {
+      "id": "business",
+      "path": "/business",
+      "title": {
+        "zh-CN": "业务单元",
+        "en": "Business units"
+      },
+      "icon": "blocks",
+      "order": 15
+    }
+  ]
+}

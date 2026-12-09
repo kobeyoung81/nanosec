@@ -1,0 +1,483 @@
+package mcp
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strings"
+
+	"github.com/kobeyoung81/nanosec/nanobusiness/internal/service"
+	"github.com/kobeyoung81/nanosec/nanobusiness/internal/spec"
+)
+
+// Identity is what a tool call acts on behalf of: the agent id is the actor, the
+// org id is the tenant. The client sends the org id when the agent works for a
+// user; without it the agent's own org is used.
+func identity(r *http.Request) (agent, org string) {
+	agent = r.Header.Get("X-Nanowork-Agent-ID")
+	org = r.Header.Get("X-Nanowork-Org-ID")
+	return agent, org
+}
+
+type toolCall struct {
+	Name      string          `json:"name"`
+	Arguments json.RawMessage `json:"arguments"`
+}
+
+// serviceError renders a service error as "code: detail". JSON-RPC has no status
+// code, so the code travels in the message where a model can branch on it.
+func serviceError(err error) string {
+	code := ""
+	switch {
+	case errors.Is(err, service.ErrStaleDraft):
+		code = "stale_draft"
+	case errors.Is(err, service.ErrInstanceRunning):
+		code = "instance_running"
+	case errors.Is(err, service.ErrBindingMissing), errors.Is(err, service.ErrBindingsMissing):
+		code = "bindings_missing"
+	case errors.Is(err, service.ErrBlocked):
+		code = "check_failed"
+	case errors.Is(err, service.ErrSchemaInvalid):
+		code = "schema_invalid"
+	case errors.Is(err, service.ErrNotActive):
+		code = "bu_not_active"
+	case errors.Is(err, service.ErrUnitExists):
+		code = "unit_exists"
+	case errors.Is(err, service.ErrNotFound):
+		code = "not_found"
+	case errors.Is(err, service.ErrBadBody):
+		code = "bad_request"
+	case errors.Is(err, service.ErrConflict):
+		code = "conflict"
+	}
+	if code == "" {
+		return err.Error()
+	}
+	return code + ": " + err.Error()
+}
+
+func (s *rpcServer) callExecution(ctx context.Context, agent, org string, raw json.RawMessage) map[string]any {
+	var call toolCall
+	if err := json.Unmarshal(raw, &call); err != nil {
+		return toolError("bad arguments")
+	}
+	if s.svc == nil {
+		return toolError(call.Name + ": storage_unavailable")
+	}
+	switch call.Name {
+	case "business_unit_list":
+		rows, err := s.svc.ListScope(ctx, org, "live")
+		if err != nil {
+			return toolError(serviceError(err))
+		}
+		return toolResult(map[string]any{"business_units": rows})
+
+	case "business_unit_get":
+		var args struct {
+			BUID string `json:"bu_id"`
+		}
+		_ = json.Unmarshal(call.Arguments, &args)
+		bu, err := s.svc.Get(ctx, org, args.BUID)
+		if err != nil {
+			return toolError(serviceError(err))
+		}
+		return toolResult(bu)
+
+	case "workflow_list":
+		var args struct {
+			BUID  string `json:"bu_id"`
+			State string `json:"state"`
+		}
+		_ = json.Unmarshal(call.Arguments, &args)
+		page, err := s.svc.Runs(ctx, service.RunsQuery{OrgID: org, BUID: args.BUID, State: args.State, Limit: 50})
+		if err != nil {
+			return toolError(serviceError(err))
+		}
+		return toolResult(map[string]any{"runs": page.Rows})
+
+	case "workflow_start":
+		var args struct {
+			BUID           string                       `json:"bu_id"`
+			WorkflowID     string                       `json:"workflow_id"`
+			Parameters     map[string]any               `json:"parameters"`
+			Bindings       map[string]spec.AssetBinding `json:"bindings"`
+			IdempotencyKey string                       `json:"idempotency_key"`
+		}
+		_ = json.Unmarshal(call.Arguments, &args)
+		res, err := s.svc.Start(ctx, org, args.BUID, args.WorkflowID, "agent:"+agent, args.Parameters, fillBindingAssets(args.Bindings), args.IdempotencyKey)
+		if err != nil {
+			return toolError(serviceError(err))
+		}
+		return toolResult(res)
+
+	case "workflow_cancel":
+		var args struct {
+			InstanceID string `json:"workflow_instance_id"`
+		}
+		_ = json.Unmarshal(call.Arguments, &args)
+		res, err := s.svc.CancelWorkflow(ctx, org, args.InstanceID, "agent:"+agent)
+		if err != nil {
+			return toolError(serviceError(err))
+		}
+		return toolResult(res)
+
+	case "task_list":
+		var args struct {
+			State string `json:"state"`
+		}
+		_ = json.Unmarshal(call.Arguments, &args)
+		rows, err := s.svc.Inbox(ctx, org, "")
+		if err != nil {
+			return toolError(serviceError(err))
+		}
+		if args.State != "" {
+			filtered := rows[:0]
+			for _, row := range rows {
+				if row.State == args.State {
+					filtered = append(filtered, row)
+				}
+			}
+			rows = filtered
+		}
+		return toolResult(map[string]any{"tasks": rows})
+
+	case "task_get":
+		var args struct {
+			TaskID string `json:"task_id"`
+		}
+		_ = json.Unmarshal(call.Arguments, &args)
+		res, err := s.svc.TaskDetail(ctx, org, args.TaskID)
+		if err != nil {
+			return toolError(serviceError(err))
+		}
+		return toolResult(res)
+
+	case "task_claim":
+		var args struct {
+			TaskID string `json:"task_id"`
+		}
+		_ = json.Unmarshal(call.Arguments, &args)
+		res, err := s.svc.Claim(ctx, org, args.TaskID, "agent:"+agent)
+		if err != nil {
+			return toolError(serviceError(err))
+		}
+		return toolResult(res)
+
+	case "asset_put":
+		var args struct {
+			TaskID    string        `json:"task_id"`
+			Asset     string        `json:"asset"`
+			Text      string        `json:"text"`
+			TextFile  string        `json:"text_file"`
+			MediaType string        `json:"media_type"`
+			Locator   *spec.Locator `json:"locator"`
+		}
+		_ = json.Unmarshal(call.Arguments, &args)
+		if args.TextFile != "" && args.Text != "" {
+			return toolError("bad arguments: pass text or text_file, not both")
+		}
+		var (
+			res map[string]any
+			err error
+		)
+		if args.TextFile != "" {
+			res, err = s.svc.PutAssetBlob(ctx, org, args.TaskID, args.Asset, blobID(args.TextFile), args.MediaType, "agent:"+agent)
+		} else {
+			res, err = s.svc.PutAsset(ctx, org, args.TaskID, args.Asset, args.Text, args.Locator, args.MediaType, "agent:"+agent)
+		}
+		if err != nil {
+			return toolError(serviceError(err))
+		}
+		return toolResult(res)
+
+	case "asset_get":
+		var args struct {
+			TaskID string `json:"task_id"`
+			Asset  string `json:"asset"`
+		}
+		_ = json.Unmarshal(call.Arguments, &args)
+		res, err := s.svc.AssetGet(ctx, org, args.TaskID, args.Asset)
+		if err != nil {
+			return toolError(serviceError(err))
+		}
+		return toolResult(res)
+
+	case "task_submit":
+		var args struct {
+			TaskID         string   `json:"task_id"`
+			Outcome        string   `json:"outcome"`
+			Assets         []string `json:"assets"`
+			Comment        string   `json:"comment"`
+			IdempotencyKey string   `json:"idempotency_key"`
+		}
+		_ = json.Unmarshal(call.Arguments, &args)
+		res, err := s.svc.SubmitTask(ctx, org, args.TaskID, "agent:"+agent, args.Outcome, args.Assets, args.Comment, args.IdempotencyKey)
+		if err != nil {
+			return toolError(serviceError(err))
+		}
+		return toolResult(res)
+
+	case "task_release":
+		var args struct {
+			TaskID string `json:"task_id"`
+			Reason string `json:"reason"`
+		}
+		_ = json.Unmarshal(call.Arguments, &args)
+		res, err := s.svc.Release(ctx, org, args.TaskID, "agent:"+agent, args.Reason)
+		if err != nil {
+			return toolError(serviceError(err))
+		}
+		return toolResult(res)
+
+	default:
+		return toolError(call.Name + ": unknown tool on this endpoint")
+	}
+}
+
+// callAuthoring is the editing surface. It never bypasses the checks: activate
+// runs the same fifteen-check gate the console does, and a draft write is an
+// ordinary SaveBusinessDraft.
+func (s *rpcServer) callAuthoring(ctx context.Context, agent, org string, raw json.RawMessage) map[string]any {
+	var call toolCall
+	if err := json.Unmarshal(raw, &call); err != nil {
+		return toolError("bad arguments")
+	}
+	if s.svc == nil {
+		return toolError(call.Name + ": storage_unavailable")
+	}
+	actor := "agent:" + agent
+	switch call.Name {
+	case "business_unit_import":
+		var args struct {
+			Definition json.RawMessage `json:"definition"`
+			UnitID     string          `json:"unit_id"`
+			Name       string          `json:"name"`
+			CreateUnit *bool           `json:"create_unit"`
+		}
+		_ = json.Unmarshal(call.Arguments, &args)
+		if len(args.Definition) == 0 {
+			return toolError("bad arguments: definition is required")
+		}
+		create := true
+		if args.CreateUnit != nil {
+			create = *args.CreateUnit
+		}
+		res, err := s.svc.ImportSpec(ctx, org, actor, args.Definition, service.ImportOptions{
+			CreateUnit: create, UnitID: args.UnitID, UnitName: args.Name,
+		})
+		if err != nil {
+			return toolError(serviceError(err))
+		}
+		return toolResult(res)
+
+	case "business_unit_spec_get":
+		var args struct {
+			BUID string `json:"bu_id"`
+		}
+		_ = json.Unmarshal(call.Arguments, &args)
+		res, err := s.svc.SpecGet(ctx, org, args.BUID)
+		if err != nil {
+			return toolError(serviceError(err))
+		}
+		return toolResult(res)
+
+	case "business_unit_draft_put":
+		var args struct {
+			BUID             string          `json:"bu_id"`
+			Spec             json.RawMessage `json:"spec"`
+			ExpectedChecksum string          `json:"expected_checksum"`
+		}
+		_ = json.Unmarshal(call.Arguments, &args)
+		d, err := s.svc.SaveBusinessDraft(ctx, org, args.BUID, args.Spec, args.ExpectedChecksum)
+		if err != nil {
+			return toolError(serviceError(err))
+		}
+		return toolResult(map[string]any{"checksum": d.Checksum, "report": d.Check})
+
+	case "business_unit_spec_patch":
+		var args struct {
+			BUID             string         `json:"bu_id"`
+			Ops              []spec.PatchOp `json:"ops"`
+			ExpectedChecksum string         `json:"expected_checksum"`
+		}
+		_ = json.Unmarshal(call.Arguments, &args)
+		d, err := s.svc.PatchDraft(ctx, org, args.BUID, args.Ops, args.ExpectedChecksum)
+		if err != nil {
+			return toolError(serviceError(err))
+		}
+		return toolResult(map[string]any{"checksum": d.Checksum, "report": d.Check})
+
+	case "business_unit_check":
+		var args struct {
+			BUID string `json:"bu_id"`
+		}
+		_ = json.Unmarshal(call.Arguments, &args)
+		rep, err := s.svc.CheckDraft(ctx, org, args.BUID)
+		if err != nil {
+			return toolError(serviceError(err))
+		}
+		return toolResult(map[string]any{"report": rep, "blocked": rep.Blocked()})
+
+	case "business_unit_activate":
+		var args struct {
+			BUID string `json:"bu_id"`
+		}
+		_ = json.Unmarshal(call.Arguments, &args)
+		bu, err := s.svc.Activate(ctx, org, args.BUID, actor)
+		if err != nil {
+			return toolError(serviceError(err))
+		}
+		return toolResult(map[string]any{"business_unit": bu, "version": bu.CurrentVersion})
+
+	case "business_unit_create":
+		var args struct {
+			SpecID      string `json:"spec_id"`
+			SpecVersion int    `json:"spec_version"`
+			UnitID      string `json:"unit_id"`
+			Name        string `json:"name"`
+		}
+		_ = json.Unmarshal(call.Arguments, &args)
+		bu, err := s.svc.CreateUnitFromSpec(ctx, org, args.SpecID, args.SpecVersion, args.UnitID, args.Name, actor)
+		if err != nil {
+			return toolError(serviceError(err))
+		}
+		return toolResult(map[string]any{"business_unit": bu})
+
+	case "business_unit_upgrade":
+		var args struct {
+			BUID        string `json:"bu_id"`
+			SpecVersion int    `json:"spec_version"`
+		}
+		_ = json.Unmarshal(call.Arguments, &args)
+		bu, changed, err := s.svc.UpgradeUnit(ctx, org, args.BUID, args.SpecVersion, actor)
+		if err != nil {
+			return toolError(serviceError(err))
+		}
+		return toolResult(map[string]any{"business_unit": bu, "changed": changed})
+
+	case "business_unit_rename":
+		var args struct {
+			BUID string `json:"bu_id"`
+			Name string `json:"name"`
+		}
+		_ = json.Unmarshal(call.Arguments, &args)
+		bu, err := s.svc.Rename(ctx, org, args.BUID, args.Name)
+		if err != nil {
+			return toolError(serviceError(err))
+		}
+		return toolResult(map[string]any{"business_unit": bu})
+
+	case "business_unit_export":
+		var args struct {
+			BUID string `json:"bu_id"`
+		}
+		_ = json.Unmarshal(call.Arguments, &args)
+		res, err := s.svc.Export(ctx, org, args.BUID)
+		if err != nil {
+			return toolError(serviceError(err))
+		}
+		return toolResult(res)
+
+	case "business_unit_publish_spec":
+		var args struct {
+			BUID string `json:"bu_id"`
+		}
+		_ = json.Unmarshal(call.Arguments, &args)
+		res, err := s.svc.PublishUnitAsSpec(ctx, org, args.BUID, actor)
+		if err != nil {
+			return toolError(serviceError(err))
+		}
+		return toolResult(map[string]any{
+			"spec_id": res.SpecID, "spec_number": res.SpecNumber,
+			"checksum": res.Checksum, "duplicated": res.Duplicated,
+		})
+
+	case "business_unit_bind_roles":
+		var args struct {
+			BUID     string            `json:"bu_id"`
+			Bindings []service.Binding `json:"bindings"`
+		}
+		_ = json.Unmarshal(call.Arguments, &args)
+		stored, err := s.svc.SetBindings(ctx, org, args.BUID, args.Bindings)
+		if err != nil {
+			return toolError(serviceError(err))
+		}
+		rows, err := s.svc.Bindings(ctx, org, args.BUID)
+		if err != nil {
+			return toolError(serviceError(err))
+		}
+		return toolResult(map[string]any{"stored": stored, "bindings": rows})
+
+	case "business_unit_unbind_roles":
+		var args struct {
+			BUID     string            `json:"bu_id"`
+			Bindings []service.Binding `json:"bindings"`
+		}
+		_ = json.Unmarshal(call.Arguments, &args)
+		removed, err := s.svc.UnbindRoles(ctx, org, args.BUID, args.Bindings)
+		if err != nil {
+			return toolError(serviceError(err))
+		}
+		rows, err := s.svc.Bindings(ctx, org, args.BUID)
+		if err != nil {
+			return toolError(serviceError(err))
+		}
+		return toolResult(map[string]any{"removed": removed, "bindings": rows})
+
+	case "business_unit_bind_assets":
+		var args struct {
+			BUID     string              `json:"bu_id"`
+			Bindings []spec.AssetBinding `json:"bindings"`
+		}
+		_ = json.Unmarshal(call.Arguments, &args)
+		stored, err := s.svc.SetAssetBindings(ctx, org, args.BUID, args.Bindings)
+		if err != nil {
+			return toolError(serviceError(err))
+		}
+		rows, err := s.svc.AssetBindings(ctx, org, args.BUID)
+		if err != nil {
+			return toolError(serviceError(err))
+		}
+		return toolResult(map[string]any{"stored": stored, "bindings": rows})
+
+	default:
+		return toolError(call.Name + ": unknown tool on this endpoint")
+	}
+}
+
+func toolResult(v any) map[string]any {
+	body, _ := json.Marshal(v)
+	return map[string]any{
+		"isError": false,
+		"content": []map[string]any{{"type": "text", "text": string(body)}},
+	}
+}
+
+func toolError(msg string) map[string]any {
+	if strings.TrimSpace(msg) == "" {
+		msg = "unknown error"
+	}
+	return map[string]any{
+		"isError": true,
+		"content": []map[string]any{{"type": "text", "text": msg}},
+	}
+}
+
+// fillBindingAssets copies the map key into the binding. The wire shape is
+// {"<asset>": {read: …}}, while the service validates a binding by its own Asset
+// field; a caller that names the asset twice would be forced to repeat itself, and
+// a caller that omits the inner field would get "missing asset id".
+func fillBindingAssets(in map[string]spec.AssetBinding) map[string]spec.AssetBinding {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make(map[string]spec.AssetBinding, len(in))
+	for id, b := range in {
+		if b.Asset == "" {
+			b.Asset = id
+		}
+		out[id] = b
+	}
+	return out
+}

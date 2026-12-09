@@ -1,0 +1,16 @@
+{
+  "collections": {
+    "bu_specs": {
+      "indexes": [
+        {"name": "spec_org_id", "keys": [["org_id", 1], ["id", 1]], "unique": true},
+        {"name": "spec_org_updated", "keys": [["org_id", 1], ["updated_at", -1]]}
+      ]
+    },
+    "bu_spec_versions": {
+      "indexes": [
+        {"name": "spec_version_number", "keys": [["org_id", 1], ["spec_id", 1], ["number", -1]], "unique": true},
+        {"name": "spec_version_checksum", "keys": [["org_id", 1], ["checksum", 1]]}
+      ]
+    }
+  }
+}

@@ -1,0 +1,36 @@
+{
+  "pages": [
+    "pages/home/index",
+    "pages/agent/index",
+    "pages/me/index",
+    "pages/subscription/index"
+  ],
+  "window": {
+    "navigationBarTitleText": "NanoSec",
+    "navigationBarBackgroundColor": "#ffffff",
+    "navigationBarTextStyle": "black",
+    "backgroundColor": "#f7f8fa",
+    "backgroundTextStyle": "light"
+  },
+  "tabBar": {
+    "color": "#7a7e83",
+    "selectedColor": "#155DFC",
+    "backgroundColor": "#ffffff",
+    "list": [
+      {
+        "pagePath": "pages/home/index",
+        "text": "Home"
+      },
+      {
+        "pagePath": "pages/agent/index",
+        "text": "Agent"
+      },
+      {
+        "pagePath": "pages/me/index",
+        "text": "Me"
+      }
+    ]
+  },
+  "style": "v2",
+  "sitemapLocation": "sitemap.json"
+}

@@ -1,0 +1,32 @@
+{
+  "collections": {
+    "bu_business_units": {
+      "indexes": [
+        {"name": "org_id_id", "keys": [["org_id", 1], ["id", 1]], "unique": true},
+        {"name": "org_state_updated", "keys": [["org_id", 1], ["state", 1], ["updated_at", -1]]}
+      ]
+    },
+    "bu_versions": {
+      "indexes": [
+        {"name": "org_bu_number", "keys": [["org_id", 1], ["bu_id", 1], ["number", -1]], "unique": true}
+      ]
+    },
+    "bu_role_bindings": {
+      "indexes": [
+        {"name": "bu_role_principal", "keys": [["bu_id", 1], ["role_id", 1], ["principal", 1]], "unique": true},
+        {"name": "bu_principal", "keys": [["bu_id", 1], ["principal", 1]]}
+      ]
+    },
+    "bu_asset_bindings": {
+      "indexes": [
+        {"name": "bu_asset", "keys": [["bu_id", 1], ["asset_id", 1]], "unique": true}
+      ]
+    },
+    "bu_import_drafts": {
+      "indexes": [
+        {"name": "org_bu_step", "keys": [["org_id", 1], ["bu_id", 1], ["step", 1]]},
+        {"name": "created_ttl", "keys": [["created_at", 1]], "expireAfterSeconds": 2592000}
+      ]
+    }
+  }
+}

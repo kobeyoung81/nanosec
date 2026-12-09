@@ -1,0 +1,54 @@
+{
+  "collections": {
+    "workspace_conv_channels": {
+      "indexes": [
+        {
+          "name": "owner_created",
+          "keys": [["owner_id", 1], ["created_at", -1]]
+        },
+        {
+          "name": "state_created",
+          "keys": [["state", 1], ["created_at", -1]]
+        }
+      ]
+    },
+    "workspace_conv_members": {
+      "indexes": [
+        {
+          "name": "channel_member",
+          "keys": [["channel_id", 1], ["member_kind", 1], ["member_id", 1]],
+          "unique": true
+        }
+      ]
+    },
+    "workspace_conv_threads": {
+      "indexes": [
+        {
+          "name": "channel_state_created",
+          "keys": [["channel_id", 1], ["state", 1], ["created_at", 1]]
+        },
+        {
+          "name": "parent_owner_state",
+          "keys": [["parent_thread_id", 1], ["owner_actor", 1], ["state", 1]]
+        },
+        {
+          "name": "anchor",
+          "keys": [["anchor_kind", 1], ["anchor_id", 1]]
+        },
+        {
+          "name": "owner_state_created",
+          "keys": [["owner_actor", 1], ["state", 1], ["created_at", 1]]
+        }
+      ]
+    },
+    "workspace_conv_messages": {
+      "indexes": [
+        {
+          "name": "thread_seq",
+          "keys": [["thread_id", 1], ["seq", 1]],
+          "unique": true
+        }
+      ]
+    }
+  }
+}

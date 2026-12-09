@@ -1,0 +1,34 @@
+# build / runtime
+/bin/
+/dist/
+/build/
+*.exe
+*.test
+*.out
+
+# dependencies
+node_modules/
+vendor/
+
+# env & secrets
+.env
+.env.*
+!.env.example
+credentials*
+*.pem
+*.key
+
+# logs & data
+*.log
+data/
+tmp/
+
+# editor
+.idea/
+.vscode/
+.DS_Store
+
+# this module's front end
+ui/node_modules/
+ui/dist/
+ui/tsconfig.tsbuildinfo

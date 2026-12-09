@@ -1,0 +1,153 @@
+{
+  "business_unit": {
+    "id": "lab-hh",
+    "name": "实验：人 → 人",
+    "version": "1.0.0",
+    "description": "三步纯人工实验流程：提出、执行、验收都由人完成。用来对照「没有 Agent 时流程照样成立」。",
+    "parameters": [
+      {
+        "id": "goal",
+        "type": "string",
+        "required": true,
+        "description": "这次要交付什么"
+      }
+    ],
+    "roles": [
+      {
+        "id": "requester",
+        "name": "提出人",
+        "kind": "human",
+        "description": "写清需求与验收标准",
+        "default_prompt": "把要做的事写成一段可验收的需求，并写进 request.md。"
+      },
+      {
+        "id": "worker",
+        "name": "执行人",
+        "kind": "human",
+        "description": "按需求完成并提交",
+        "default_prompt": "读取 request.md，完成需求，把结果写进 result.md 并提交。"
+      },
+      {
+        "id": "reviewer",
+        "name": "验收人",
+        "kind": "human",
+        "description": "判定结果是否达标",
+        "default_prompt": "对照 request.md 逐条验收；通过则提交 approved，不通过提交 revise 并写明原因。"
+      }
+    ],
+    "assets": [
+      {
+        "id": "request.md",
+        "name": "需求",
+        "description": "提出人写的需求与验收标准",
+        "scope": "unit",
+        "kind": "document"
+      },
+      {
+        "id": "result.md",
+        "name": "结果",
+        "description": "执行人交付的结果",
+        "scope": "unit",
+        "kind": "document"
+      }
+    ],
+    "workflows": [
+      {
+        "id": "lab-hh",
+        "name": "人 → 人",
+        "description": "提出、执行、验收",
+        "intent": {
+          "desired": "全程人工也能走完",
+          "acceptance": "验收人通过并到达 $end"
+        },
+        "tasks": [
+          {
+            "id": "T1",
+            "title": "提出需求",
+            "preset": "intake",
+            "grant": "role:requester",
+            "intent": "需求写清验收标准",
+            "writes": [
+              {
+                "asset": "request.md"
+              }
+            ]
+          },
+          {
+            "id": "T2",
+            "title": "执行",
+            "preset": "execute",
+            "grant": "role:worker",
+            "intent": "按 request.md 完成并写 result.md",
+            "commitment": {
+              "due": "PT4H",
+              "escalation": [
+                "role:requester"
+              ]
+            },
+            "reads": [
+              {
+                "asset": "request.md"
+              }
+            ],
+            "writes": [
+              {
+                "asset": "result.md"
+              }
+            ]
+          },
+          {
+            "id": "T3",
+            "title": "验收",
+            "preset": "review",
+            "grant": "role:reviewer",
+            "intent": {
+              "acceptance": "对照需求逐条通过，结论 approved"
+            },
+            "reads": [
+              {
+                "asset": "result.md"
+              }
+            ]
+          }
+        ],
+        "transitions": [
+          {
+            "id": "t1",
+            "on": {
+              "type": "workflow.started"
+            },
+            "activate": "T1"
+          },
+          {
+            "id": "t2",
+            "on": {
+              "type": "task.completed",
+              "node": "T1",
+              "outcome": "done"
+            },
+            "activate": "T2"
+          },
+          {
+            "id": "t3",
+            "on": {
+              "type": "task.completed",
+              "node": "T2",
+              "outcome": "done"
+            },
+            "activate": "T3"
+          },
+          {
+            "id": "t4",
+            "on": {
+              "type": "task.completed",
+              "node": "T3",
+              "outcome": "approved"
+            },
+            "activate": "$end"
+          }
+        ]
+      }
+    ]
+  }
+}

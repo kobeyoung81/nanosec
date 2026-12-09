@@ -1,0 +1,12 @@
+<view class="page">
+  <view class="card">
+    <view class="title">Account</view>
+    <view>Current tier: {{tier}}</view>
+    <view class="muted">Mini-program binding runtime: {{runtimeStatus}}</view>
+  </view>
+
+  <view class="card">
+    <view class="title">Next step</view>
+    <view class="muted">This page will become the account and subscription center defined in the product design.</view>
+  </view>
+</view>

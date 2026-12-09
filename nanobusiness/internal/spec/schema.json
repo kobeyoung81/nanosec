@@ -1,0 +1,530 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://nanosec.dev/schemas/businessunit.schema.json",
+  "title": "NanoSec BusinessUnitSpec",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "business_unit"
+  ],
+  "properties": {
+    "business_unit": {
+      "$ref": "#/$defs/businessUnitSpec"
+    }
+  },
+  "$defs": {
+    "identifier": {
+      "type": "string",
+      "minLength": 1
+    },
+    "semver": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+    },
+    "stringArray": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "parameterSpec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "type",
+        "required"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "type": {
+          "enum": [
+            "string",
+            "number",
+            "boolean",
+            "object",
+            "array"
+          ]
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "default": {},
+        "description": {
+          "type": "string"
+        },
+        "enum": {
+          "type": "array"
+        }
+      }
+    },
+    "roleSpec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "kind",
+        "description",
+        "default_prompt"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "name": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "human",
+            "agent"
+          ]
+        },
+        "description": {
+          "type": "string"
+        },
+        "default_prompt": {
+          "type": "string"
+        },
+        "models": {
+          "$ref": "#/$defs/stringArray"
+        },
+        "skills": {
+          "$ref": "#/$defs/stringArray"
+        },
+        "tools": {
+          "$ref": "#/$defs/stringArray"
+        },
+        "mcp": {
+          "$ref": "#/$defs/stringArray"
+        }
+      }
+    },
+    "assetRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "asset"
+      ],
+      "properties": {
+        "asset": {
+          "$ref": "#/$defs/identifier"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "required": {
+          "type": "boolean"
+        }
+      }
+    },
+    "assetSpec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "description",
+        "scope"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "name": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "schema_hint": {
+          "type": "string"
+        },
+        "scope": {
+          "enum": [
+            "unit",
+            "workflow",
+            "task"
+          ]
+        },
+        "kind": {
+          "enum": [
+            "document",
+            "code",
+            "dataset",
+            "design",
+            "media",
+            "other"
+          ]
+        }
+      }
+    },
+    "intentSpec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "desired",
+        "acceptance",
+        "evaluator"
+      ],
+      "properties": {
+        "desired": {
+          "type": "string"
+        },
+        "acceptance": {
+          "type": "string"
+        },
+        "evaluator": {
+          "type": "string"
+        },
+        "horizon": {
+          "type": "string"
+        }
+      }
+    },
+    "joinSpec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "strategy"
+      ],
+      "properties": {
+        "strategy": {
+          "enum": [
+            "all",
+            "any",
+            "n_of"
+          ]
+        },
+        "k": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "taskSpec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "grant",
+        "intent"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "title": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "prompt": {
+          "type": "string"
+        },
+        "preset": {
+          "enum": [
+            "intake",
+            "execute",
+            "review",
+            "collect"
+          ]
+        },
+        "grant": {
+          "type": "string"
+        },
+        "guard": {
+          "type": "string"
+        },
+        "intent": {
+          "type": [
+            "string",
+            "object"
+          ]
+        },
+        "commitment": {
+          "type": "object"
+        },
+        "reads": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/assetRef"
+          }
+        },
+        "writes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/assetRef"
+          }
+        },
+        "assets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/assetSpec"
+          }
+        },
+        "join": {
+          "$ref": "#/$defs/joinSpec"
+        }
+      }
+    },
+    "eventPattern": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type"
+      ],
+      "properties": {
+        "type": {
+          "type": "string"
+        },
+        "node": {
+          "type": "string"
+        },
+        "outcome": {
+          "enum": [
+            "done",
+            "approved",
+            "revise",
+            "rejected",
+            "expired",
+            "cancelled"
+          ]
+        }
+      }
+    },
+    "transitionSpec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "on",
+        "activate"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "on": {
+          "$ref": "#/$defs/eventPattern"
+        },
+        "when": {
+          "$ref": "#/$defs/stringArray"
+        },
+        "activate": {
+          "type": "string"
+        },
+        "priority": {
+          "type": "integer"
+        }
+      }
+    },
+    "workflowSpec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "description",
+        "intent",
+        "tasks",
+        "transitions"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "name": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "intent": {
+          "$ref": "#/$defs/intentSpec"
+        },
+        "assets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/assetSpec"
+          }
+        },
+        "parameters": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/parameterSpec"
+          }
+        },
+        "tasks": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/taskSpec"
+          }
+        },
+        "transitions": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/transitionSpec"
+          }
+        }
+      }
+    },
+    "businessUnitSpec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "version",
+        "description",
+        "parameters",
+        "roles",
+        "assets",
+        "workflows"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "name": {
+          "type": "string"
+        },
+        "version": {
+          "$ref": "#/$defs/semver"
+        },
+        "description": {
+          "type": "string"
+        },
+        "parameters": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/parameterSpec"
+          }
+        },
+        "roles": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/roleSpec"
+          }
+        },
+        "assets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/assetSpec"
+          }
+        },
+        "workflows": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/workflowSpec"
+          }
+        }
+      }
+    },
+    "locator": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type"
+      ],
+      "properties": {
+        "type": {
+          "enum": [
+            "inline",
+            "uri",
+            "repo",
+            "artifact"
+          ]
+        },
+        "uri": {
+          "type": "string"
+        },
+        "repo": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "url"
+          ],
+          "properties": {
+            "url": {
+              "type": "string"
+            },
+            "ref": {
+              "type": "string"
+            },
+            "path": {
+              "type": "string"
+            }
+          }
+        },
+        "artifact": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "space"
+          ],
+          "properties": {
+            "space": {
+              "type": "string"
+            },
+            "id": {
+              "type": "string"
+            },
+            "seq": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        },
+        "media_type": {
+          "type": "string"
+        }
+      }
+    },
+    "writeTarget": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/locator"
+        },
+        {
+          "properties": {
+            "type": {
+              "not": {
+                "const": "uri"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "assetBinding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "asset"
+      ],
+      "properties": {
+        "asset": {
+          "$ref": "#/$defs/identifier"
+        },
+        "read": {
+          "$ref": "#/$defs/locator"
+        },
+        "write": {
+          "$ref": "#/$defs/writeTarget"
+        },
+        "connection": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

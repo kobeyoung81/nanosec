@@ -1,0 +1,44 @@
+{
+  "templates": [
+    {
+      "id": "lab-hah",
+      "name": "实验：人 → Agent → 人",
+      "pattern": "human-agent-human",
+      "steps": 3,
+      "maturity": "verified",
+      "file": "lab-hah.bu.json",
+      "summary": "人提出，Agent 执行，人验收；有一个人工验收门。",
+      "participants": ["human", "agent", "human"]
+    },
+    {
+      "id": "lab-haa",
+      "name": "实验：人 → Agent → Agent",
+      "pattern": "human-agent-agent",
+      "steps": 3,
+      "maturity": "verified",
+      "file": "lab-haa.bu.json",
+      "summary": "人提出，Agent 执行，另一个 Agent 复核；只有一次人工输入。",
+      "participants": ["human", "agent", "agent"]
+    },
+    {
+      "id": "lab-aaa",
+      "name": "实验：Agent → Agent → Agent",
+      "pattern": "agent-agent-agent",
+      "steps": 3,
+      "maturity": "verified",
+      "file": "lab-aaa.bu.json",
+      "summary": "提出、执行、验收全由智能体完成，没有人工门。",
+      "participants": ["agent", "agent", "agent"]
+    },
+    {
+      "id": "lab-hh",
+      "name": "实验：人 → 人",
+      "pattern": "human-human",
+      "steps": 3,
+      "maturity": "verified",
+      "file": "lab-hh.bu.json",
+      "summary": "全程人工：提出、执行、验收，用来对照没有 Agent 时的流程。",
+      "participants": ["human", "human", "human"]
+    }
+  ]
+}

@@ -1,0 +1,156 @@
+{
+  "business_unit": {
+    "id": "lab-aaa",
+    "name": "实验：Agent → Agent → Agent",
+    "version": "1.0.0",
+    "description": "三步全自动实验流程：提出、执行、验收都由智能体完成。用来验证引擎派发与 MCP 领取的完整回路，没有人工门。",
+    "parameters": [
+      {
+        "id": "goal",
+        "type": "string",
+        "required": true,
+        "description": "这次要交付什么"
+      }
+    ],
+    "roles": [
+      {
+        "id": "requester",
+        "name": "提出智能体",
+        "kind": "agent",
+        "description": "把目标写成需求",
+        "default_prompt": "把 goal 参数写成一段可验收的需求，写进 request.md，然后用 task_submit 提交。"
+      },
+      {
+        "id": "worker",
+        "name": "执行智能体",
+        "kind": "agent",
+        "description": "按需求完成并提交",
+        "default_prompt": "读取 request.md，完成需求，把结果写进 result.md，然后用 task_submit 提交。"
+      },
+      {
+        "id": "checker",
+        "name": "验收智能体",
+        "kind": "agent",
+        "description": "复核结果并写结论",
+        "default_prompt": "读取 result.md，逐条复核需求；把结论追加成 result.md 的新修订，然后用 task_submit 提交。"
+      }
+    ],
+    "assets": [
+      {
+        "id": "request.md",
+        "name": "需求",
+        "description": "提出智能体写的需求",
+        "scope": "unit",
+        "kind": "document"
+      },
+      {
+        "id": "result.md",
+        "name": "结果",
+        "description": "执行与验收共同维护的结果",
+        "scope": "unit",
+        "kind": "document"
+      }
+    ],
+    "workflows": [
+      {
+        "id": "lab-aaa",
+        "name": "Agent → Agent → Agent",
+        "description": "提出、执行、验收",
+        "intent": {
+          "desired": "三个环节都由智能体完成",
+          "acceptance": "result.md 经两轮修订并到达 $end"
+        },
+        "tasks": [
+          {
+            "id": "T1",
+            "title": "提出需求",
+            "preset": "execute",
+            "grant": "role:requester",
+            "intent": "把 goal 写成 request.md",
+            "writes": [
+              {
+                "asset": "request.md"
+              }
+            ]
+          },
+          {
+            "id": "T2",
+            "title": "执行",
+            "preset": "execute",
+            "grant": "role:worker",
+            "intent": "按 request.md 完成并写 result.md",
+            "commitment": {
+              "due": "PT2H",
+              "escalation": [
+                "role:requester"
+              ]
+            },
+            "reads": [
+              {
+                "asset": "request.md"
+              }
+            ],
+            "writes": [
+              {
+                "asset": "result.md"
+              }
+            ]
+          },
+          {
+            "id": "T3",
+            "title": "验收",
+            "preset": "execute",
+            "grant": "role:checker",
+            "intent": "复核 result.md 并写新修订",
+            "reads": [
+              {
+                "asset": "result.md"
+              }
+            ],
+            "writes": [
+              {
+                "asset": "result.md"
+              }
+            ]
+          }
+        ],
+        "transitions": [
+          {
+            "id": "t1",
+            "on": {
+              "type": "workflow.started"
+            },
+            "activate": "T1"
+          },
+          {
+            "id": "t2",
+            "on": {
+              "type": "task.completed",
+              "node": "T1",
+              "outcome": "done"
+            },
+            "activate": "T2"
+          },
+          {
+            "id": "t3",
+            "on": {
+              "type": "task.completed",
+              "node": "T2",
+              "outcome": "done"
+            },
+            "activate": "T3"
+          },
+          {
+            "id": "t4",
+            "on": {
+              "type": "task.completed",
+              "node": "T3",
+              "outcome": "done"
+            },
+            "activate": "$end"
+          }
+        ]
+      }
+    ]
+  }
+}

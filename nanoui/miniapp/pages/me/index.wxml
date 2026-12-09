@@ -1,0 +1,44 @@
+<view class="page">
+  <view class="card" wx:if="{{error}}">
+    <view class="error">{{error}}</view>
+  </view>
+
+  <view class="card">
+    <view class="title">Profile</view>
+    <view wx:if="{{account}}">
+      <view class="row">
+        <text class="muted">Account</text>
+        <text>{{account.account_id}}</text>
+      </view>
+      <view class="row">
+        <text class="muted">Display name</text>
+        <text>{{account.display_name}}</text>
+      </view>
+      <view class="row">
+        <text class="muted">Tier</text>
+        <text>{{account.tier}}</text>
+      </view>
+      <view class="row">
+        <text class="muted">Status</text>
+        <text>{{account.status}}</text>
+      </view>
+    </view>
+    <view wx:else class="muted">Loading…</view>
+  </view>
+
+  <view class="card">
+    <view class="title">Bindings</view>
+    <block wx:for="{{account.bindings || []}}" wx:key="*this">
+      <view>{{item}}</view>
+    </block>
+  </view>
+
+  <view class="card">
+    <view class="title">Subscription</view>
+    <view wx:if="{{subscription}}" class="row">
+      <text class="muted">{{subscription.tier}}</text>
+      <text>{{subscription.status}}</text>
+    </view>
+    <button class="primary-btn" bindtap="goSubscription">Manage subscription</button>
+  </view>
+</view>

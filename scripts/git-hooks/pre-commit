@@ -1,0 +1,10 @@
+#!/bin/sh
+# Pre-commit hook: the tree must build and vet before it is committed.
+set -e
+
+echo "[pre-commit] build + vet..."
+
+CGO_ENABLED=0 go build ./...
+go vet ./...
+
+echo "[pre-commit] ok"

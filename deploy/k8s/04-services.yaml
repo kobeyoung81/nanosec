@@ -1,0 +1,104 @@
+# nanoportal admin UI.
+apiVersion: v1
+kind: Service
+metadata:
+  name: nanoportal
+  namespace: nanosec
+spec:
+  selector:
+    app: nanoportal
+  ports:
+    - port: 80
+      targetPort: 80
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nanoportal
+  namespace: nanosec
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: nanoportal
+  template:
+    metadata:
+      labels:
+        app: nanoportal
+    spec:
+      containers:
+        - name: nanoportal
+          image: kobeyoung81/nanoportal:${NANOPORTAL_VERSION}
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: NANO_PORTAL_BUS_URL
+              value: "http://nanobus:9000"
+            - name: NANO_PORTAL_HYPERVISOR_URL
+              value: "http://nanosec:9090"
+            - name: NANOSEC_BUS_INTERNAL_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: nanosec-secrets
+                  key: internal-token
+          ports:
+            - containerPort: 80
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 80
+            initialDelaySeconds: 3
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 80
+            initialDelaySeconds: 10
+            periodSeconds: 20
+---
+# nanogateway chat platform adapters (configure channels in bus config first).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nanogateway
+  namespace: nanosec
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: nanogateway
+  template:
+    metadata:
+      labels:
+        app: nanogateway
+    spec:
+      containers:
+        - name: nanogateway
+          image: kobeyoung81/nanogateway:${NANOGATEWAY_VERSION}
+          imagePullPolicy: IfNotPresent
+          args: ["--bus-url", "ws://nanobus:9000"]
+          env:
+            - name: NANOSEC_BUS_INTERNAL_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: nanosec-secrets
+                  key: internal-token
+            - name: NANOSEC_ADMIN_URL
+              value: "http://nanoadmin:8080"
+            - name: NANOSEC_PORTAL_URL
+              value: "http://nanoportal:80"
+            - name: NANOSEC_PROVISIONER_URL
+              value: "http://nanorunner:8080"
+          ports:
+            - containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            initialDelaySeconds: 3
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            initialDelaySeconds: 10
+            periodSeconds: 20

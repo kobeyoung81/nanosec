@@ -1,0 +1,496 @@
+import { useEffect, useState } from 'react'
+import { buApi } from '../lib/buApi'
+import {
+  verdictState, verdictText, verdictVariant, type Verdict,
+} from '../lib/assetVerdict'
+import { digestStore, digestView, assetViewsKey, type DigestStore } from '../lib/assetDigest'
+import { reasonText } from '../lib/buReasons'
+import { TaskProcess } from './TaskProcess'
+import { useBuResource } from '../hooks/useBuResource'
+import { bodyText, reviewNeedsComment } from '../lib/taskBody'
+import { submitOutcome } from '../lib/buTaskOutcome'
+import { useVisiblePoll } from '../hooks/useVisiblePoll'
+import type { Locator } from '../lib/buData'
+import type { PanelContext } from '../contract'
+
+type Draft = { type: 'inline' | 'uri' | 'artifact'; text: string; uri: string; space: string; work: string; seq: string }
+
+const EMPTY: Draft = { type: 'inline', text: '', uri: '', space: '', work: '', seq: '0' }
+
+function toLocator(draft: Draft): Locator {
+  if (draft.type === 'inline') return { type: 'inline', text: draft.text.trim() }
+  if (draft.type === 'uri') return { type: 'uri', uri: draft.uri.trim() }
+  return {
+    type: 'artifact',
+    artifact: {
+      space: draft.space.trim(), id: draft.work.trim(),
+      seq: Number.parseInt(draft.seq, 10) || 0,
+    },
+  }
+}
+
+function locatorLabel(loc?: Locator): string {
+  if (!loc) return ''
+  if (loc.type === 'inline') return `inline · ${(loc.text ?? '').slice(0, 40)}`
+  if (loc.type === 'uri') return `uri · ${loc.uri ?? ''}`
+  return `artifact · ${loc.artifact?.space ?? ''}/${loc.artifact?.id ?? ''}${loc.artifact?.seq ? `#${loc.artifact.seq}` : ''}`
+}
+
+/**
+ * One task, the place a person actually executes it: what to read, what to
+ * write, the sentence that decides completion, then claim / deliver / submit.
+ *
+ * A delivery is a locator, not bytes: inline text, a URI, or a work in the
+ * artifact library. The service records where it lives; the platform never
+ * stores the content itself.
+ */
+export function TaskDetail({
+  ctx, taskId, buId, onBack, onChanged,
+}: {
+  ctx: PanelContext
+  taskId: string
+  buId?: string
+  onBack?: () => void
+  onChanged?: () => void
+}) {
+  const ui = ctx.ui as Record<string, any>
+  const { Button, Badge } = ui
+  const task = useBuResource(() => buApi.task(taskId), [taskId])
+  useVisiblePoll(task.reload, 5000)
+  const [busy, setBusy] = useState(false)
+  const [notice, setNotice] = useState('')
+  const [composing, setComposing] = useState(false)
+  const [drafts, setDrafts] = useState<Record<string, Draft>>({})
+  const [outcome, setOutcome] = useState('done')
+  const [comment, setComment] = useState('')
+  // bodies keeps one asset's text per open row; null means "not asked yet",
+  // an empty string means the address has no inline body to show.
+  const [bodies, setBodies] = useState<Record<string, string | null>>({})
+
+  // One read answers both row-level readings: the summary the upstream author
+  // wrote for this task, and the verdict the gate carries. The summaries are
+  // kept per task, so switching tasks cannot show the previous one's points
+  // while the new read is still in flight; the verdicts keep their old
+  // lifecycle (D-1) and are only replaced when a response arrives.
+  const [verdicts, setVerdicts] = useState<Record<string, Verdict>>({})
+  const [digests, setDigests] = useState<DigestStore>(() => digestStore(taskId, null))
+  const detail = task.data
+  const viewsKey = detail ? assetViewsKey(detail.reads, detail.writes) : ''
+  const digestsInView = detail ? digestStore(detail.taskId, digests) : digests
+  useEffect(() => {
+    if (!detail) return
+    let live = true
+    setDigests((prev) => digestStore(detail.taskId, prev))
+    buApi.taskAssetViews(detail.taskId, detail.reads, detail.writes)
+      .then((views) => {
+        if (!live) return
+        setDigests({ taskId: detail.taskId, byAsset: views.digests })
+        setVerdicts(views.verdicts)
+      })
+      .catch(() => {
+        // taskAssetViews absorbs a failed read per asset; reaching here means the
+        // page itself is gone, and the task read already says so.
+      })
+    return () => {
+      live = false
+    }
+  }, [detail?.taskId, viewsKey])
+
+  const run = async (fn: () => Promise<unknown>, done: string) => {
+    setBusy(true)
+    setNotice('')
+    try {
+      await fn()
+      setNotice(done)
+      task.reload()
+      onChanged?.()
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : String(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const t = task.data
+  if (!t) {
+    return (
+      <div data-bu-face="task" className="flex flex-col gap-3 p-4 text-sm">
+        <div className="flex items-center gap-2">
+          {onBack && <Button variant="ghost" size="sm" onClick={onBack}>← {ctx.t('bu.console.back')}</Button>}
+          <span className="font-medium">{ctx.t('bu.task.title')}</span>
+        </div>
+        <div className="text-muted-foreground">
+          {task.loading ? ctx.t('bu.console.loading') : task.error ? `${ctx.t('bu.console.error')}：${task.error}` : ctx.t('bu.task.notFound')}
+        </div>
+      </div>
+    )
+  }
+
+  const isReview = t.preset === 'review'
+  const canClaim = t.state === 'ready'
+  const canWork = t.state === 'in_progress'
+  const canRelease = t.state === 'in_progress'
+  const reason = reasonText(t.block, t.description)
+  const reasonLine = reason
+    || (t.state === 'ready' ? ctx.t('bu.task.claimHint')
+      : t.state === 'in_progress' ? ctx.t('bu.task.inProgress')
+        : t.state === 'completed' ? ctx.t('bu.task.completed') : '')
+
+  const draftFor = (asset: string): Draft => drafts[asset] ?? EMPTY
+  const patchDraft = (asset: string, patch: Partial<Draft>) =>
+    setDrafts((prev) => ({ ...prev, [asset]: { ...draftFor(asset), ...patch } }))
+
+  const submit = async () => {
+    const writes = t.writes.map((w) => w.asset)
+    const missing = writes.filter((asset) => {
+      const d = draftFor(asset)
+      if (d.type === 'inline') return !d.text.trim()
+      if (d.type === 'uri') return !d.uri.trim()
+      return !d.space.trim() || !d.work.trim()
+    })
+    if (missing.length > 0) {
+      setNotice(`${ctx.t('bu.task.missingWrites')}：${missing.join('、')}`)
+      return
+    }
+    if (isReview && reviewNeedsComment(submitOutcome(true, outcome), comment)) {
+      setNotice(tr('bu.task.commentRequired', 'A revise needs a comment'))
+      return
+    }
+    setBusy(true)
+    setNotice('')
+    try {
+      for (const asset of writes) {
+        await buApi.putAsset(t.taskId, asset, toLocator(draftFor(asset)))
+      }
+      await buApi.submit(t.taskId, {
+        outcome: submitOutcome(isReview, outcome),
+        assets: writes,
+        comment,
+      })
+      setComposing(false)
+      setNotice(ctx.t('bu.task.submitted'))
+      task.reload()
+      onChanged?.()
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : String(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const toggleBody = async (asset: string) => {
+    if (Object.prototype.hasOwnProperty.call(bodies, asset)) {
+      setBodies((prev) => {
+        const next = { ...prev }
+        delete next[asset]
+        return next
+      })
+      return
+    }
+    try {
+      const body = await buApi.taskAsset(t.taskId, asset)
+      setBodies((prev) => ({ ...prev, [asset]: bodyText(body?.access) }))
+    } catch {
+      setBodies((prev) => ({ ...prev, [asset]: '' }))
+    }
+  }
+
+  // The shell owns the word list; a key it has not learned yet arrives as the
+  // key itself. Falling back to English here keeps the panel readable while the
+  // word list catches up, instead of printing "bu.task.viewBody" at a person.
+  const tr = (key: string, fallback: string) => {
+    const value = ctx.t(key)
+    return value === key ? fallback : value
+  }
+
+  const back = () => onBack?.()
+
+  // verdictBadge draws at most one label per row; the row itself always says
+  // which of the four states it is in, badge or not.
+  const verdictBadge = (asset: string) => {
+    const verdict = verdicts[asset]
+    if (!verdict) return null
+    return (
+      <Badge variant={verdictVariant(verdict)}>
+        {verdictText(verdict, ctx.t)}
+      </Badge>
+    )
+  }
+
+  return (
+    <div data-bu-face="task" data-task-id={t.taskId} className="flex flex-col gap-3 p-4 pb-16">
+      <div className="flex items-start gap-3">
+        {onBack && <Button variant="ghost" size="sm" onClick={back}>← {ctx.t('bu.console.back')}</Button>}
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-lg font-semibold">{t.key} · {t.title}</h2>
+            <TaskProcess ctx={ctx} taskId={t.taskId} />
+            <Badge
+              data-task-state={t.state}
+              variant={t.state === 'completed' ? 'success' : t.state === 'in_progress' ? 'default' : t.state === 'ready' ? 'warning' : 'secondary'}
+            >
+              {ctx.t(`bu.taskState.${t.state}`)}
+            </Badge>
+          </div>
+          <div className="mt-1 text-xs text-muted-foreground">
+            {t.bu}{buId ? ` · ${buId}` : ''} · {ctx.t('bu.task.run', { run: t.run })} · {ctx.t('bu.task.round', { round: t.round })}
+          </div>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
+        <section data-task-block="reads" className="rounded-md border p-3">
+          <h3 className="text-xs font-semibold">{ctx.t('bu.task.reads')}</h3>
+          {t.reads.length === 0 && <div className="mt-1 text-sm text-muted-foreground">{ctx.t('bu.task.noReads')}</div>}
+          {t.reads.map((r) => (
+            <div
+              key={r.asset}
+              className="mt-1 text-sm"
+              data-read-asset={r.asset}
+              data-read-state={r.state}
+              data-asset-verdict={verdictState(verdicts, r.asset)}
+            >
+              <div className="flex items-center gap-2">
+                <span className="font-medium">{r.asset}</span>
+                <Badge variant={r.state === 'ready' ? 'success' : r.state === 'stale' ? 'warning' : 'secondary'}>
+                  {r.state === 'ready'
+                    ? ctx.t('bu.task.readReady', { revision: r.latest ?? 0 })
+                    : r.state === 'stale'
+                      ? ctx.t('bu.task.readStale', { latest: r.latest ?? 0, required: r.revision ?? 0 })
+                      : ctx.t('bu.task.readMissing')}
+                </Badge>
+                {verdictBadge(r.asset)}
+              </div>
+              <div className="text-xs text-muted-foreground">{r.locator ? locatorLabel(r.locator) : r.note}</div>
+              {(() => {
+                const view = digestView(digestsInView, r.asset)
+                if (view === 'loading') return null
+                return (
+                  <div
+                    data-read-digest={r.asset}
+                    data-digest-state={view.state}
+                    className="mt-1 text-xs text-muted-foreground break-words"
+                  >
+                    {view.state === 'present' ? (
+                      <ul className="list-disc pl-4">
+                        {view.items.map((item, i) => <li key={i} data-digest-item="">{item}</li>)}
+                      </ul>
+                    ) : (
+                      <span>{ctx.t('bu.task.assetDigest.absent')}</span>
+                    )}
+                  </div>
+                )
+              })()}
+              <div className="mt-1">
+                <button
+                  type="button"
+                  data-read-body-toggle={r.asset}
+                  className="text-xs text-primary"
+                  onClick={() => void toggleBody(r.asset)}
+                >
+                  {Object.prototype.hasOwnProperty.call(bodies, r.asset) ? tr('bu.task.hideBody', 'Hide') : tr('bu.task.viewBody', 'View body')}
+                </button>
+                {Object.prototype.hasOwnProperty.call(bodies, r.asset) && (
+                  <pre
+                    data-read-body={r.asset}
+                    className="mt-1 max-h-64 overflow-auto whitespace-pre-wrap rounded-md border bg-muted/30 p-2 text-xs"
+                  >
+                    {(bodies[r.asset] ?? '') === '' ? tr('bu.task.noBody', 'No body to show') : bodies[r.asset]}
+                  </pre>
+                )}
+              </div>
+            </div>
+          ))}
+        </section>
+        <section data-task-block="writes" className="rounded-md border p-3">
+          <h3 className="text-xs font-semibold">{ctx.t('bu.task.writes')}</h3>
+          {t.writes.length === 0 && <div className="mt-1 text-sm text-muted-foreground">{ctx.t('bu.task.noWrites')}</div>}
+          {t.writes.map((w) => (
+            <div
+              key={w.asset}
+              className="mt-1 text-sm"
+              data-write-asset={w.asset}
+              data-write-state={w.state}
+              data-asset-verdict={verdictState(verdicts, w.asset)}
+            >
+              <div className="flex items-center gap-2">
+                <span className="font-medium">{w.asset}</span>
+                <Badge variant={w.state === 'filled' ? 'success' : 'secondary'}>
+                  {w.state === 'filled'
+                    ? ctx.t('bu.task.writeFilled', { revision: w.revision ?? 0 })
+                    : ctx.t('bu.task.writeEmpty')}
+                </Badge>
+                {verdictBadge(w.asset)}
+              </div>
+              {w.locator && (
+                <div className="text-xs text-muted-foreground" data-write-locator={w.asset}>
+                  {locatorLabel(w.locator)}
+                </div>
+              )}
+            </div>
+          ))}
+        </section>
+        <section data-task-block="condition" className="rounded-md border p-3">
+          <h3 className="text-xs font-semibold">{ctx.t('bu.task.condition')}</h3>
+          <p className="mt-1 text-sm">{t.condition || '—'}</p>
+        </section>
+      </div>
+
+      {reasonLine && (
+        <div
+          data-claim-reason=""
+          data-reason-code={t.block?.code ?? ''}
+          className={`rounded-md border p-2 text-xs ${t.block && t.block.code !== 'ready' && t.block.code !== 'in_progress' ? 'border-danger/40 text-danger' : 'text-muted-foreground'}`}
+        >
+          {reasonLine}
+        </div>
+      )}
+
+      {composing && (
+        <div data-submit-form="" className="flex flex-col gap-3 rounded-md border p-3">
+          <div className="text-sm font-medium">{ctx.t('bu.task.submitTitle')}</div>
+          {t.writes.length === 0 && <div className="text-xs text-muted-foreground">{ctx.t('bu.task.noWritesHint')}</div>}
+          {t.writes.map((w) => {
+            const d = draftFor(w.asset)
+            return (
+              <div key={w.asset} data-locator-editor={w.asset} className="flex flex-col gap-1">
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-medium">{w.asset}</span>
+                  <select
+                    data-locator-type={w.asset}
+                    value={d.type}
+                    onChange={(e) => patchDraft(w.asset, { type: e.target.value as Draft['type'] })}
+                    className="h-7 rounded-md border bg-background px-1.5 text-xs"
+                  >
+                    <option value="inline">{ctx.t('bu.task.locator.inline')}</option>
+                    <option value="uri">{ctx.t('bu.task.locator.uri')}</option>
+                    <option value="artifact">{ctx.t('bu.task.locator.artifact')}</option>
+                  </select>
+                </div>
+                {d.type === 'inline' && (
+                  <textarea
+                    data-locator-value={w.asset}
+                    value={d.text}
+                    onChange={(e) => patchDraft(w.asset, { text: e.target.value })}
+                    placeholder={ctx.t('bu.task.submitPlaceholder')}
+                    className="min-h-20 rounded-md border bg-background p-2 text-sm"
+                  />
+                )}
+                {d.type === 'uri' && (
+                  <input
+                    data-locator-value={w.asset}
+                    value={d.uri}
+                    onChange={(e) => patchDraft(w.asset, { uri: e.target.value })}
+                    placeholder="https://…"
+                    className="h-8 rounded-md border bg-background px-2 text-sm"
+                  />
+                )}
+                {d.type === 'artifact' && (
+                  <div className="flex gap-2">
+                    <input
+                      data-locator-space={w.asset}
+                      value={d.space}
+                      onChange={(e) => patchDraft(w.asset, { space: e.target.value })}
+                      placeholder={ctx.t('bu.task.locator.space')}
+                      className="h-8 w-1/3 rounded-md border bg-background px-2 text-sm"
+                    />
+                    <input
+                      data-locator-work={w.asset}
+                      value={d.work}
+                      onChange={(e) => patchDraft(w.asset, { work: e.target.value })}
+                      placeholder={ctx.t('bu.task.locator.work')}
+                      className="h-8 flex-1 rounded-md border bg-background px-2 text-sm"
+                    />
+                    <input
+                      data-locator-seq={w.asset}
+                      value={d.seq}
+                      onChange={(e) => patchDraft(w.asset, { seq: e.target.value })}
+                      placeholder={ctx.t('bu.task.locator.seq')}
+                      className="h-8 w-16 rounded-md border bg-background px-2 text-sm"
+                    />
+                  </div>
+                )}
+              </div>
+            )
+          })}
+          {isReview && (
+            <label className="flex flex-col gap-1 text-sm">
+              <span className="text-xs text-muted-foreground">{tr('bu.task.comment', 'Review comment')}</span>
+              <textarea
+                data-submit-comment=""
+                value={comment}
+                onChange={(e) => setComment(e.target.value)}
+                placeholder={tr('bu.task.commentPlaceholder', 'What should change?')}
+                className="min-h-16 rounded-md border bg-background p-2 text-sm"
+              />
+            </label>
+          )}
+          {isReview && (
+            <label className="flex items-center gap-2 text-sm">
+              <span className="text-xs text-muted-foreground">{ctx.t('bu.task.outcome')}</span>
+              <select
+                data-submit-outcome=""
+                value={submitOutcome(isReview, outcome)}
+                onChange={(e) => setOutcome(e.target.value)}
+                className="h-8 rounded-md border bg-background px-2 text-sm"
+              >
+                <option value="approved">{ctx.t('bu.task.approved')}</option>
+                <option value="revise">{ctx.t('bu.task.revise')}</option>
+                <option value="rejected">{ctx.t('bu.task.rejected')}</option>
+              </select>
+            </label>
+          )}
+          <div className="flex gap-2">
+            <Button data-submit-confirm="" size="sm" disabled={busy} onClick={() => void submit()}>
+              {busy ? ctx.t('bu.task.submitting') : ctx.t('bu.task.submitConfirm')}
+            </Button>
+            <Button variant="outline" size="sm" onClick={() => setComposing(false)}>{ctx.t('bu.console.cancel')}</Button>
+          </div>
+        </div>
+      )}
+
+      <div className="sticky bottom-0 -mx-4 flex flex-wrap gap-2 border-t bg-background px-4 py-2">
+        <Button
+          data-task-action="claim"
+          size="sm"
+          disabled={!canClaim || busy}
+          title={canClaim ? ctx.t('bu.task.claimHint') : ctx.t('bu.task.claimWrongState')}
+          onClick={() => void run(() => buApi.claim(t.taskId), ctx.t('bu.task.claimed'))}
+        >
+          {ctx.t('bu.task.claim')}
+        </Button>
+        <Button
+          data-task-action="submit"
+          size="sm"
+          disabled={!canWork || busy}
+          title={canWork ? ctx.t('bu.task.submitTitle') : ctx.t('bu.task.claimFirst')}
+          onClick={() => setComposing(true)}
+        >
+          {ctx.t('bu.task.submit')}
+        </Button>
+        <Button
+          data-task-action="release"
+          variant="outline"
+          size="sm"
+          disabled={!canRelease || busy}
+          onClick={() => void run(() => buApi.release(t.taskId, '转派'), ctx.t('bu.task.released'))}
+        >
+          {ctx.t('bu.task.release')}
+        </Button>
+        <Button
+          data-task-action="nudge"
+          variant="ghost"
+          size="sm"
+          disabled={busy || !(t.block?.code === 'waiting_join' || t.block?.code === 'inputs_missing')}
+          onClick={() => setNotice(ctx.t('bu.task.nudged'))}
+        >
+          {ctx.t('bu.task.nudge')}
+        </Button>
+      </div>
+
+      {t.leaseUntil && <div className="text-xs text-muted-foreground">{ctx.t('bu.task.leaseUntil', { at: t.leaseUntil })}</div>}
+      {notice && <div data-task-notice="" className="rounded-md border p-2 text-xs">{notice}</div>}
+      <p className="text-xs text-muted-foreground">{t.agentView}</p>
+    </div>
+  )
+}

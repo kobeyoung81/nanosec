@@ -1,0 +1,70 @@
+{
+  "business_unit": {
+    "id": "minimal",
+    "name": "最小流程",
+    "version": "1.0.0",
+    "description": "一条任务跑到 $end，用于 A1/A-07",
+    "parameters": [],
+    "roles": [
+      {
+        "id": "r",
+        "name": "执行者",
+        "kind": "human",
+        "description": "做事",
+        "default_prompt": "按职责完成"
+      }
+    ],
+    "assets": [
+      {
+        "id": "a",
+        "name": "产出",
+        "description": "唯一产出",
+        "scope": "unit"
+      }
+    ],
+    "workflows": [
+      {
+        "id": "minimal",
+        "name": "最小流程",
+        "description": "一条任务",
+        "intent": {
+          "desired": "产出 a",
+          "acceptance": "a 存在",
+          "evaluator": "asset_exists:a"
+        },
+        "tasks": [
+          {
+            "id": "T1",
+            "title": "做事",
+            "preset": "execute",
+            "grant": "role:r",
+            "intent": "做完",
+            "writes": [
+              {
+                "asset": "a"
+              }
+            ]
+          }
+        ],
+        "transitions": [
+          {
+            "id": "t1",
+            "on": {
+              "type": "workflow.started"
+            },
+            "activate": "T1"
+          },
+          {
+            "id": "t2",
+            "on": {
+              "type": "task.completed",
+              "node": "T1",
+              "outcome": "done"
+            },
+            "activate": "$end"
+          }
+        ]
+      }
+    ]
+  }
+}

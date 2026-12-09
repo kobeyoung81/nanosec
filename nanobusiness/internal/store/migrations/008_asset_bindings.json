@@ -1,0 +1,18 @@
+{
+  "collections": {
+    "bu_asset_revisions": {
+      "indexes": [
+        {"name": "wf_asset_revision", "keys": [["workflow_id", 1], ["asset_id", 1], ["revision", 1]], "unique": true}
+      ]
+    },
+    "bu_asset_bindings": {
+      "indexes": [
+        {"name": "org_bu_asset", "keys": [["org_id", 1], ["bu_id", 1], ["asset", 1]], "unique": true}
+      ]
+    }
+  },
+  "dropIndexes": {
+    "bu_asset_revisions": ["asset_revision"],
+    "bu_asset_bindings": ["bu_asset"]
+  }
+}

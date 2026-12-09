@@ -43,12 +43,28 @@ echo "=== L1: build / vet / test（变更模块 + nanoprotocol，在 base-go 里
 HOSTWS=$(echo "$WORKSPACE" | sed 's|^/var/jenkins_home|/home/kobeyoung81/docker_mounts/jenkins_home|')
 FLAKY=$DS/flaky.log
 L1_START=$(date +%s)
+# The Jenkins container and the Docker host do not necessarily agree on where
+# jenkins_home lives. Probe the candidates once and use the first that can see
+# go.mod, instead of hard-coding one mapping.
+SRC_ARGS="-v $WORKSPACE:/src"
+SRC_DIR="/src"
+if ! docker run --rm --entrypoint sh $SRC_ARGS "$L1_IMAGE" -c 'test -f /src/go.mod' >/dev/null 2>&1; then
+  SRC_ARGS="-v $HOSTWS:/src"
+fi
+if ! docker run --rm --entrypoint sh $SRC_ARGS "$L1_IMAGE" -c 'test -f /src/go.mod' >/dev/null 2>&1; then
+  if docker run --rm --entrypoint sh --volumes-from "$(hostname)" "$L1_IMAGE" \
+       -c "test -f '$WORKSPACE/go.mod'" >/dev/null 2>&1; then
+    SRC_ARGS="--volumes-from $(hostname)"
+    SRC_DIR="$WORKSPACE"
+  fi
+fi
+echo "L1 source: $SRC_ARGS (workdir $SRC_DIR)"
+
 run_l1() {
-  docker run --rm --entrypoint sh \
-    -v "$HOSTWS":/src \
+  docker run --rm --entrypoint sh $SRC_ARGS \
     -v nanosec-gomod:/root/go/pkg/mod \
     -v nanosec-gocache:/root/.cache/go-build \
-    -w "/src/$1" \
+    -w "$SRC_DIR" \
     "$L1_IMAGE" \
     -c 'go build ./... && go vet ./... && go test -count=1 -p 1 ./...'
 }

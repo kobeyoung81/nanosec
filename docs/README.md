@@ -1,3 +1,11 @@
+---
+owner: architect
+baseline: n/a
+reviewed_at: 2026-12-09
+status: current
+canonical: repo/docs/README.md
+---
+
 # Documentation
 
 Everything in `docs/` describes the system as it is built, or a design decision that

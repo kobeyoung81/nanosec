@@ -14,7 +14,7 @@ nanosec-<release>/
 ├── .env.example                  # copy to .env and fill in
 ├── install.sh                    # load images, restart the stack
 ├── verify.sh                     # init containers, healthz, image labels
-├── MANIFEST.txt                  # submodule commits, images, artifact digests
+├── MANIFEST.txt                  # repository commit, images, artifact digests
 └── CHECKSUMS.sha256
 ```
 

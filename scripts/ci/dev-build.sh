@@ -4,6 +4,11 @@
 set -eu
 cd "$WORKSPACE"
 
+# The workspace survives between jobs. A go.work left by the submodule era makes
+# Go treat this directory as outside the module ("no Go files in /src"), so it
+# must go before anything else runs.
+rm -f go.work go.work.sum
+
 export GIT_AUTHOR_NAME=kobeyoung81  GIT_AUTHOR_EMAIL=kobeyoung81@sina.com
 export GIT_COMMITTER_NAME=kobeyoung81 GIT_COMMITTER_EMAIL=kobeyoung81@sina.com
 
@@ -46,9 +51,6 @@ L1_START=$(date +%s)
 # The Jenkins container and the Docker host do not necessarily agree on where
 # jenkins_home lives. Probe the candidates once and use the first that can see
 # go.mod, instead of hard-coding one mapping.
-echo "diag hostname: $(hostname)"
-docker inspect -f '{{range .Mounts}}{{.Source}} -> {{.Destination}}{{"\n"}}{{end}}' "$(hostname)" 2>&1 | sed 's/^/diag mount: /' || true
-echo "diag workspace: $(pwd)"; ls -1 | head -5 | sed 's/^/diag ls: /' 
 SRC_ARGS="-v $WORKSPACE:/src"
 SRC_DIR="/src"
 if ! docker run --rm --entrypoint sh $SRC_ARGS "$L1_IMAGE" -c 'test -f /src/go.mod' >/dev/null 2>&1; then
@@ -62,9 +64,6 @@ if ! docker run --rm --entrypoint sh $SRC_ARGS "$L1_IMAGE" -c 'test -f /src/go.m
   fi
 fi
 echo "L1 source: $SRC_ARGS (workdir $SRC_DIR)"
-echo "diag in container:"
-docker run --rm --entrypoint sh $SRC_ARGS -w "$SRC_DIR" "$L1_IMAGE" \
-  -c 'id; ls -ld /src /src/nanoprotocol; head -2 go.mod; echo "list-dot:"; go list . 2>&1 | head -5; echo "list-pkg:"; go list ./nanoprotocol 2>&1 | head -5' 2>&1 | sed 's/^/diag c: /' || true
 
 run_l1() {
   docker run --rm --entrypoint sh $SRC_ARGS \

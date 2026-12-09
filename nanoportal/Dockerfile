@@ -53,7 +53,7 @@ LABEL org.opencontainers.image.title="nanoportal" \
       org.opencontainers.image.licenses="AGPL-3.0-only"
 
 COPY --from=server-build /out/nanoportal-server /app/nanoportal-server
-COPY --from=web-build /src/web/dist /usr/share/nginx/html
+COPY --from=web-build /src/nanoportal/web/dist /usr/share/nginx/html
 COPY nanoportal/deploy/nginx.conf /etc/nginx/http.d/default.conf
 COPY --chmod=755 nanoportal/deploy/entrypoint.sh /entrypoint.sh
 

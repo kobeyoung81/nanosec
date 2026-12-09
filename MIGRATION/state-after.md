@@ -26,3 +26,18 @@ The first runs caught three things a local build cannot: the vendored go-workwx
 fork had no LICENSE file (upstream is MIT, restored), `go-licenses` reported the
 module's own AGPL packages as dependencies (now `--ignore`d), and the timing
 tests flake on a small runner (`-p 1`). `master` is green at `93f69ec`.
+
+## Jenkins (2026-12-09)
+
+- `Dev.NanoSec` and `Dev.NanoSecDeploy` now check out
+  `https://github.com/kobeyoung81/nanosec.git` on `develop`; the other three
+  (promote, release, rollback) keep `master` and take a tag parameter.
+- All five had their Gitee SSH credential removed: the new repository is public.
+- `mirror/*` (12 jobs) and `Ops.MirrorFullResync` are disabled.
+- First dev build `dev-a0326f5`: L1 (build/vet/test in the base-go container)
+  green, ten images built, deployed; `/healthz` on dev and staging both report
+  `dev-a0326f5` after a promote.
+- Three workspace leftovers had to be handled in `scripts/ci/dev-build.sh`
+  because Jenkins reuses the directory: a stale `go.work`, twelve stale
+  per-service `go.mod`/`go.sum`, and a rewritten `docker-compose.yml` (restored
+  before the preflight).

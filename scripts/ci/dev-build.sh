@@ -4,6 +4,16 @@
 set -eu
 cd "$WORKSPACE"
 
+# The workspace survives between jobs. A go.work left by the submodule era makes
+# Go treat this directory as outside the module ("no Go files in /src"), so it
+# must go before anything else runs.
+find . -maxdepth 3 -name go.work -delete
+# Stale per-service go.mod files from the submodule era make Go treat those
+# directories as separate modules, so ./... matches nothing. Keep only the root
+# module and the vendored fork.
+find . -name go.mod ! -path './go.mod' ! -path './nanogateway/go-workwx/go.mod' -delete
+find . -name go.sum ! -path './go.sum' ! -path './nanogateway/go-workwx/go.sum' -delete
+
 export GIT_AUTHOR_NAME=kobeyoung81  GIT_AUTHOR_EMAIL=kobeyoung81@sina.com
 export GIT_COMMITTER_NAME=kobeyoung81 GIT_COMMITTER_EMAIL=kobeyoung81@sina.com
 
@@ -19,6 +29,9 @@ L1_IMAGE="kobeyoung81/base-go:${GO_VERSION}-alpine${GO_ALPINE}-${BASE_REV}"
 echo "L1 image: $L1_IMAGE"
 
 echo "=== preflight ==="
+# The deploy step rewrites this file for port offsets; a previous run in the
+# same workspace would otherwise leave it dirty and stop the preflight.
+git checkout -- docker-compose.yml 2>/dev/null || true
 ./scripts/release/preflight.sh
 
 SHORT=$(git rev-parse --short HEAD)
@@ -40,12 +53,29 @@ echo "=== L1: build / vet / test（变更模块 + nanoprotocol，在 base-go 里
 HOSTWS=$(echo "$WORKSPACE" | sed 's|^/var/jenkins_home|/home/kobeyoung81/docker_mounts/jenkins_home|')
 FLAKY=$DS/flaky.log
 L1_START=$(date +%s)
+# The Jenkins container and the Docker host do not necessarily agree on where
+# jenkins_home lives. Probe the candidates once and use the first that can see
+# go.mod, instead of hard-coding one mapping.
+SRC_ARGS="-v $WORKSPACE:/src"
+SRC_DIR="/src"
+if ! docker run --rm --entrypoint sh $SRC_ARGS "$L1_IMAGE" -c 'test -f /src/go.mod' >/dev/null 2>&1; then
+  SRC_ARGS="-v $HOSTWS:/src"
+fi
+if ! docker run --rm --entrypoint sh $SRC_ARGS "$L1_IMAGE" -c 'test -f /src/go.mod' >/dev/null 2>&1; then
+  if docker run --rm --entrypoint sh --volumes-from "$(hostname)" "$L1_IMAGE" \
+       -c "test -f '$WORKSPACE/go.mod'" >/dev/null 2>&1; then
+    SRC_ARGS="--volumes-from $(hostname)"
+    SRC_DIR="$WORKSPACE"
+  fi
+fi
+echo "L1 source: $SRC_ARGS (workdir $SRC_DIR)"
+
+
 run_l1() {
-  docker run --rm --entrypoint sh \
-    -v "$HOSTWS":/src \
+  docker run --rm --entrypoint sh $SRC_ARGS \
     -v nanosec-gomod:/root/go/pkg/mod \
     -v nanosec-gocache:/root/.cache/go-build \
-    -w "/src/$1" \
+    -w "$SRC_DIR" \
     "$L1_IMAGE" \
     -c 'go build ./... && go vet ./... && go test -count=1 -p 1 ./...'
 }

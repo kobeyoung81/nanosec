@@ -213,6 +213,8 @@ func TestStart_AssignsHumanSeats(t *testing.T) {
 		// only a person is bound to it; the assignment must not depend on that.
 		return map[string]string{"owner": "agent", "worker": "agent"}, nil
 	}
+	// This deployment runs without a bus: nothing is ever posted, so an agent
+	// seat has nowhere to go and the person works it.
 	f.svc.seams.Agents = func(_ context.Context, _, _, role string) ([]string, error) {
 		if role == "worker" {
 			return []string{"a"}, nil
@@ -239,8 +241,50 @@ func TestStart_AssignsHumanSeats(t *testing.T) {
 	if h.Assignee != "u:1" {
 		t.Fatalf("human seat assignee = %q, want u:1", h.Assignee)
 	}
+	// With no bus nothing is ever posted, so the agent seat has nowhere to go
+	// either: the person works both. This is the shape the dev deployment runs in.
 	a, _ := f.st.LoadTask("wf_1:R2")
-	if a.Assignee != "" {
-		t.Fatalf("agent seat was assigned by the human path: %q", a.Assignee)
+	if a.Assignee != "u:1" {
+		t.Fatalf("no-bus agent seat assignee = %q, want u:1", a.Assignee)
+	}
+}
+
+// With a bus the engine leaves a deliverable seat alone: dispatch owns it, and
+// pre-assigning it to the person would take the work away from the agent.
+func TestStart_LeavesDeliverableSeatForDispatch(t *testing.T) {
+	f := newAckFixture(t)
+	f.svc.Bus = &fakeBus{}
+	f.svc.seams.Agents = func(_ context.Context, _, _, role string) ([]string, error) {
+		if role == "worker" {
+			return []string{"a"}, nil
+		}
+		return nil, nil
+	}
+	wfSpec := spec.Workflow{ID: "flow", Tasks: []spec.Task{
+		{ID: "R1", Grant: "role:owner", Preset: "intake"},
+		{ID: "R2", Grant: "role:worker", Preset: "execute"},
+	}}
+	f.svc.seams.Spec = func(context.Context, *store.Workflow) (spec.Workflow, error) { return wfSpec, nil }
+	for _, key := range []string{"R1", "R2"} {
+		if err := f.st.CreateTask(&store.Task{
+			ID: "wf_1:" + key, WorkflowID: "wf_1", OrgID: "u:1", BUID: "bu", Key: key,
+			State: store.TaskReady, UpdatedAt: f.now,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := f.svc.assignHumanSeat(context.Background(), "u:1", "bu", wfSpec, f.wf, "R1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.svc.assignHumanSeat(context.Background(), "u:1", "bu", wfSpec, f.wf, "R2"); err != nil {
+		t.Fatal(err)
+	}
+
+	if a, _ := f.st.LoadTask("wf_1:R1"); a.Assignee != "u:1" {
+		t.Fatalf("seat with no agent bound: %q, want u:1", a.Assignee)
+	}
+	if a, _ := f.st.LoadTask("wf_1:R2"); a.Assignee != "" {
+		t.Fatalf("deliverable seat was taken by the person: %q", a.Assignee)
 	}
 }

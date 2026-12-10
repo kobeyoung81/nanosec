@@ -36,7 +36,10 @@ git checkout -- docker-compose.yml 2>/dev/null || true
 
 SHORT=$(git rev-parse --short HEAD)
 SHA=$(git rev-parse HEAD)
-TAG="dev-$SHORT"
+# dev builds tag dev-<sha>; release-candidate builds tag rc-<N>-<sha>. Same build,
+# different tag prefix, so the two pipelines cannot overwrite each other.
+PREFIX="${TAG_PREFIX:-dev}"
+TAG="$PREFIX-$SHORT"
 echo "super HEAD: $SHORT  →  image tag: $TAG"
 
 # One module now: every commit is a whole-tree change, so L1 always runs.
@@ -129,19 +132,27 @@ echo "build: ${BUILD_SECONDS}s"
 
 # The deploy job exports NANO*_VERSION for the services it knew about when it was
 # written; nanobusiness is newer than that list, so compose there falls back to
-# the default tag. Keep the default tag pointed at this build, otherwise the
-# deploy step tries to pull an image that was never pushed.
-docker tag "kobeyoung81/nanobusiness:${TAG}" "kobeyoung81/nanobusiness:nanosec"
+# the default tag. Keep the default tag pointed at the dev build only.
+if [ "$PREFIX" = "dev" ]; then
+  docker tag "kobeyoung81/nanobusiness:${TAG}" "kobeyoung81/nanobusiness:nanosec"
+fi
 
-echo "=== 记录当前 dev 版本与本次耗时 ==="
-printf '%s\n' "$TAG" > "$DS/dev.tag"
-printf '%s\n' "$SHA" > "$DS/dev.sha"
-printf '%s\n' "$TAG" >> "$DS/dev-tags.log"
+echo "=== 记录版本与本次耗时 ==="
+if [ "$PREFIX" = "dev" ]; then
+  printf '%s\n' "$TAG" > "$DS/dev.tag"
+  printf '%s\n' "$SHA" > "$DS/dev.sha"
+  printf '%s\n' "$TAG" >> "$DS/dev-tags.log"
+  chmod 600 "$DS/dev.tag" "$DS/dev.sha" "$DS/dev-tags.log"
+else
+  printf '%s\n' "$TAG" > "$DS/rc.tag"
+  printf '%s\n' "$SHA" > "$DS/rc.sha"
+  chmod 600 "$DS/rc.tag" "$DS/rc.sha"
+fi
 { printf '%s ' "$(date -Is)"; printf '#%s ' "$BUILD_NUMBER"; \
   printf 'l1=%ss build=%ss total=%ss changed=%s\n' \
     "$L1_SECONDS" "$BUILD_SECONDS" "$(( L1_SECONDS + BUILD_SECONDS ))" "${CHANGED:-none}"; } >> "$DS/build-timing.log"
-chmod 600 "$DS/dev.tag" "$DS/dev.sha" "$DS/dev-tags.log" "$DS/build-timing.log"
-echo "  dev tag: $TAG ($SHA)"
+chmod 600 "$DS/build-timing.log"
+echo "  image tag: $TAG ($SHA)"
 
 printf '%s\n' "$SHA" > "$DS/last-tree.txt"
 chmod 600 "$DS/last-tree.txt"

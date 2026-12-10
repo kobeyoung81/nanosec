@@ -1019,8 +1019,8 @@ func (s *Service) PutAsset(ctx context.Context, orgID, taskID, asset, text strin
 	if !ok || wf.OrgID != orgID {
 		return nil, ErrNotFound
 	}
-	if t.State != store.TaskInProgress || t.Assignee != actor {
-		return nil, ErrForbidden
+	if err := s.canWrite(ctx, orgID, wf, t, actor); err != nil {
+		return nil, err
 	}
 	// Writing is working: renew the lease so a long task is not reported stalled
 	// while its agent is producing.
@@ -1800,6 +1800,23 @@ func (s *Service) assignHuman(ctx context.Context, orgID string, wf *store.Workf
 		return err
 	}
 	return ErrConflict
+}
+
+// canWrite decides who may produce against a task in its current state. An agent
+// must have acknowledged (in_progress). A person has no acknowledgement step, so
+// their task is writable the moment it is theirs - gating that on in_progress
+// would leave them able to submit but unable to produce what they submit.
+func (s *Service) canWrite(ctx context.Context, orgID string, wf *store.Workflow, t *store.Task, actor string) error {
+	if t.Assignee != actor {
+		return ErrForbidden
+	}
+	if t.State == store.TaskInProgress {
+		return nil
+	}
+	if t.State == store.TaskReady && s.seatIsHuman(ctx, orgID, wf, t.Key) {
+		return nil
+	}
+	return ErrForbidden
 }
 
 // seatIsHuman answers whether a task's seat belongs to a person. A person's task

@@ -288,3 +288,30 @@ func TestStart_LeavesDeliverableSeatForDispatch(t *testing.T) {
 		t.Fatalf("deliverable seat was taken by the person: %q", a.Assignee)
 	}
 }
+
+// A person's task can be produced against while it is still `ready`: the human
+// path has no acknowledgement step, so gating the write on in_progress would
+// leave a submit that can never pass its own write check.
+func TestPutAsset_HumanSeatWritesFromReady(t *testing.T) {
+	f := newAckFixture(t)
+	f.svc.seams.Roles = func(context.Context, string, string) (map[string]string, error) {
+		return map[string]string{"worker": "human"}, nil
+	}
+	f.svc.seams.Agents = func(context.Context, string, string, string) ([]string, error) { return nil, nil }
+	// A person's task is handed over as ready, not assigned.
+	task, _ := f.port.LoadTask("wf_1:T1")
+	if err := f.port.CASUpdateTask(task.ID, task.State, task.Seq, func(cur *store.Task) {
+		cur.State = store.TaskReady
+		cur.Assignee = "u:1"
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	task, _ = f.port.LoadTask("wf_1:T1")
+	if err := f.svc.canWrite(context.Background(), "u:1", f.wf, task, "u:1"); err != nil {
+		t.Fatalf("human seat could not write from ready: %v", err)
+	}
+	if err := f.svc.canWrite(context.Background(), "u:1", f.wf, task, "u:2"); err == nil {
+		t.Fatal("a stranger could write the task")
+	}
+}

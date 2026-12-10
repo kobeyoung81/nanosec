@@ -41,7 +41,9 @@ formatting, the pre-commit hook does.
 ## Branches and commits
 
 - Branch from `develop`: `feat/xxx`, `fix/xxx`, `docs/xxx`, `chore/xxx`. `master`
-  is the released line and takes pull requests from `develop` only.
+  is the released line and takes pull requests from `develop` only. The full model
+  — release branches, rc tags, auto-merge and who may merge — is in
+  [`docs/GIT-WORKFLOW.md`](./docs/GIT-WORKFLOW.md).
 - Commits follow Conventional Commits with a scope that is the module or area:
   `feat(workspace): own the git panel`, `fix(nanobus): clamp the SSE resume point`,
   `docs: describe the account page`.

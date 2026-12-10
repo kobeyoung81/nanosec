@@ -21,6 +21,7 @@ Start with the first three; the rest are reference.
 | [`ARCHITECTURE.md`](./ARCHITECTURE.md) | How the system is put together: the eight services, who owns which prefix, the main flows, trust boundaries. **v6.0, 2026-11-11.** |
 | [`DEPLOYMENT.md`](./DEPLOYMENT.md) | Compose, Swarm and Kubernetes; ports, environment variables, the init containers, operations. **v2.0, 2026-11-12.** |
 | [`PRD.md`](./PRD.md) | What the product is for, who it is for, and what it deliberately is not. **v2.1.** |
+| [`GIT-WORKFLOW.md`](./GIT-WORKFLOW.md) | Branches, merge points, auto-merge rules, the release and hotfix flows, and which role may do what. |
 
 ## Operations
 

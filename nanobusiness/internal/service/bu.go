@@ -53,6 +53,7 @@ type seams struct {
 	Spec   func(ctx context.Context, wf *store.Workflow) (spec.Workflow, error)
 	Roles  func(ctx context.Context, orgID, buID string) (map[string]string, error)
 	Agents func(ctx context.Context, orgID, buID, role string) ([]string, error)
+	Human  func(ctx context.Context, orgID, buID, role string) string
 }
 
 // New builds a service over a database.

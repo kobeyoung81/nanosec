@@ -17,13 +17,14 @@ describe('buActions', () => {
     expect(actionFor('commitment_breached', 'blocked').kind).toBe('escalate')
   })
 
-  it('claims a ready row and continues an in-progress one', () => {
-    expect(actionFor('ready', 'ready')).toEqual({ label: '领取', kind: 'claim' })
+  it('acknowledges an assigned row and continues an in-progress one', () => {
+    expect(actionFor('assigned', 'blocked')).toEqual({ label: '确认接手', kind: 'ack' })
     expect(actionFor('in_progress', 'blocked')).toEqual({ label: '继续', kind: 'continue' })
+    expect(actionFor('ready', 'ready')).toEqual({ label: '去处理', kind: 'open' })
   })
 
   it('falls back by state for a code the panel does not know', () => {
-    expect(actionFor('brand_new', 'ready').kind).toBe('claim')
+    expect(actionFor('brand_new', 'ready').kind).toBe('open')
     expect(actionFor('brand_new', 'blocked').kind).toBe('open')
   })
 })

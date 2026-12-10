@@ -30,6 +30,7 @@ const (
 const (
 	TaskPending          = "pending"
 	TaskReady            = "ready"
+	TaskAssigned         = "assigned"
 	TaskInProgress       = "in_progress"
 	TaskAwaitingReview   = "awaiting_review"
 	TaskAwaitingFeedback = "awaiting_feedback"
@@ -134,6 +135,16 @@ type Task struct {
 	JoinStrategy string         `bson:"join_strategy,omitempty" json:"join_strategy,omitempty"`
 	JoinK        int            `bson:"join_k,omitempty" json:"join_k,omitempty"`
 	ReadsPinned  map[string]int `bson:"reads_pinned,omitempty" json:"reads_pinned,omitempty"`
+	// AckedAt is when the assignee confirmed it took the task. A task moves
+	// ready -> assigned (the bus accepted the message) -> in_progress (the
+	// assignee acknowledged) -> completed; nothing writes an asset before the
+	// acknowledgement, so "in progress" always means somebody is working.
+	AckedAt *time.Time `bson:"acked_at,omitempty" json:"acked_at,omitempty"`
+	// Stalled marks a task that was acknowledged and then went quiet: its lease
+	// ran out while it was in progress. It is a signal, not a transition - the
+	// task keeps its owner, because taking work away from an agent that is
+	// merely slow loses everything it has done so far.
+	Stalled bool `bson:"stalled,omitempty" json:"stalled,omitempty"`
 	// Dispatch is how a ready task reaches the agent that owns the seat:
 	// DispatchedAt is set once the bus accepted the message, DispatchError keeps
 	// the last failure so the panel can say "接单方不在线" instead of pretending.

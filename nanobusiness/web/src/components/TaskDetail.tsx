@@ -38,7 +38,7 @@ function locatorLabel(loc?: Locator): string {
 
 /**
  * One task, the place a person actually executes it: what to read, what to
- * write, the sentence that decides completion, then claim / deliver / submit.
+ * write, the sentence that decides completion, then acknowledge / deliver / submit.
  *
  * A delivery is a locator, not bytes: inline text, a URI, or a work in the
  * artifact library. The service records where it lives; the platform never
@@ -127,14 +127,17 @@ export function TaskDetail({
   }
 
   const isReview = t.preset === 'review'
-  const canClaim = t.state === 'ready'
-  const canWork = t.state === 'in_progress'
-  const canRelease = t.state === 'in_progress'
+  // The engine assigns the task; the assignee acknowledges it. There is no
+  // acknowledge button any more, and a task that was never acknowledged is not
+  // writable, so "submit" follows the same three states the server uses.
+  const canAck = t.state === 'assigned'
+  const canWork = t.state === 'in_progress' || (t.state === 'ready' && !!t.assignee)
   const reason = reasonText(t.block, t.description)
   const reasonLine = reason
-    || (t.state === 'ready' ? ctx.t('bu.task.claimHint')
-      : t.state === 'in_progress' ? ctx.t('bu.task.inProgress')
-        : t.state === 'completed' ? ctx.t('bu.task.completed') : '')
+    || (t.state === 'assigned' ? ctx.t('bu.task.assignedHint')
+      : t.state === 'ready' ? ctx.t('bu.task.readyHint')
+        : t.state === 'in_progress' ? ctx.t('bu.task.inProgress')
+          : t.state === 'completed' ? ctx.t('bu.task.completed') : '')
 
   const draftFor = (asset: string): Draft => drafts[asset] ?? EMPTY
   const patchDraft = (asset: string, patch: Partial<Draft>) =>
@@ -338,7 +341,7 @@ export function TaskDetail({
 
       {reasonLine && (
         <div
-          data-claim-reason=""
+          data-ack-reason=""
           data-reason-code={t.block?.code ?? ''}
           className={`rounded-md border p-2 text-xs ${t.block && t.block.code !== 'ready' && t.block.code !== 'in_progress' ? 'border-danger/40 text-danger' : 'text-muted-foreground'}`}
         >
@@ -451,31 +454,22 @@ export function TaskDetail({
 
       <div className="sticky bottom-0 -mx-4 flex flex-wrap gap-2 border-t bg-background px-4 py-2">
         <Button
-          data-task-action="claim"
+          data-task-action="ack"
           size="sm"
-          disabled={!canClaim || busy}
-          title={canClaim ? ctx.t('bu.task.claimHint') : ctx.t('bu.task.claimWrongState')}
-          onClick={() => void run(() => buApi.claim(t.taskId), ctx.t('bu.task.claimed'))}
+          disabled={!canAck || busy}
+          title={canAck ? ctx.t('bu.task.ackHint') : ctx.t('bu.task.ackWrongState')}
+          onClick={() => void run(() => buApi.ack(t.taskId), ctx.t('bu.task.acked'))}
         >
-          {ctx.t('bu.task.claim')}
+          {ctx.t('bu.task.ack')}
         </Button>
         <Button
           data-task-action="submit"
           size="sm"
           disabled={!canWork || busy}
-          title={canWork ? ctx.t('bu.task.submitTitle') : ctx.t('bu.task.claimFirst')}
+          title={canWork ? ctx.t('bu.task.submitTitle') : ctx.t('bu.task.ackFirst')}
           onClick={() => setComposing(true)}
         >
           {ctx.t('bu.task.submit')}
-        </Button>
-        <Button
-          data-task-action="release"
-          variant="outline"
-          size="sm"
-          disabled={!canRelease || busy}
-          onClick={() => void run(() => buApi.release(t.taskId, '转派'), ctx.t('bu.task.released'))}
-        >
-          {ctx.t('bu.task.release')}
         </Button>
         <Button
           data-task-action="nudge"

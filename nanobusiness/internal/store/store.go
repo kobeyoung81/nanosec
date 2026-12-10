@@ -21,10 +21,10 @@ func New(p Port) *Store { return &Store{p: p, now: func() time.Time { return tim
 // WithClock replaces the clock (tests).
 func (s *Store) WithClock(now func() time.Time) *Store { s.now = now; return s }
 
-// Claim takes a ready task for who, for at most lease. It is compare-and-set on
-// (state, seq): of N callers exactly one wins, the rest get ErrConflict. A task
-// held by a live lease is a conflict too — the lease is the only arbiter.
-func (s *Store) Claim(taskID, who string, lease time.Duration) (*Task, error) {
+// Assign hands a ready task to the principal that owns its seat. It replaces the
+// old claim: the seat decides who works a task, so there is nothing to compete
+// for - the transition is ready -> assigned and the lease is a receipt timeout.
+func (s *Store) Assign(taskID, who string, lease time.Duration) (*Task, error) {
 	t, ok := s.p.LoadTask(taskID)
 	if !ok {
 		return nil, ErrNotFound
@@ -33,15 +33,12 @@ func (s *Store) Claim(taskID, who string, lease time.Duration) (*Task, error) {
 		return nil, ErrConflict
 	}
 	now := s.now()
-	if t.LeaseUntil != nil && t.LeaseUntil.After(now) {
-		return nil, ErrConflict
-	}
 	until := now.Add(lease)
 	if err := s.p.CASUpdateTask(taskID, TaskReady, t.Seq, func(cur *Task) {
-		cur.State = TaskInProgress
+		cur.State = TaskAssigned
 		cur.Assignee = who
 		cur.LeaseUntil = &until
-		cur.Attempts++
+		cur.Stalled = false
 		cur.UpdatedAt = now
 	}); err != nil {
 		return nil, err
@@ -50,14 +47,64 @@ func (s *Store) Claim(taskID, who string, lease time.Duration) (*Task, error) {
 	return got, nil
 }
 
-// ReleaseExpired returns tasks whose lease ran out to ready. Returning them is
-// not a failure: the attempt counter is kept and the task means the same thing.
+// Ack is the assignee confirming it took the task: assigned -> in_progress. Only
+// the assignee may acknowledge (ErrForbidden otherwise), which is what keeps the
+// seat meaningful now that nobody chooses a task.
+func (s *Store) Ack(taskID, who string, lease time.Duration) (*Task, error) {
+	t, ok := s.p.LoadTask(taskID)
+	if !ok {
+		return nil, ErrNotFound
+	}
+	if t.State != TaskAssigned {
+		return nil, ErrConflict
+	}
+	if t.Assignee != who {
+		return nil, ErrForbidden
+	}
+	now := s.now()
+	until := now.Add(lease)
+	if err := s.p.CASUpdateTask(taskID, TaskAssigned, t.Seq, func(cur *Task) {
+		cur.State = TaskInProgress
+		cur.LeaseUntil = &until
+		cur.AckedAt = &now
+		cur.Attempts++
+		cur.Stalled = false
+		cur.UpdatedAt = now
+	}); err != nil {
+		return nil, err
+	}
+	got, _ := s.p.LoadTask(taskID)
+	return got, nil
+}
+
+// Touch renews the lease of a task that is in progress. Every asset write calls
+// it: a long task stays alive by working, not by finishing on time.
+func (s *Store) Touch(taskID string, lease time.Duration) error {
+	t, ok := s.p.LoadTask(taskID)
+	if !ok {
+		return ErrNotFound
+	}
+	if t.State != TaskInProgress {
+		return ErrConflict
+	}
+	now := s.now()
+	until := now.Add(lease)
+	return s.p.CASUpdateTask(taskID, TaskInProgress, t.Seq, func(cur *Task) {
+		cur.LeaseUntil = &until
+		cur.Stalled = false
+		cur.UpdatedAt = now
+	})
+}
+
+// ReleaseExpired returns tasks whose receipt timed out to ready. Only assigned
+// tasks expire: a task that was acknowledged keeps its owner and is reported as
+// stalled instead, because a slow agent must not lose the work it already did.
 func (s *Store) ReleaseExpired(now time.Time) (int, error) {
 	released := 0
 	for _, t := range s.p.ListTasks(func(t *Task) bool {
-		return t.State == TaskInProgress && t.LeaseUntil != nil && !t.LeaseUntil.After(now)
+		return t.State == TaskAssigned && t.LeaseUntil != nil && !t.LeaseUntil.After(now)
 	}) {
-		err := s.p.CASUpdateTask(t.ID, TaskInProgress, t.Seq, func(cur *Task) {
+		err := s.p.CASUpdateTask(t.ID, TaskAssigned, t.Seq, func(cur *Task) {
 			cur.State = TaskReady
 			cur.Assignee = ""
 			cur.LeaseUntil = nil

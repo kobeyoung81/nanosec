@@ -26,8 +26,10 @@ type Dispatch struct {
 	AgentID    string
 	OwnerID    string
 	Content    string
-	ClaimToken string
-	Deadline   time.Time
+	// AckRequired tells the agent the task is already assigned to it and needs an
+	// acknowledgement, not a claim.
+	AckRequired bool
+	Deadline    time.Time
 }
 
 // BuildInbound renders the message the bus queues for an agent.
@@ -42,12 +44,11 @@ func BuildInbound(d Dispatch) nanoprotocol.InboundMessage {
 		Content:   d.Content,
 		Metadata: map[string]any{
 			"bu": map[string]any{
-				"workflow_id":    d.WorkflowID,
-				"task_id":        d.TaskID,
-				"bu_id":          d.BUID,
-				"claim_required": true,
-				"claim_token":    d.ClaimToken,
-				"deadline":       d.Deadline.UTC().Format(time.RFC3339),
+				"workflow_id":  d.WorkflowID,
+				"task_id":      d.TaskID,
+				"bu_id":        d.BUID,
+				"ack_required": true,
+				"deadline":     d.Deadline.UTC().Format(time.RFC3339),
 			},
 		},
 		Timestamp: time.Now().UTC(),
@@ -61,4 +62,4 @@ func SessionID(workflowID, taskID string) string {
 }
 
 // MetadataKeys is the contract the bus and the agent rely on.
-var MetadataKeys = []string{"workflow_id", "task_id", "bu_id", "claim_required", "claim_token", "deadline"}
+var MetadataKeys = []string{"workflow_id", "task_id", "bu_id", "ack_required", "deadline"}

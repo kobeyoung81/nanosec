@@ -28,7 +28,7 @@ var (
 )
 
 // Service owns the collections behind the module. Store is the writing
-// discipline (claim, compare-and-set, event append) over the same database.
+// discipline (compare-and-set, event append) over the same database.
 type Service struct {
 	DB    *mongo.Database
 	Store *store.Store
@@ -42,6 +42,17 @@ type Service struct {
 	// belongs to an account (see DefaultAgent).
 	PortalURL     string
 	InternalToken string
+
+	// seams let a unit test drive the three lookups that otherwise need the
+	// database (published definition, role kinds, agent bindings). They are nil
+	// in production, where every one of those is read from the published version.
+	seams *seams
+}
+
+type seams struct {
+	Spec   func(ctx context.Context, wf *store.Workflow) (spec.Workflow, error)
+	Roles  func(ctx context.Context, orgID, buID string) (map[string]string, error)
+	Agents func(ctx context.Context, orgID, buID, role string) ([]string, error)
 }
 
 // New builds a service over a database.

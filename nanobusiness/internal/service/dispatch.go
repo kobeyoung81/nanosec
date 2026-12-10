@@ -32,6 +32,15 @@ const dispatchRetry = 30 * time.Second
 // dispatchMaxAttempts stops re-posting a task whose agent never comes online.
 const dispatchMaxAttempts = 5
 
+// ackLease is how long a dispatched task waits for its assignee to acknowledge.
+// It only bounds the receipt: an agent that never picks the message up hands the
+// task back, and the seat stays exactly as the definition bound it.
+const ackLease = 5 * time.Minute
+
+// workLease bounds a task that was acknowledged. Every asset write renews it, so
+// it measures silence, not effort: a long job stays alive by working.
+const workLease = 2 * time.Hour
+
 // maybeDispatch sends one ready task to the first agent bound to its seat. It is
 // idempotent: a task that already reached the bus is not posted twice.
 func (s *Service) maybeDispatch(ctx context.Context, wf *store.Workflow, key string) {
@@ -54,7 +63,9 @@ func (s *Service) maybeDispatch(ctx context.Context, wf *store.Workflow, key str
 	if task.DispatchAttempts >= dispatchMaxAttempts {
 		return
 	}
-	agentID := agents[0]
+	// Round-robin over the seat's agents instead of always the first one: with two
+	// agents bound to a role, the second never received anything.
+	agentID := agents[int(task.Seq)%len(agents)]
 	msg := dispatch.Message{
 		UserID:    strings.TrimPrefix(wf.OrgID, PrincipalUser),
 		AgentID:   agentID,
@@ -68,12 +79,12 @@ func (s *Service) maybeDispatch(ctx context.Context, wf *store.Workflow, key str
 			"source":     "bu",
 			"agent_mode": "build",
 			"bu": map[string]any{
-				"bu_id":          wf.BUID,
-				"workflow_id":    wf.ID,
-				"workflow":       wf.WorkflowID,
-				"task_id":        task.ID,
-				"task_key":       task.Key,
-				"claim_required": true,
+				"bu_id":        wf.BUID,
+				"workflow_id":  wf.ID,
+				"workflow":     wf.WorkflowID,
+				"task_id":      task.ID,
+				"task_key":     task.Key,
+				"ack_required": true,
 			},
 		},
 		Timestamp: s.Now(),
@@ -102,6 +113,18 @@ func (s *Service) maybeDispatch(ctx context.Context, wf *store.Workflow, key str
 	if _, e := s.emit(ctx, wf.OrgID, wf, "task.dispatched", key, "", "dispatch", "engine"); e != nil {
 		return
 	}
+	// Delivery is assignment: the seat already decided who works this task, so
+	// the engine writes the owner and starts the receipt clock. The assignee
+	// acknowledges next; nobody has to compete for it.
+	assigned, aerr := s.Store.Assign(task.ID, PrincipalAgent+agentID, ackLease)
+	if aerr != nil {
+		// Somebody moved the task between the post and the assignment; the next
+		// sweep sees the new state and does the right thing.
+		return
+	}
+	if _, e := s.emit(ctx, wf.OrgID, wf, "task.assigned", key, "", assigned.Assignee, "engine"); e != nil {
+		return
+	}
 }
 
 // renderTaskBrief is the paragraph the agent reads. It names the task id and says
@@ -114,7 +137,7 @@ func renderTaskBrief(wf *store.Workflow, task *store.Task, def *spec.Task, wfSpe
 		title = def.ID
 	}
 	fmt.Fprintf(&b, "【业务单元任务】%s · %s · %s %s\n", wf.BUID, wf.WorkflowID, def.ID, title)
-	b.WriteString("请先调用 task_claim 领取（task_id=" + task.ID + "），完成后再提交。\n")
+	b.WriteString("任务已派给你（task_id=" + task.ID + "）。先调用 task_ack 确认接手，再开始；完成后用 task_submit 提交。\n")
 	if len(def.Reads) > 0 {
 		var names []string
 		for _, r := range def.Reads {

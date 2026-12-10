@@ -13,7 +13,7 @@ import (
 )
 
 // httpE2E drives one published workflow through the real HTTP surface: start,
-// claim, submit, until the instance reaches $end. It is the wiring proof the
+// acknowledge, submit, until the instance reaches $end. It is the wiring proof the
 // in-memory e2e cannot give: the same round trip a browser or an agent makes.
 type httpE2E struct {
 	base   string
@@ -159,16 +159,16 @@ func e2eHTTP(args []string) int {
 		if !ok {
 			break
 		}
-		var claimed taskResult
-		if _, err := h.call("POST", "/api/v1/bu/tasks/"+task.ID+"/claim", nil, &claimed); err != nil {
-			fmt.Fprintf(os.Stderr, "claim %s: %v\n", task.TaskKey, err)
+		var acked taskResult
+		if _, err := h.call("POST", "/api/v1/bu/tasks/"+task.ID+"/ack", nil, &acked); err != nil {
+			fmt.Fprintf(os.Stderr, "ack %s: %v\n", task.TaskKey, err)
 			return exitFailure
 		}
-		spec := claimed.Spec
+		spec := acked.Spec
 		if spec == nil {
 			spec = task.Spec
 		}
-		next := claimed.Next
+		next := acked.Next
 		outcome := "done"
 		if spec != nil && spec.Preset == "review" {
 			outcome = "approved"

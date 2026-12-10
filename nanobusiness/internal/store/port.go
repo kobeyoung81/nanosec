@@ -6,11 +6,12 @@ import (
 	"time"
 )
 
-// Errors the callers branch on. They are the only two: a conflict means "someone
-// else moved first, re-read", not a failure.
+// Errors the callers branch on. A conflict means "someone else moved first,
+// re-read", not a failure; forbidden means the caller is not the assignee.
 var (
-	ErrConflict = errors.New("store: conflict")
-	ErrNotFound = errors.New("store: not found")
+	ErrConflict  = errors.New("store: conflict")
+	ErrNotFound  = errors.New("store: not found")
+	ErrForbidden = errors.New("store: not the assignee")
 )
 
 // Port is the whole persistence surface the module needs. The MongoDB

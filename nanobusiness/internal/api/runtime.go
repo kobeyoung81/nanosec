@@ -373,10 +373,8 @@ func (s *server) hTaskAction(w http.ResponseWriter, r *http.Request) {
 		err error
 	)
 	switch action {
-	case "claim":
-		res, err = s.svc.Claim(r.Context(), org, taskID, org)
-	case "release":
-		res, err = s.svc.Release(r.Context(), org, taskID, org, body.Reason)
+	case "ack":
+		res, err = s.svc.Ack(r.Context(), org, taskID, org)
 	case "submit":
 		res, err = s.svc.SubmitTask(r.Context(), org, taskID, org, body.Outcome, body.Assets, body.Comment, body.IdempotencyKey)
 	case "get":

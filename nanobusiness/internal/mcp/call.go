@@ -153,12 +153,12 @@ func (s *rpcServer) callExecution(ctx context.Context, agent, org string, raw js
 		}
 		return toolResult(res)
 
-	case "task_claim":
+	case "task_ack":
 		var args struct {
 			TaskID string `json:"task_id"`
 		}
 		_ = json.Unmarshal(call.Arguments, &args)
-		res, err := s.svc.Claim(ctx, org, args.TaskID, "agent:"+agent)
+		res, err := s.svc.Ack(ctx, org, args.TaskID, "agent:"+agent)
 		if err != nil {
 			return toolError(serviceError(err))
 		}
@@ -213,18 +213,6 @@ func (s *rpcServer) callExecution(ctx context.Context, agent, org string, raw js
 		}
 		_ = json.Unmarshal(call.Arguments, &args)
 		res, err := s.svc.SubmitTask(ctx, org, args.TaskID, "agent:"+agent, args.Outcome, args.Assets, args.Comment, args.IdempotencyKey)
-		if err != nil {
-			return toolError(serviceError(err))
-		}
-		return toolResult(res)
-
-	case "task_release":
-		var args struct {
-			TaskID string `json:"task_id"`
-			Reason string `json:"reason"`
-		}
-		_ = json.Unmarshal(call.Arguments, &args)
-		res, err := s.svc.Release(ctx, org, args.TaskID, "agent:"+agent, args.Reason)
 		if err != nil {
 			return toolError(serviceError(err))
 		}

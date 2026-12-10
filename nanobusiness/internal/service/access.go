@@ -56,7 +56,7 @@ var ErrRoleKind = errors.New("role kind does not admit this principal")
 // that its kind may act. It returns ErrForbidden for "not bound" and a wrapped
 // ErrRoleKind when the seat does not admit the principal.
 func (s *Service) authorized(ctx context.Context, orgID, buID, role, principal, preset string, submit bool) error {
-	if role == "" {
+	if role == "" || s.DB == nil {
 		return nil
 	}
 	bound, err := s.isBound(ctx, orgID, buID, role, principal)
@@ -86,6 +86,9 @@ func (s *Service) isBound(ctx context.Context, orgID, buID, role, principal stri
 // agentBindings lists the agents bound to one role, sorted so the first one is
 // stable across calls.
 func (s *Service) agentBindings(ctx context.Context, orgID, buID, role string) ([]string, error) {
+	if s.seams != nil && s.seams.Agents != nil {
+		return s.seams.Agents(ctx, orgID, buID, role)
+	}
 	cur, err := s.DB.Collection("bu_role_bindings").Find(ctx, bson.M{
 		"org_id": orgID, "bu_id": buID, "role_id": role,
 	})

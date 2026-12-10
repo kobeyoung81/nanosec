@@ -102,7 +102,7 @@ func Tools() []Tool {
 			InputSchema: obj(map[string]any{"state": str})},
 		{Name: "task_get", Description: "One task in full: reads, writes, acceptance, commitment",
 			InputSchema: obj(map[string]any{"task_id": str}, "task_id")},
-		{Name: "task_claim", Description: "Claim a ready task; returns the lease and the pinned reads",
+		{Name: "task_ack", Description: "Acknowledge a task this seat was assigned: it enters progress and the long lease starts. Only the assignee may call it",
 			InputSchema: obj(map[string]any{"task_id": str}, "task_id")},
 		{Name: "asset_put", Description: "Record an asset revision: inline text, a workspace file (text_file), or a locator for bytes the platform does not hold. Prefer text_file for anything longer than a few paragraphs: the runtime uploads the file, so the document never travels through the tool arguments.",
 			InputSchema: obj(map[string]any{
@@ -127,8 +127,6 @@ func Tools() []Tool {
 				"task_id": str, "outcome": str, "assets": map[string]any{"type": "array", "items": str},
 				"comment": str, "idempotency_key": str,
 			}, "task_id", "outcome")},
-		{Name: "task_release", Description: "Give a claimed task back",
-			InputSchema: obj(map[string]any{"task_id": str, "reason": str}, "task_id")},
 	}
 }
 

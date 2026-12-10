@@ -20,7 +20,7 @@ func newFixture(t *testing.T) (*Store, *MemPort) {
 	return New(p), p
 }
 
-func TestClaim_ConcurrentCallersOnlyOneWins(t *testing.T) {
+func TestAssign_ConcurrentCallersOnlyOneWins(t *testing.T) {
 	s, _ := newFixture(t)
 
 	var wins, conflicts, other int64
@@ -31,9 +31,9 @@ func TestClaim_ConcurrentCallersOnlyOneWins(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			<-start
-			task, err := s.Claim("t1", "agent-a", 30*time.Minute)
+			task, err := s.Assign("t1", "agent:agent-a", 5*time.Minute)
 			switch {
-			case err == nil && task.State == TaskInProgress && task.Assignee == "agent-a":
+			case err == nil && task.State == TaskAssigned && task.Assignee == "agent:agent-a":
 				atomic.AddInt64(&wins, 1)
 			case errors.Is(err, ErrConflict):
 				atomic.AddInt64(&conflicts, 1)
@@ -50,20 +50,79 @@ func TestClaim_ConcurrentCallersOnlyOneWins(t *testing.T) {
 	}
 }
 
-func TestClaim_SecondClaimIsAConflict(t *testing.T) {
+func TestAssign_SecondAssignmentIsAConflict(t *testing.T) {
 	s, _ := newFixture(t)
-	if _, err := s.Claim("t1", "a", time.Hour); err != nil {
+	if _, err := s.Assign("t1", "agent:a", time.Minute); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Claim("t1", "b", time.Hour); !errors.Is(err, ErrConflict) {
+	if _, err := s.Assign("t1", "agent:b", time.Minute); !errors.Is(err, ErrConflict) {
 		t.Fatalf("want conflict, got %v", err)
 	}
 }
 
-func TestClaim_MissingTaskIsNotFound(t *testing.T) {
+func TestAssign_MissingTaskIsNotFound(t *testing.T) {
 	s, _ := newFixture(t)
-	if _, err := s.Claim("nope", "a", time.Minute); !errors.Is(err, ErrNotFound) {
+	if _, err := s.Assign("nope", "agent:a", time.Minute); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("want not found, got %v", err)
+	}
+}
+
+func TestAck_OnlyTheAssigneeMayAcknowledge(t *testing.T) {
+	s, _ := newFixture(t)
+	if _, err := s.Assign("t1", "agent:a", time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Ack("t1", "agent:b", time.Hour); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("another principal acknowledged the task: %v", err)
+	}
+	got, err := s.Ack("t1", "agent:a", time.Hour)
+	if err != nil {
+		t.Fatalf("ack: %v", err)
+	}
+	if got.State != TaskInProgress || got.AckedAt == nil || got.Assignee != "agent:a" {
+		t.Fatalf("after ack: %+v", got)
+	}
+}
+
+func TestAck_RequiresAssignment(t *testing.T) {
+	s, _ := newFixture(t)
+	if _, err := s.Ack("t1", "agent:a", time.Hour); !errors.Is(err, ErrConflict) {
+		t.Fatalf("ack on a ready task: %v", err)
+	}
+}
+
+func TestReleaseExpired_OnlyTakesBackUnacknowledgedWork(t *testing.T) {
+	s, _ := newFixture(t)
+	now := time.Unix(1_700_000_000, 0).UTC()
+	s.WithClock(func() time.Time { return now })
+
+	if _, err := s.Assign("t1", "agent:a", 5*time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	if n, _ := s.ReleaseExpired(now.Add(time.Minute)); n != 0 {
+		t.Fatalf("released %d inside the receipt window", n)
+	}
+	if n, _ := s.ReleaseExpired(now.Add(6 * time.Minute)); n != 1 {
+		t.Fatalf("released %d after the receipt window", n)
+	}
+	got, _ := s.p.LoadTask("t1")
+	if got.State != TaskReady || got.Assignee != "" {
+		t.Fatalf("after release: %+v", got)
+	}
+
+	// A task somebody is working on is never taken back by the sweep.
+	if _, err := s.Assign("t1", "agent:a", 5*time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Ack("t1", "agent:a", time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	if n, _ := s.ReleaseExpired(now.Add(3 * time.Hour)); n != 0 {
+		t.Fatalf("released an acknowledged task: %d", n)
+	}
+	got, _ = s.p.LoadTask("t1")
+	if got.State != TaskInProgress || got.Assignee != "agent:a" {
+		t.Fatalf("acknowledged task changed: %+v", got)
 	}
 }
 
@@ -147,30 +206,5 @@ func TestEventID_DependsOnAllSixFields(t *testing.T) {
 			t.Fatalf("variant %d collides with another", i)
 		}
 		seen[id] = true
-	}
-}
-
-func TestLeaseExpiry_ReturnsToReadyAndKeepsAttempts(t *testing.T) {
-	s, _ := newFixture(t)
-	now := time.Unix(1_700_000_000, 0).UTC()
-	s.WithClock(func() time.Time { return now })
-
-	if _, err := s.Claim("t1", "a", 30*time.Minute); err != nil {
-		t.Fatal(err)
-	}
-	// Still inside the lease: nothing is released.
-	if n, _ := s.ReleaseExpired(now.Add(10 * time.Minute)); n != 0 {
-		t.Fatalf("released %d inside the lease", n)
-	}
-	// Past the lease: exactly one release, attempts kept.
-	if n, _ := s.ReleaseExpired(now.Add(31 * time.Minute)); n != 1 {
-		t.Fatalf("released %d after the lease", n)
-	}
-	got, _ := s.p.LoadTask("t1")
-	if got.State != TaskReady || got.Assignee != "" || got.Attempts != 1 {
-		t.Fatalf("after release: %+v", got)
-	}
-	if again, _ := s.ReleaseExpired(now.Add(time.Hour)); again != 0 {
-		t.Fatalf("released twice: %d", again)
 	}
 }

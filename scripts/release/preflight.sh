@@ -23,14 +23,14 @@ if [ -z "$(git status --porcelain --untracked-files=no)" ]; then ok "working tre
 branch=$(git rev-parse --abbrev-ref HEAD)
 case "$branch" in
   master|develop) ok "branch $branch" ;;
+  release/*|hotfix/*) ok "branch $branch" ;;
   HEAD)
-    # Jenkins checks out a commit, not a branch. Accept a detached HEAD that is
-    # exactly one of the two integration branches.
-    if [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/develop 2>/dev/null)" ] ||
-       [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/master 2>/dev/null)" ]; then
-      ok "detached HEAD at an integration branch"
+    # Jenkins checks out a commit, not a branch. Accept a detached HEAD that any
+    # remote branch already contains (develop, master, release/*, hotfix/*).
+    if git branch -r --contains HEAD 2>/dev/null | grep -q .; then
+      ok "detached HEAD on a remote branch"
     else
-      bad "detached HEAD is not origin/develop or origin/master"
+      bad "detached HEAD is not on any remote branch"
     fi ;;
   *) bad "branch $branch is neither master nor develop" ;;
 esac

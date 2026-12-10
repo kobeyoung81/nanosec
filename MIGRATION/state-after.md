@@ -55,3 +55,5 @@ tests flake on a small runner (`-p 1`). `master` is green at `93f69ec`.
   staging reports `rc-1-06b2b05` on `/healthz`.
 - BU `nanosec` v5: I1 names the task branch and arms auto-merge only after review;
   I2 reviews with a COMMENT (single GitHub account) and never merges.
+
+Auto-merge proof: this line exists to watch a pull request merge itself once the checks pass.

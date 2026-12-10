@@ -16,6 +16,16 @@ mkdir -p /data/profile /data/output /data/vnc
 x11vnc -storepasswd "$BROWSER_VNC_PASSWORD" /data/vnc/passwd >/dev/null
 chmod 0600 /data/vnc/passwd
 
+# The profile and /tmp outlive a single run inside the same container, and a stop
+# Chromium did not see (a kill past the grace period) leaves its singleton files
+# naming the previous container as the holder. The next start then refuses to
+# open the profile at all - "profile in use by another computer" - and the
+# container restart-loops before nginx ever comes up. Nothing else can be using
+# either lock here: this is the only container that mounts the volume, and a
+# restart begins with an empty process table.
+rm -f /data/profile/SingletonLock /data/profile/SingletonCookie /data/profile/SingletonSocket
+rm -f "/tmp/.X${display#:}-lock"
+
 # Snapshots and screenshots never leave the volume by themselves, and every
 # browser_take_screenshot writes another one: keep the volume bounded.
 pruned=$(find /data/output -type f -mtime +7 | wc -l || true)

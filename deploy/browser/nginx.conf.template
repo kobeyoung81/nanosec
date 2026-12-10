@@ -14,6 +14,21 @@ server {
         return 200 "ok\n";
     }
 
+    # Files the MCP server writes under /data/output: screenshots, page snapshots
+    # and console logs. Read-only, one path segment, and behind the same Bearer
+    # check as the MCP port - a token that can drive the browser can read the page
+    # anyway, so this adds no authority, only a way to carry the bytes out.
+    location ~ ^/files/(?<name>[A-Za-z0-9._-]+)$ {
+        if ($http_authorization != "Bearer ${BROWSER_MCP_TOKEN}") {
+            return 401;
+        }
+
+        alias /data/output/$name;
+        default_type application/octet-stream;
+        add_header Content-Disposition "inline";
+        access_log off;
+    }
+
     location / {
         if ($http_authorization != "Bearer ${BROWSER_MCP_TOKEN}") {
             return 401;

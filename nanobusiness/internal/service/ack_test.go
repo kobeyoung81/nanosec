@@ -208,7 +208,15 @@ func TestStart_AssignsHumanSeats(t *testing.T) {
 	}}
 	f.svc.seams.Spec = func(context.Context, *store.Workflow) (spec.Workflow, error) { return wfSpec, nil }
 	f.svc.seams.Roles = func(context.Context, string, string) (map[string]string, error) {
-		return map[string]string{"owner": "human", "worker": "agent"}, nil
+		// The shipped definition marks product_owner as an agent seat even though
+		// only a person is bound to it; the assignment must not depend on that.
+		return map[string]string{"owner": "agent", "worker": "agent"}, nil
+	}
+	f.svc.seams.Agents = func(_ context.Context, _, _, role string) ([]string, error) {
+		if role == "worker" {
+			return []string{"a"}, nil
+		}
+		return nil, nil
 	}
 	for _, key := range []string{"R1", "R2"} {
 		if err := f.st.CreateTask(&store.Task{

@@ -1756,12 +1756,15 @@ func (s *Service) assignHumanSeat(ctx context.Context, orgID, buID string, wf sp
 		return nil
 	}
 	role := strings.TrimPrefix(def.Grant, "role:")
-	kinds, err := s.roleKinds(ctx, orgID, buID)
-	if err != nil || kinds[role] != "human" {
-		return nil
-	}
 	who := s.humanPrincipal(ctx, orgID, buID, role)
 	if who == "" {
+		return nil
+	}
+	// A seat nobody is bound to dispatch to is the same dead end whichever kind
+	// the definition gave it: in a unit run by one person, that person works it
+	// and it has to land in their inbox. Only a seat with an agent to receive it
+	// is left for dispatch.
+	if agents, err := s.agentBindings(ctx, orgID, buID, role); err == nil && len(agents) > 0 {
 		return nil
 	}
 	return s.assignHuman(ctx, orgID, wfdoc, key, who)

@@ -182,3 +182,38 @@ func TestComputeNext_InvalidCronExpr(t *testing.T) {
 		t.Error("expected nil for invalid cron expression")
 	}
 }
+
+// TestService_StopStopsWriting pins the guarantee Stop is supposed to give: once
+// it returns, nothing writes the store again. Callers remove the directory the
+// store lives in straight after stopping - t.TempDir does, and so does any
+// teardown that clears its state - and a save landing afterwards recreates the
+// file under them, which is how "TempDir RemoveAll cleanup: directory not empty"
+// happened.
+func TestService_StopStopsWriting(t *testing.T) {
+	storePath := filepath.Join(t.TempDir(), "cron.json")
+	svc := New(storePath, nil)
+	if err := svc.Start(context.Background()); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+
+	// A job that is due by the next tick, so that a surviving tick reaches save()
+	// instead of finding nothing to do and passing for the wrong reason.
+	ms := int64(1)
+	if _, err := svc.AddJob("due now", Schedule{Kind: ScheduleKindEvery, EveryMS: &ms},
+		Payload{Message: "tick"}, false); err != nil {
+		t.Fatalf("AddJob: %v", err)
+	}
+	time.Sleep(5 * time.Millisecond)
+
+	svc.Stop()
+
+	// The caller may now delete the store, exactly like a TempDir cleanup does.
+	if err := os.Remove(storePath); err != nil {
+		t.Fatalf("remove store: %v", err)
+	}
+	svc.tick(context.Background())
+
+	if _, err := os.Stat(storePath); !os.IsNotExist(err) {
+		t.Fatal("the service wrote the store after Stop; a late save recreates the file in a directory the caller already removed")
+	}
+}

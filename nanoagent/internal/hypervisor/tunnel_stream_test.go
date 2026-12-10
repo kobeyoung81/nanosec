@@ -17,6 +17,13 @@ import (
 	"github.com/gorilla/websocket"
 )
 
+// streamTestTimeout bounds every wait in this file. It is generous on purpose:
+// the content is 1 MB over a real WebSocket and CI runs the package next to the
+// rest of the tree, so a loaded machine can spend seconds between two reads. A
+// passing run still finishes in milliseconds - this only decides how long a
+// failing one takes, and it has to outlast the context the tunnel runs under.
+const streamTestTimeout = 30 * time.Second
+
 func dialFakeRelay(t *testing.T, handler func(conn *websocket.Conn)) *httptest.Server {
 	t.Helper()
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -122,6 +129,8 @@ func TestServeStreamedReadsALargeAnswerInChunks(t *testing.T) {
 func TestServeStreamedPipesTheUpload(t *testing.T) {
 	payload := bytes.Repeat([]byte("upload!"), (1<<20)/7)
 	received := make(chan []byte, 1)
+	answer := make(chan nanoprotocol.Message, 1)
+	readErr := make(chan error, 1)
 	bridge := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body bytes.Buffer
 		if _, err := body.ReadFrom(r.Body); err != nil {
@@ -160,16 +169,20 @@ func TestServeStreamedPipesTheUpload(t *testing.T) {
 			}
 			seq++
 		}
-		// The answer is small, so it must come back inline.
-		_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+		// The answer is small, so it must come back inline. Report it instead of
+		// asserting here: this runs on the relay side, and the assertion has to
+		// wait until the test has actually given the tunnel time to answer.
+		_ = conn.SetReadDeadline(time.Now().Add(streamTestTimeout))
 		if err := conn.ReadJSON(&msg); err != nil {
-			t.Errorf("read answer: %v", err)
+			readErr <- err
+			return
 		}
+		answer <- msg
 	})
 	defer relay.Close()
 
 	tun := NewTunnel("user-2", relay.URL, strings.TrimPrefix(bridge.URL, "http://"), nil)
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), streamTestTimeout)
 	defer cancel()
 	done := make(chan struct{})
 	go func() { _, _ = tun.runOnce(ctx); close(done) }()
@@ -179,9 +192,32 @@ func TestServeStreamedPipesTheUpload(t *testing.T) {
 		if !bytes.Equal(body, payload) {
 			t.Fatalf("bridge received %d bytes, want %d", len(body), len(payload))
 		}
-	case <-time.After(10 * time.Second):
+	case <-time.After(streamTestTimeout):
 		t.Fatal("the bridge never saw the upload")
 	}
+
+	// The answer is the other half of this test, and the request context has to
+	// outlive it: cancelling as soon as the upload lands makes the tunnel treat
+	// the caller as gone and drop the answer, which is how this used to fail on
+	// a loaded machine - the bridge got the body, the relay never got a reply.
+	select {
+	case msg := <-answer:
+		var resp nanoprotocol.TunnelResponse
+		if err := msg.DecodePayload(&resp); err != nil {
+			t.Fatalf("decode answer: %v", err)
+		}
+		if resp.Status != http.StatusOK {
+			t.Errorf("answer status: %d, want %d", resp.Status, http.StatusOK)
+		}
+		if string(resp.Body) != `{"status":"ok"}` {
+			t.Errorf("answer body: %q, want %q", string(resp.Body), `{"status":"ok"}`)
+		}
+	case err := <-readErr:
+		t.Fatalf("read answer: %v", err)
+	case <-time.After(streamTestTimeout):
+		t.Fatal("the relay never saw the answer")
+	}
+
 	cancel()
 	<-done
 }

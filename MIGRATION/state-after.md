@@ -41,3 +41,17 @@ tests flake on a small runner (`-p 1`). `master` is green at `93f69ec`.
   because Jenkins reuses the directory: a stale `go.work`, twelve stale
   per-service `go.mod`/`go.sum`, and a rewritten `docker-compose.yml` (restored
   before the preflight).
+
+## Git workflow rollout (2026-12-10)
+
+- GitHub rulesets: `develop` (id 29159294) and `release/*` (id 29159296) — five
+  required checks, no force push, no deletion, zero approvals in phase A; admins
+  may bypass. Repository `allow_auto_merge=true`; `master` keeps 0 approvals and
+  auto-merge stays off.
+- Jenkins `Build.ReleaseCandidate` (REF/VERSION/RC): builds `rc-<N>-<sha>` from a
+  release branch and writes `dev-secrets/rc.tag`; `PromoteToStaging` now reads
+  `rc.tag` first and falls back to `dev.tag`.
+- First release line: `release/0.2`, candidate `v0.2.0-rc.1` (`rc-1-06b2b05`);
+  staging reports `rc-1-06b2b05` on `/healthz`.
+- BU `nanosec` v5: I1 names the task branch and arms auto-merge only after review;
+  I2 reviews with a COMMENT (single GitHub account) and never merges.

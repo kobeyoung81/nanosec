@@ -1,0 +1,25 @@
+# One long-lived browser for the agents of this host.
+#
+#   docker compose -f deploy/browser/compose.yml up -d --build
+#
+# 8931  MCP over HTTP, Bearer-protected by nginx inside the container
+# 6080  noVNC - a person opens http://<host>:6080/vnc.html and types the VNC
+#       password from browser.env to log in and pass a captcha by hand
+services:
+  browser:
+    build: .
+    image: nanosec/browser-service:1
+    container_name: nanosec-browser
+    restart: unless-stopped
+    init: true
+    shm_size: 1gb
+    ports:
+      - "8931:8931"
+      - "6080:6080"
+    env_file:
+      - /var/jenkins_home/dev-secrets/browser.env
+    volumes:
+      - browser-profile:/data
+
+volumes:
+  browser-profile:

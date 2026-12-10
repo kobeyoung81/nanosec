@@ -5,7 +5,7 @@
 // join sends them to the upstream task, an overdue commitment to escalation. The
 // table lives here so a test can pin all seven cases and the panels stay dumb.
 
-export type ActionKind = 'claim' | 'continue' | 'writes' | 'upstream' | 'escalate' | 'evidence' | 'open'
+export type ActionKind = 'ack' | 'continue' | 'writes' | 'upstream' | 'escalate' | 'evidence' | 'open'
 
 export type RowAction = { label: string; kind: ActionKind }
 
@@ -16,7 +16,8 @@ const BY_CODE: Record<string, RowAction> = {
   intent_unknown: { label: '补充证据', kind: 'evidence' },
   commitment_breached: { label: '升级 / 转派', kind: 'escalate' },
   in_progress: { label: '继续', kind: 'continue' },
-  ready: { label: '领取', kind: 'claim' },
+  assigned: { label: '确认接手', kind: 'ack' },
+  ready: { label: '去处理', kind: 'open' },
 }
 
 /** actionFor maps a row's state/code to the single button it shows. */

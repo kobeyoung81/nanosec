@@ -14,7 +14,7 @@ func TestContract(t *testing.T) {
 	t.Run("inbound keys", func(t *testing.T) {
 		msg := BuildInbound(Dispatch{
 			OrgID: "u:1", BUID: "bu", WorkflowID: "wf", TaskID: "abc123",
-			AgentID: "a-1", OwnerID: "u:1", Content: "do it", ClaimToken: "tok",
+			AgentID: "a-1", OwnerID: "u:1", Content: "do it", AckRequired: true,
 			Deadline: time.Unix(1_700_000_000, 0),
 		})
 		raw, err := json.Marshal(msg)
@@ -46,8 +46,8 @@ func TestContract(t *testing.T) {
 				t.Fatalf("metadata.bu lost %q", key)
 			}
 		}
-		if bu["claim_required"] != true {
-			t.Fatalf("claim_required = %v", bu["claim_required"])
+		if bu["ack_required"] != true {
+			t.Fatalf("ack_required = %v", bu["ack_required"])
 		}
 	})
 

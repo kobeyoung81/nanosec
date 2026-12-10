@@ -12,8 +12,9 @@ import (
 // Tick is the engine's only background loop. It does three things, all of them
 // repairs a request cannot make on its own:
 //
-//  1. a claim whose lease ran out goes back to ready, with an event and a fresh
-//     dispatch, so a crashed agent does not park a task forever;
+//  1. a dispatched task nobody acknowledged goes back to ready with a fresh
+//     dispatch, and a task that was acknowledged but went quiet is marked
+//     stalled instead of being taken away;
 //  2. a commitment whose due date passed writes commitment.breached once;
 //  3. a dispatch that failed is retried a few times.
 //
@@ -26,22 +27,24 @@ func (s *Service) Tick(ctx context.Context) {
 }
 
 func (s *Service) releaseExpired(ctx context.Context) {
-	list := s.Store.ListTasks(func(t *store.Task) bool {
-		return t.State == store.TaskInProgress && t.LeaseUntil != nil && !t.LeaseUntil.After(s.Now())
-	})
-	for _, t := range list {
+	now := s.Now()
+	// A dispatched task that was never acknowledged hands itself back: the agent
+	// did not pick the message up, so the seat offers it again. This is the only
+	// lease that takes work away, and it only ever takes back work nobody started.
+	for _, t := range s.Store.ListTasks(func(t *store.Task) bool {
+		return t.State == store.TaskAssigned && t.LeaseUntil != nil && !t.LeaseUntil.After(now)
+	}) {
 		wf, ok := s.Store.LoadWorkflow(t.WorkflowID)
 		if !ok {
 			continue
 		}
 		assignee := t.Assignee
-		err := s.Store.UpdateTask(t.ID, store.TaskInProgress, t.Seq, func(cur *store.Task) {
+		err := s.Store.UpdateTask(t.ID, store.TaskAssigned, t.Seq, func(cur *store.Task) {
 			cur.State = store.TaskReady
 			cur.Assignee = ""
 			cur.LeaseUntil = nil
-			// A released lease is a new round too: without clearing the dispatch
-			// bookkeeping, maybeDispatch below skips the task and a crashed agent
-			// parks it at ready forever.
+			// Clearing the dispatch bookkeeping lets maybeDispatch offer it again
+			// instead of skipping a task that still looks delivered.
 			cur.DispatchedAt = nil
 			cur.DispatchError = ""
 			cur.DispatchAttempts = 0
@@ -57,6 +60,32 @@ func (s *Service) releaseExpired(ctx context.Context) {
 			slog.Error("refresh blocked", "workflow", wf.ID, "error", err)
 		}
 		s.maybeDispatch(ctx, wf, t.Key)
+	}
+
+	// A task that was acknowledged keeps its owner when it goes quiet. Taking it
+	// back would throw away everything the agent already produced; the state is a
+	// signal for a person, not a transition.
+	for _, t := range s.Store.ListTasks(func(t *store.Task) bool {
+		return t.State == store.TaskInProgress && !t.Stalled && t.LeaseUntil != nil && !t.LeaseUntil.After(now)
+	}) {
+		wf, ok := s.Store.LoadWorkflow(t.WorkflowID)
+		if !ok {
+			continue
+		}
+		assignee := t.Assignee
+		err := s.Store.UpdateTask(t.ID, store.TaskInProgress, t.Seq, func(cur *store.Task) {
+			cur.Stalled = true
+			cur.UpdatedAt = s.Now()
+		})
+		if err != nil {
+			continue
+		}
+		if _, err := s.emit(ctx, wf.OrgID, wf, "task.stalled", t.Key, "", assignee, "engine"); err != nil {
+			slog.Error("emit stalled", "task", t.ID, "error", err)
+		}
+		if err := s.refreshBlocked(ctx, wf); err != nil {
+			slog.Error("refresh blocked", "workflow", wf.ID, "error", err)
+		}
 	}
 }
 

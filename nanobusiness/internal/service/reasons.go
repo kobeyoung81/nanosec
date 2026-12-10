@@ -307,7 +307,13 @@ func (s *Service) workflowSpec(ctx context.Context, wf *store.Workflow) (spec.Wo
 	if wf.VersionID == "" {
 		return wfSpec, ErrNotPublished
 	}
+	if s.seams != nil && s.seams.Spec != nil {
+		return s.seams.Spec(ctx, wf)
+	}
 	var v WorkflowVersion
+	if s.DB == nil {
+		return wfSpec, ErrNotPublished
+	}
 	if err := s.DB.Collection("bu_workflow_versions").FindOne(ctx, bson.M{"_id": wf.VersionID}).Decode(&v); err != nil {
 		return wfSpec, err
 	}

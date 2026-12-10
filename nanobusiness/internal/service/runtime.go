@@ -48,9 +48,6 @@ var (
 	ErrInstanceRunning = errors.New("workflow has a running instance")
 )
 
-// Lease is how long a claim holds. The card's default is 30 minutes.
-const Lease = 30 * time.Minute
-
 // WorkflowVersion is one immutable snapshot of a workflow definition. Instances
 // read it by id, so a published workflow keeps running after the definition is
 // republished.
@@ -163,7 +160,7 @@ func runFilterDoc(q RunsQuery) bson.M {
 	return f
 }
 
-// InboxRow is one claimable or in-flight task.
+// InboxRow is one task that is waiting for, or held by, somebody.
 type InboxRow struct {
 	TaskID       string         `json:"task_id"`
 	Key          string         `json:"task_key"`
@@ -499,9 +496,24 @@ func (s *Service) Start(ctx context.Context, orgID, buID, workflowID, actor stri
 	if _, err := s.emit(ctx, orgID, wfdoc, "workflow.started", "", "", "start", actor); err != nil {
 		return nil, err
 	}
+	kinds := map[string]string{}
+	for _, r := range buDoc.BusinessUnit.Roles {
+		kinds[r.ID] = r.Kind
+	}
 	for _, id := range start {
 		if _, err := s.emit(ctx, orgID, wfdoc, "task.ready", id, "", "start", "engine"); err != nil {
 			return nil, err
+		}
+		// A person's seat is assigned here: the task belongs to the bound person
+		// from the moment it exists, and nobody dispatches it.
+		if def := defByID(wf, id); def != nil {
+			if role := strings.TrimPrefix(def.Grant, "role:"); kinds[role] == "human" {
+				if who := s.humanPrincipal(ctx, orgID, buID, role); who != "" {
+					if err := s.assignHuman(ctx, orgID, wfdoc, id, who); err != nil {
+						return nil, err
+					}
+				}
+			}
 		}
 		s.maybeDispatch(ctx, wfdoc, id)
 	}
@@ -806,7 +818,7 @@ func (s *Service) Inbox(ctx context.Context, orgID, buID string) ([]InboxRow, er
 			TaskID: t.ID, Key: t.Key, BUID: wf.BUID, BUName: names[wf.BUID],
 			WorkflowID: t.WorkflowID, State: t.State, Assignee: t.Assignee, Attempts: t.Attempts,
 			LeaseUntil: t.LeaseUntil, UpdatedAt: t.UpdatedAt,
-			Code: "ready", Action: "claim", Reason: "可以领取",
+			Code: "ready", Action: "去处理", Reason: "等你处理",
 		}
 		if def.Title != "" {
 			row.Title = def.Title
@@ -873,8 +885,10 @@ func (s *Service) TaskDetail(ctx context.Context, orgID, taskID string) (*TaskRe
 	return res, nil
 }
 
-// Claim takes a ready task with a lease; exactly one caller wins.
-func (s *Service) Claim(ctx context.Context, orgID, taskID, actor string) (*TaskResult, error) {
+// Ack is the assignee confirming it took a task the engine already assigned.
+// It replaces claim: the seat decided who works this task, so there is nothing to
+// compete for - this only starts the work and opens the long lease.
+func (s *Service) Ack(ctx context.Context, orgID, taskID, actor string) (*TaskResult, error) {
 	t, ok := s.Store.LoadTask(taskID)
 	if !ok {
 		return nil, ErrNotFound
@@ -883,69 +897,32 @@ func (s *Service) Claim(ctx context.Context, orgID, taskID, actor string) (*Task
 	if !ok || wf.OrgID != orgID {
 		return nil, ErrNotFound
 	}
-	// The seat decides who may claim: a task's grant role must have this
-	// principal bound, and an agent may not take a human seat.
 	def, _, derr := s.taskDefinition(ctx, wf, t.Key)
 	if derr != nil || def == nil {
 		return nil, ErrNotFound
 	}
+	// The seat still decides who may act: an agent cannot acknowledge a human's
+	// task, and a principal that is not bound to the role is refused.
 	if err := s.authorized(ctx, orgID, wf.BUID, strings.TrimPrefix(def.Grant, "role:"), actor, def.Preset, false); err != nil {
 		return nil, err
 	}
-	if _, err := s.Store.Claim(taskID, actor, Lease); err != nil {
-		switch {
-		case errors.Is(err, store.ErrConflict):
-			return nil, ErrConflict
-		case errors.Is(err, store.ErrNotFound):
-			return nil, ErrNotFound
-		default:
-			return nil, err
-		}
-	}
-	// A claim is part of the audit: without it the ledger cannot explain an
-	// in-progress task, and the replay would disagree with the table.
-	if _, err := s.emit(ctx, orgID, wf, "task.claimed", t.Key, "", taskID, actor); err != nil {
-		return nil, err
-	}
-	return s.TaskDetail(ctx, orgID, taskID)
-}
-
-// Release returns a claimed task to the pool.
-func (s *Service) Release(ctx context.Context, orgID, taskID, actor, reason string) (*TaskResult, error) {
-	t, ok := s.Store.LoadTask(taskID)
-	if !ok {
+	got, err := s.Store.Ack(taskID, actor, workLease)
+	switch {
+	case errors.Is(err, store.ErrConflict):
+		return nil, fmt.Errorf("%w: task is not awaiting acknowledgement", ErrConflict)
+	case errors.Is(err, store.ErrNotFound):
 		return nil, ErrNotFound
-	}
-	wf, ok := s.Store.LoadWorkflow(t.WorkflowID)
-	if !ok || wf.OrgID != orgID {
-		return nil, ErrNotFound
-	}
-	if t.State != store.TaskInProgress || t.Assignee != actor {
+	case errors.Is(err, store.ErrForbidden):
 		return nil, ErrForbidden
-	}
-	now := s.Now()
-	err := s.Store.UpdateTask(taskID, store.TaskInProgress, t.Seq, func(cur *store.Task) {
-		cur.State = store.TaskReady
-		cur.Assignee = ""
-		cur.LeaseUntil = nil
-		// Released by hand is a new round as well: clear the dispatch record so
-		// the task is offered again instead of sitting at ready with a stale one.
-		cur.DispatchedAt = nil
-		cur.DispatchError = ""
-		cur.DispatchAttempts = 0
-		cur.UpdatedAt = now
-	})
-	if err != nil {
+	case err != nil:
 		return nil, err
 	}
-	if _, err := s.emit(ctx, orgID, wf, "task.released", t.Key, "", reason, actor); err != nil {
+	// Acknowledging is part of the audit: without it the ledger cannot explain
+	// why a task is in progress.
+	if _, err := s.emit(ctx, orgID, wf, "task.acked", t.Key, "", taskID, actor); err != nil {
 		return nil, err
 	}
-	if err := s.refreshBlocked(ctx, wf); err != nil {
-		return nil, err
-	}
-	s.maybeDispatch(ctx, wf, t.Key)
-	return s.TaskDetail(ctx, orgID, taskID)
+	return s.TaskDetail(ctx, orgID, got.ID)
 }
 
 // SubmitTask completes a claimed task. It is the only path to completed: the
@@ -976,7 +953,11 @@ func (s *Service) SubmitTask(ctx context.Context, orgID, taskID, actor, outcome 
 		return s.TaskDetail(ctx, orgID, taskID)
 	}
 	if t.State != store.TaskInProgress {
-		return nil, fmt.Errorf("%w: task is %s", ErrConflict, t.State)
+		// A person's seat has no acknowledgement step: the task is theirs the
+		// moment it is activated, and acting on it is the acknowledgement.
+		if !(t.State == store.TaskReady && s.seatIsHuman(ctx, orgID, wf, t.Key)) {
+			return nil, fmt.Errorf("%w: task is %s", ErrConflict, t.State)
+		}
 	}
 	if t.Assignee != actor {
 		return nil, ErrForbidden
@@ -1053,6 +1034,9 @@ func (s *Service) PutAsset(ctx context.Context, orgID, taskID, asset, text strin
 	if t.State != store.TaskInProgress || t.Assignee != actor {
 		return nil, ErrForbidden
 	}
+	// Writing is working: renew the lease so a long task is not reported stalled
+	// while its agent is producing.
+	defer func() { _ = s.Store.Touch(taskID, workLease) }()
 	def, _, derr := s.taskDefinition(ctx, wf, t.Key)
 	if derr != nil || def == nil {
 		return nil, ErrForbidden
@@ -1542,6 +1526,15 @@ func (s *Service) applyStep(ctx context.Context, orgID string, wf *store.Workflo
 			if _, err := s.emit(ctx, orgID, wf, "task.ready", t.Key, "", step.Transition, "engine"); err != nil {
 				return err
 			}
+			if s.seatIsHuman(ctx, orgID, wf, t.Key) {
+				if def, _, derr := s.taskDefinition(ctx, wf, t.Key); derr == nil && def != nil {
+					if who := s.humanPrincipal(ctx, orgID, wf.BUID, strings.TrimPrefix(def.Grant, "role:")); who != "" {
+						if err := s.assignHuman(ctx, orgID, wf, t.Key, who); err != nil {
+							return err
+						}
+					}
+				}
+			}
 			s.maybeDispatch(ctx, wf, t.Key)
 		}
 		return nil
@@ -1717,6 +1710,9 @@ func (s *Service) nextRevision(ctx context.Context, orgID string, wf *store.Work
 }
 
 func (s *Service) revisions(ctx context.Context, workflowID string) ([]AssetRevision, error) {
+	if s.DB == nil {
+		return nil, nil
+	}
 	cur, err := s.DB.Collection("bu_asset_revisions").Find(ctx,
 		bson.M{"workflow_id": workflowID},
 		// Driver v2 refuses a multi-key map for sort: the order must be explicit.
@@ -1759,7 +1755,92 @@ func (s *Service) currentSpec(ctx context.Context, orgID, buID string) (json.Raw
 	return v.Spec, nil
 }
 
+// assignHuman writes the person who owns a human seat onto the task. It is the
+// human half of "delivery is assignment": no message is posted, but the task is
+// theirs the moment it becomes actionable, so it shows up in their inbox.
+func (s *Service) assignHuman(ctx context.Context, orgID string, wf *store.Workflow, key, who string) error {
+	id := wf.ID + ":" + key
+	for attempt := 0; attempt < 3; attempt++ {
+		t, ok := s.Store.LoadTask(id)
+		if !ok {
+			return store.ErrNotFound
+		}
+		if t.Assignee == who {
+			return nil
+		}
+		err := s.Store.UpdateTask(id, t.State, t.Seq, func(cur *store.Task) {
+			cur.Assignee = who
+			cur.UpdatedAt = s.Now()
+		})
+		if errors.Is(err, store.ErrConflict) {
+			continue
+		}
+		return err
+	}
+	return ErrConflict
+}
+
+// seatIsHuman answers whether a task's seat belongs to a person. A person's task
+// needs no acknowledgement: acting on it is the acknowledgement.
+func (s *Service) seatIsHuman(ctx context.Context, orgID string, wf *store.Workflow, key string) bool {
+	def, _, err := s.taskDefinition(ctx, wf, key)
+	if err != nil || def == nil {
+		return false
+	}
+	var kinds map[string]string
+	if s.seams != nil && s.seams.Roles != nil {
+		kinds, _ = s.seams.Roles(ctx, orgID, wf.BUID)
+	} else {
+		var err error
+		kinds, err = s.RoleKinds(ctx, orgID, wf.BUID)
+		if err != nil {
+			return false
+		}
+	}
+	return kinds[strings.TrimPrefix(def.Grant, "role:")] == "human"
+}
+
+// humanPrincipal returns the person bound to a human seat, so the task lands in
+// their inbox the moment it is activated instead of waiting to be picked up.
+func (s *Service) humanPrincipal(ctx context.Context, orgID, buID, role string) string {
+	if s.DB == nil || role == "" {
+		return ""
+	}
+	cur, err := s.DB.Collection("bu_role_bindings").Find(ctx, bson.M{
+		"org_id": orgID, "bu_id": buID, "role_id": role,
+	})
+	if err != nil {
+		return ""
+	}
+	defer cur.Close(ctx)
+	for cur.Next(ctx) {
+		var row struct {
+			Principal string `bson:"principal"`
+		}
+		if err := cur.Decode(&row); err != nil {
+			continue
+		}
+		if strings.HasPrefix(row.Principal, PrincipalUser) {
+			return row.Principal
+		}
+	}
+	return ""
+}
+
 func (s *Service) taskDefinition(ctx context.Context, wf *store.Workflow, key string) (*spec.Task, spec.Workflow, error) {
+	if s.seams != nil && s.seams.Spec != nil {
+		wfSpec, err := s.seams.Spec(ctx, wf)
+		if err != nil {
+			return nil, spec.Workflow{}, err
+		}
+		if def := defByID(wfSpec, key); def != nil {
+			return def, wfSpec, nil
+		}
+		return nil, wfSpec, ErrNotFound
+	}
+	if s.DB == nil {
+		return nil, spec.Workflow{}, ErrNotPublished
+	}
 	var version WorkflowVersion
 	if wf.VersionID == "" {
 		return nil, spec.Workflow{}, ErrNotPublished

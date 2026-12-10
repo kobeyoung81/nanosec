@@ -355,7 +355,7 @@ export function toRunRows(runs: ApiRun[], now: Date): RunRow[] {
 }
 
 /** toInboxRow maps one task. The inbox only carries tasks still open, so a row
- *  that is not `ready` is blocked: claimable or not is the only split a reader
+ *  that is not `ready` is blocked: actionable or not is the only split a reader
  *  acts on. */
 export function toInboxRow(task: ApiInboxTask, now: Date): InboxRow {
   const ready = task.state === 'ready'

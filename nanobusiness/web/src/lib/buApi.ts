@@ -312,7 +312,7 @@ export type DiffView = {
 
 export type InstallResult = { bu_id: string; draft_id: string; agent_id?: string; check?: { summary?: { pass: number; block: number; warn: number } } }
 
-/** TaskAction is what a claim / release / submit answers: the task and its reason. */
+/** TaskAction is what an ack or a submit answers: the task and its reason. */
 export type StartRunResult = {
   workflow?: { id: string; state: string; retry_of?: string }
   tasks?: unknown[]
@@ -338,7 +338,7 @@ export type PublishedRow = { id: string; tasks: number; published: boolean; numb
 
 export type ApprovalRow = { id: string; task_key?: string; approver: string; comment?: string; at: string }
 
-/** TaskAction is what a claim / release / submit answers: the task and its reason. */
+/** TaskAction is what an ack or a submit answers: the task and its reason. */
 export type TaskAction = {
   task?: { id: string; state: string; assignee?: string; lease_until?: string }
   reason?: { code: string; text: string; params?: Record<string, unknown> }
@@ -588,18 +588,9 @@ export const buApi = {
 
   // --- the actions a reader takes -----------------------------------------
 
-  async claim(taskId: string): Promise<TaskAction> {
+  async ack(taskId: string): Promise<TaskAction> {
     if (fixturesEnabled()) return {}
-    return call<TaskAction>(`/tasks/${encodeURIComponent(taskId)}/claim`, { method: 'POST' })
-  },
-
-  async release(taskId: string, reason: string): Promise<TaskAction> {
-    if (fixturesEnabled()) return {}
-    return call<TaskAction>(`/tasks/${encodeURIComponent(taskId)}/release`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ reason }),
-    })
+    return call<TaskAction>(`/tasks/${encodeURIComponent(taskId)}/ack`, { method: 'POST' })
   },
 
   // The asset route records one revision; its `hash` field is whatever the caller

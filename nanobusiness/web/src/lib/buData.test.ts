@@ -79,10 +79,10 @@ describe('buData', () => {
     expect(row.endedAt).toBe('2026-11-20T01:00:00Z')
   })
 
-  it('toInboxRow splits on claimability, not on the task state name', () => {
+  it('toInboxRow splits on actionability, not on the task state name', () => {
     const base = {
       task_id: 'wf1:R1', task_key: 'R1', title: '采集需求', bu_id: 'b', bu_name: 'B',
-      workflow_id: 'wf1', state: 'ready', code: 'ready', action: 'claim', attempts: 0, updated_at: NOW.toISOString(),
+      workflow_id: 'wf1', state: 'ready', code: 'ready', action: '去处理', attempts: 0, updated_at: NOW.toISOString(),
     }
     const ready = toInboxRow(base, NOW)
     expect(ready.state).toBe('ready')

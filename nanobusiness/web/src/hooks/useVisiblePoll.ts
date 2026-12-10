@@ -1,5 +1,5 @@
 // A panel that shows live work has to notice a change made somewhere else (an
-// agent submitting, another tab claiming). Three seconds is fast enough to feel
+// agent submitting, another tab acknowledging). Three seconds is fast enough to feel
 // live and cheap enough to leave running; a hidden tab does not poll at all.
 import { useEffect } from 'react'
 

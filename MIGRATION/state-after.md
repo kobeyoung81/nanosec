@@ -115,3 +115,24 @@ Known flake (not caused by this work, not fixed): `nanoagent/internal/hypervisor
 `TestServeStreamedPipesTheUpload` gives the answer 5 seconds (`tunnel_stream_test.go:166`)
 after streaming 1 MB; on a loaded machine it times out (7 of 8 runs red with eight
 copies in parallel locally, and it blocked PR #12 three times).
+
+## Business unit task lifecycle (2026-12-10)
+
+Claiming is gone. A task belongs to the seat its definition names, so delivery is
+assignment: the engine writes the owner instead of offering the task to whoever
+asks for it first.
+
+| State | Meaning | Lease | When it expires |
+| --- | --- | --- | --- |
+| `ready` | waiting for dispatch, or a person's task waiting in their inbox | — | — |
+| `assigned` | delivered to the seat's agent, not acknowledged yet | 5 minutes | back to `ready`, dispatched again; past the attempt cap it stays `ready` with `dispatch_error` set |
+| `in_progress` | acknowledged, being worked on | 2 hours, renewed by every asset write | marked `stalled` and reported; **never taken away**, because the work already produced would be lost |
+| `completed` | submitted | — | — |
+
+- `task_ack` replaces `task_claim`: only the assignee may acknowledge, and nothing
+  can be written or submitted before it. `task_release` is gone with it — a task
+  comes back through a `revise` edge in the definition, or the instance is cancelled.
+- A person's seat needs no acknowledgement: the task is assigned to the bound user
+  when it is activated and can be submitted straight from `ready`.
+- Ledgers written before this change still replay: `Replay` keeps reading
+  `task.claimed` / `task.released` and now also `task.assigned` / `task.acked`.

@@ -943,7 +943,7 @@ func (s *Service) SubmitTask(ctx context.Context, orgID, taskID, actor, outcome 
 	if t.State != store.TaskInProgress {
 		// A person's seat has no acknowledgement step: the task is theirs the
 		// moment it is activated, and acting on it is the acknowledgement.
-		if !(t.State == store.TaskReady && s.seatIsHuman(ctx, orgID, wf, t.Key)) {
+		if !(t.State == store.TaskReady && strings.HasPrefix(t.Assignee, PrincipalUser)) {
 			return nil, fmt.Errorf("%w: task is %s", ErrConflict, t.State)
 		}
 	}
@@ -1813,7 +1813,10 @@ func (s *Service) canWrite(ctx context.Context, orgID string, wf *store.Workflow
 	if t.State == store.TaskInProgress {
 		return nil
 	}
-	if t.State == store.TaskReady && s.seatIsHuman(ctx, orgID, wf, t.Key) {
+	// A task that is ready and already carried by a person is theirs to produce:
+	// only a person's seat is assigned before work starts. Reading the role kind
+	// instead would depend on the definition getting it right.
+	if t.State == store.TaskReady && strings.HasPrefix(t.Assignee, PrincipalUser) {
 		return nil
 	}
 	return ErrForbidden

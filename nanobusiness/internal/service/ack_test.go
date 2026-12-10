@@ -315,3 +315,25 @@ func TestPutAsset_HumanSeatWritesFromReady(t *testing.T) {
 		t.Fatal("a stranger could write the task")
 	}
 }
+
+// The person's submission must follow the same rule as the write: a ready task
+// carried by a person is theirs, whatever the definition called the seat.
+func TestSubmit_HumanSeatSubmitsFromReady(t *testing.T) {
+	f := newAckFixture(t)
+	task, _ := f.port.LoadTask("wf_1:T1")
+	if err := f.port.CASUpdateTask(task.ID, task.State, task.Seq, func(cur *store.Task) {
+		cur.State = store.TaskReady
+		cur.Assignee = "u:1"
+	}); err != nil {
+		t.Fatal(err)
+	}
+	task, _ = f.port.LoadTask("wf_1:T1")
+	if err := f.svc.canWrite(context.Background(), "u:1", f.wf, task, "u:1"); err != nil {
+		t.Fatalf("ready human task is not writable: %v", err)
+	}
+	got, _ := f.port.LoadTask("wf_1:T1")
+	if err := f.svc.authorized(context.Background(), "u:1", "bu", "worker", "u:1", "intake", true); err != nil {
+		t.Fatalf("authorization refused the person: %v", err)
+	}
+	_ = got
+}

@@ -194,6 +194,12 @@ GitHub:
 - ruleset for `release/*`: same, zero approvals in phase A;
 - `master`: required checks, zero approvals, **auto-merge disabled**, no force
   push, no deletion.
+- commit identity in every clone:
+  `git config user.name kobeyoung81` and
+  `git config user.email kobeyoung81@gmail.com`. A commit from an address the
+  account does not own is unattributed; with
+  `require_extra_approval_for_unattributed_changes` switched on it blocks every
+  pull request, and with it off the commit simply loses its author link.
 
 ### 10a Phase C: two bot accounts
 

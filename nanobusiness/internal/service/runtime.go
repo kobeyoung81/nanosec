@@ -496,24 +496,12 @@ func (s *Service) Start(ctx context.Context, orgID, buID, workflowID, actor stri
 	if _, err := s.emit(ctx, orgID, wfdoc, "workflow.started", "", "", "start", actor); err != nil {
 		return nil, err
 	}
-	kinds := map[string]string{}
-	for _, r := range buDoc.BusinessUnit.Roles {
-		kinds[r.ID] = r.Kind
-	}
 	for _, id := range start {
 		if _, err := s.emit(ctx, orgID, wfdoc, "task.ready", id, "", "start", "engine"); err != nil {
 			return nil, err
 		}
-		// A person's seat is assigned here: the task belongs to the bound person
-		// from the moment it exists, and nobody dispatches it.
-		if def := defByID(wf, id); def != nil {
-			if role := strings.TrimPrefix(def.Grant, "role:"); kinds[role] == "human" {
-				if who := s.humanPrincipal(ctx, orgID, buID, role); who != "" {
-					if err := s.assignHuman(ctx, orgID, wfdoc, id, who); err != nil {
-						return nil, err
-					}
-				}
-			}
+		if err := s.assignHumanSeat(ctx, orgID, buID, wf, wfdoc, id); err != nil {
+			return nil, err
 		}
 		s.maybeDispatch(ctx, wfdoc, id)
 	}
@@ -1758,6 +1746,27 @@ func (s *Service) currentSpec(ctx context.Context, orgID, buID string) (json.Raw
 // assignHuman writes the person who owns a human seat onto the task. It is the
 // human half of "delivery is assignment": no message is posted, but the task is
 // theirs the moment it becomes actionable, so it shows up in their inbox.
+// assignHumanSeat gives a task to the person bound to its seat, if the seat is a
+// person's. It is the human half of "delivery is assignment": no message is
+// posted, the task is simply theirs the moment it is actionable, so it shows up
+// in their inbox without an acknowledgement step.
+func (s *Service) assignHumanSeat(ctx context.Context, orgID, buID string, wf spec.Workflow, wfdoc *store.Workflow, key string) error {
+	def := defByID(wf, key)
+	if def == nil {
+		return nil
+	}
+	role := strings.TrimPrefix(def.Grant, "role:")
+	kinds, err := s.roleKinds(ctx, orgID, buID)
+	if err != nil || kinds[role] != "human" {
+		return nil
+	}
+	who := s.humanPrincipal(ctx, orgID, buID, role)
+	if who == "" {
+		return nil
+	}
+	return s.assignHuman(ctx, orgID, wfdoc, key, who)
+}
+
 func (s *Service) assignHuman(ctx context.Context, orgID string, wf *store.Workflow, key, who string) error {
 	id := wf.ID + ":" + key
 	for attempt := 0; attempt < 3; attempt++ {
@@ -1787,22 +1796,27 @@ func (s *Service) seatIsHuman(ctx context.Context, orgID string, wf *store.Workf
 	if err != nil || def == nil {
 		return false
 	}
-	var kinds map[string]string
-	if s.seams != nil && s.seams.Roles != nil {
-		kinds, _ = s.seams.Roles(ctx, orgID, wf.BUID)
-	} else {
-		var err error
-		kinds, err = s.RoleKinds(ctx, orgID, wf.BUID)
-		if err != nil {
-			return false
-		}
+	kinds, err := s.roleKinds(ctx, orgID, wf.BUID)
+	if err != nil {
+		return false
 	}
 	return kinds[strings.TrimPrefix(def.Grant, "role:")] == "human"
+}
+
+// roleKinds reads a unit's role kinds, through the seam when a unit test set one.
+func (s *Service) roleKinds(ctx context.Context, orgID, buID string) (map[string]string, error) {
+	if s.seams != nil && s.seams.Roles != nil {
+		return s.seams.Roles(ctx, orgID, buID)
+	}
+	return s.RoleKinds(ctx, orgID, buID)
 }
 
 // humanPrincipal returns the person bound to a human seat, so the task lands in
 // their inbox the moment it is activated instead of waiting to be picked up.
 func (s *Service) humanPrincipal(ctx context.Context, orgID, buID, role string) string {
+	if s.seams != nil && s.seams.Human != nil {
+		return s.seams.Human(ctx, orgID, buID, role)
+	}
 	if s.DB == nil || role == "" {
 		return ""
 	}

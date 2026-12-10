@@ -57,6 +57,9 @@ func newAckFixture(t *testing.T) *ackFixture {
 		Agents: func(context.Context, string, string, string) ([]string, error) {
 			return []string{"a"}, nil
 		},
+		Human: func(context.Context, string, string, string) string {
+			return "u:1"
+		},
 	}
 	return &ackFixture{port: port, st: st, wf: wf, svc: svc, now: now}
 }
@@ -192,4 +195,43 @@ type fakeBus struct {
 func (b *fakeBus) PostInbound(_ context.Context, m dispatch.Message) error {
 	b.sent = append(b.sent, m)
 	return b.err
+}
+
+// A person's seat is assigned the moment the task exists: it is theirs, and the
+// inbox shows it without an acknowledgement step. Reading role kinds from the
+// asset-scope snapshot instead of the published version silently skipped this.
+func TestStart_AssignsHumanSeats(t *testing.T) {
+	f := newAckFixture(t)
+	wfSpec := spec.Workflow{ID: "flow", Tasks: []spec.Task{
+		{ID: "R1", Grant: "role:owner", Preset: "intake"},
+		{ID: "R2", Grant: "role:worker", Preset: "execute"},
+	}}
+	f.svc.seams.Spec = func(context.Context, *store.Workflow) (spec.Workflow, error) { return wfSpec, nil }
+	f.svc.seams.Roles = func(context.Context, string, string) (map[string]string, error) {
+		return map[string]string{"owner": "human", "worker": "agent"}, nil
+	}
+	for _, key := range []string{"R1", "R2"} {
+		if err := f.st.CreateTask(&store.Task{
+			ID: "wf_1:" + key, WorkflowID: "wf_1", OrgID: "u:1", BUID: "bu", Key: key,
+			State: store.TaskReady, UpdatedAt: f.now,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := f.svc.assignHumanSeat(context.Background(), "u:1", "bu", wfSpec, f.wf, "R1"); err != nil {
+		t.Fatalf("assign R1: %v", err)
+	}
+	if err := f.svc.assignHumanSeat(context.Background(), "u:1", "bu", wfSpec, f.wf, "R2"); err != nil {
+		t.Fatalf("assign R2: %v", err)
+	}
+
+	h, _ := f.st.LoadTask("wf_1:R1")
+	if h.Assignee != "u:1" {
+		t.Fatalf("human seat assignee = %q, want u:1", h.Assignee)
+	}
+	a, _ := f.st.LoadTask("wf_1:R2")
+	if a.Assignee != "" {
+		t.Fatalf("agent seat was assigned by the human path: %q", a.Assignee)
+	}
 }

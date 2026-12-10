@@ -33,7 +33,7 @@ task/<id> ──squash──▶ develop ──cut──▶ release/0.4 ──mer
 
 | Branch | Lives | Written by | Deploys to |
 | --- | --- | --- | --- |
-| `develop` | forever | humans may push; agents must open a PR | dev, on every push |
+| `develop` | forever | PRs only; admins may bypass | dev, on every push |
 | `task/<workflow>-<task>` | ≤ 2 days, deleted on merge | the task's engineer | nothing |
 | `release/x.y` | from cut until 7 days after release | cherry-picks approved by release_manager | staging, one build per `rc.N` tag |
 | `hotfix/x.y.z` | hours | maintainer | nothing |
@@ -59,15 +59,22 @@ happens.
 
 | Target | Required checks | Required approval | Method | Auto-merge |
 | --- | --- | --- | --- | --- |
-| `develop` | all five CI jobs | 1 (review_bot or a human) | squash | **on** |
-| `release/x.y` | all five CI jobs | 1 (release_manager) | merge commit | **on** |
-| `master` | all five CI jobs | 1 (release_manager) | merge --no-ff | **off** |
+| `develop` | all five CI jobs | 0 in phase A, 1 in phase C | squash | **on** |
+| `release/x.y` | all five CI jobs | 0 in phase A, 1 in phase C | merge commit | **on** |
+| `master` | all five CI jobs | 0 | merge --no-ff | **off** |
 
 The five jobs are `build, vet, test`, `dependency licenses`, `readme links`,
 `documentation assets` and `docs front-matter`.
 
 `master` is the one deliberate exception. The merge into `master` *is* the release
 act; the moment it happens must be chosen by a person, not by a green check.
+
+**Phase A, one GitHub account.** GitHub does not let an author approve its own pull
+request, so requiring an approval would stop every PR. Until the two bot accounts
+exist (§10a), `develop` and `release/*` require zero approvals: the checks are the
+gate, and the review rule is procedural — the review bot posts a `COMMENT` review
+with its verdict, and only after that does the engineer arm auto-merge. Phase C
+raises the approval count to one, and GitHub enforces the order itself.
 
 A rejected review does not close the pull request. The engineer pushes more commits
 to the same branch; auto-merge stays armed and completes once the review flips to
@@ -79,12 +86,11 @@ approved and the checks are green.
 
 1. **engineer** branches `task/<workflow>-<task>` from `develop`.
 2. Implements, runs the gates, writes `gate-report`, pushes the branch.
-3. Opens a pull request into `develop`, enables **auto-merge (squash)**, and puts
-   the gate result in the description.
+3. Opens a pull request into `develop` and puts the gate result in the description.
 4. **review_bot** reviews the diff against `detailed-design`, checks that the
    gate report is real, and approves or asks for changes.
-5. When checks are green and the review is approved, GitHub squash-merges and
-   deletes the branch.
+5. Only after the review is approved, the engineer arms **auto-merge (squash)**;
+   when the checks are green GitHub squash-merges and deletes the branch.
 6. Jenkins builds ten images from `develop` and deploys dev; `/healthz` must report
    the new `dev-<sha>`.
 
@@ -183,11 +189,18 @@ time.
 GitHub:
 
 - enable **Allow auto-merge** on the repository;
-- ruleset for `develop`: required checks (the five jobs), one approval, allow
-  auto-merge, no force push;
-- ruleset for `release/*`: same, approval from release_manager;
-- `master`: required checks, one approval, **auto-merge disabled**, no force push,
-  no deletion.
+- ruleset for `develop`: required checks (the five jobs), zero approvals in
+  phase A, allow auto-merge, no force push;
+- ruleset for `release/*`: same, zero approvals in phase A;
+- `master`: required checks, zero approvals, **auto-merge disabled**, no force
+  push, no deletion.
+
+### 10a Phase C: two bot accounts
+
+Create `nanosec-dev-bot` (authors pull requests) and `nanosec-review-bot` (submits
+`APPROVE`), invite both as collaborators with write access, and give each its own
+token. Then raise the approval count on `develop` and `release/*` from 0 to 1 and
+drop the "arm auto-merge only after review" rule — GitHub enforces it.
 
 Jenkins:
 

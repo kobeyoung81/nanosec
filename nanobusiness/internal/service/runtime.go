@@ -1767,12 +1767,15 @@ func (s *Service) assignHumanSeat(ctx context.Context, orgID, buID string, wf sp
 	if who == "" {
 		return nil
 	}
-	// A seat nobody is bound to dispatch to is the same dead end whichever kind
-	// the definition gave it: in a unit run by one person, that person works it
-	// and it has to land in their inbox. Only a seat with an agent to receive it
-	// is left for dispatch.
-	if agents, err := s.agentBindings(ctx, orgID, buID, role); err == nil && len(agents) > 0 {
-		return nil
+	// Only a seat that can actually be delivered is left for dispatch. Without a
+	// bus nothing is ever posted, and a seat with no agent bound has nowhere to
+	// go: in both cases the person works the task, and it has to land in their
+	// inbox. Claiming used to hide this - agents polled the task list and took
+	// the work by hand.
+	if s.Bus != nil {
+		if agents, err := s.agentBindings(ctx, orgID, buID, role); err == nil && len(agents) > 0 {
+			return nil
+		}
 	}
 	return s.assignHuman(ctx, orgID, wfdoc, key, who)
 }

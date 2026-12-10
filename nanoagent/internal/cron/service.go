@@ -31,6 +31,9 @@ type Service struct {
 	jobs      []*Job
 	cancel    context.CancelFunc
 	parser    robcron.Parser
+	// stopped makes Stop mean "no more writes": a save that arrives after it is
+	// dropped, and one already in flight has finished before Stop returns.
+	stopped bool
 }
 
 // New creates a Service. onJob is called on each job fire; it may be nil.
@@ -47,6 +50,7 @@ func New(storePath string, onJob JobCallback) *Service {
 // Start loads persisted jobs and begins the scheduling loop.
 func (s *Service) Start(ctx context.Context) error {
 	s.mu.Lock()
+	s.stopped = false
 	if err := s.load(); err != nil {
 		slog.Warn("cron: failed to load store", "error", err)
 	}
@@ -58,15 +62,24 @@ func (s *Service) Start(ctx context.Context) error {
 	slog.Info("cron: service started", "jobs", count)
 
 	loopCtx, cancel := context.WithCancel(ctx)
+	s.mu.Lock()
 	s.cancel = cancel
+	s.mu.Unlock()
 	go s.loop(loopCtx)
 	return nil
 }
 
-// Stop halts the scheduling loop.
+// Stop halts the scheduling loop. After it returns the service does not write
+// the store again: callers remove the directory the store lives in as soon as
+// they stop (t.TempDir does exactly that), and a save that landed afterwards
+// would recreate the directory under them and fail their cleanup.
 func (s *Service) Stop() {
-	if s.cancel != nil {
-		s.cancel()
+	s.mu.Lock()
+	s.stopped = true
+	cancel := s.cancel
+	s.mu.Unlock()
+	if cancel != nil {
+		cancel()
 	}
 }
 
@@ -221,7 +234,12 @@ func (s *Service) load() error {
 	return nil
 }
 
+// save writes the store. It is called with s.mu held and drops the write once the
+// service has stopped; see Stop.
 func (s *Service) save() error {
+	if s.stopped {
+		return nil
+	}
 	if err := os.MkdirAll(filepath.Dir(s.storePath), 0o755); err != nil {
 		return fmt.Errorf("mkdir: %w", err)
 	}

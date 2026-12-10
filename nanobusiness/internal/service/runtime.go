@@ -969,7 +969,9 @@ func (s *Service) SubmitTask(ctx context.Context, orgID, taskID, actor, outcome 
 		}
 	}
 	now := s.Now()
-	if err := s.Store.UpdateTask(taskID, store.TaskInProgress, t.Seq, func(cur *store.Task) {
+	// The compare-and-set expects the state the task is actually in: a person's
+	// task is still ready, an agent's is in progress.
+	if err := s.Store.UpdateTask(taskID, t.State, t.Seq, func(cur *store.Task) {
 		cur.State = store.TaskCompleted
 		cur.Outcome = outcome
 		cur.LeaseUntil = nil

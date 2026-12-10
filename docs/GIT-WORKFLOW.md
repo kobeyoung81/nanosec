@@ -274,6 +274,17 @@ The bare repository may be read by everyone and written by nobody: it is only
 ever the target of `fetch`, which is what makes sharing it safe. Worktrees live
 inside the agent's own workspace, where its own clean-up rules apply.
 
+### The first checkout on a machine
+
+`wt.sh` lives in the repository, so the very first tree is an ordinary clone and
+everything after it comes from the script:
+
+```sh
+git clone --depth 1 git@github.com:kobeyoung81/nanosec.git   # once, ~25 MB
+cd nanosec && scripts/wt.sh init                             # create the bare repo, fetch
+mkdir -p ../wt && scripts/wt.sh new <task>                    # every task after that
+```
+
 ### Commands
 
 ```sh

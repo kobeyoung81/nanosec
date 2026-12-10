@@ -16,6 +16,12 @@ mkdir -p /data/profile /data/output /data/vnc
 x11vnc -storepasswd "$BROWSER_VNC_PASSWORD" /data/vnc/passwd >/dev/null
 chmod 0600 /data/vnc/passwd
 
+# Snapshots and screenshots never leave the volume by themselves, and every
+# browser_take_screenshot writes another one: keep the volume bounded.
+pruned=$(find /data/output -type f -mtime +7 | wc -l || true)
+find /data/output -type f -mtime +7 -delete || true
+log "pruned ${pruned:-0} files older than 7 days from /data/output"
+
 envsubst '${BROWSER_MCP_TOKEN}' \
   < /etc/nginx/browser.conf.template > /etc/nginx/conf.d/browser.conf
 

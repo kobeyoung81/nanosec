@@ -257,3 +257,52 @@ git switch -c hotfix/0.4.1 v0.4.0
 # ... fix, PR to master, merge, tag ...
 git switch develop && git cherry-pick -x <sha>
 ```
+
+## 12 Worktrees
+
+Several tasks are often in flight at once, and a full checkout carries 25 MB of
+working files plus a `.git` of its own. Both are avoided by keeping **one bare
+repository** and giving each task a worktree on top of it: objects and refs
+exist once, every task gets its own working directory, index and HEAD.
+
+```
+~/sharedspace/code/nanosec.git      bare: objects + refs, refs/remotes/origin/*
+~/agents/<agent>/workspace/projects/nanosec/wt/<task>   one worktree per task
+```
+
+The bare repository may be read by everyone and written by nobody: it is only
+ever the target of `fetch`, which is what makes sharing it safe. Worktrees live
+inside the agent's own workspace, where its own clean-up rules apply.
+
+### Commands
+
+```sh
+scripts/wt.sh init                       # create the bare repo if needed, then fetch
+scripts/wt.sh new prd_delivery-i1        # worktree on task/prd_delivery-i1 from origin/develop
+scripts/wt.sh new rc-cherry-pick --from release/0.4
+scripts/wt.sh ls                         # every worktree with its branch
+scripts/wt.sh rm prd_delivery-i1         # remove; unmerged commits keep the branch
+scripts/wt.sh prune                      # forget worktrees whose directory is gone
+```
+
+`WT_MIRROR`, `WT_ROOT` and `WT_ORIGIN` override the paths; `WT_GIT_NAME` and
+`WT_GIT_EMAIL` override the identity that `new` writes into the worktree (the
+default is the identity §10 requires, because a worktree otherwise inherits
+the machine-wide one and the develop ruleset rejects it).
+
+### Discipline
+
+- **One worktree per branch.** Git refuses to check a branch out twice, which is
+  the point: two tasks in one tree would share an index and a HEAD.
+- **`rm` before you move on.** A worktree is a registration in the bare repo; a
+  directory deleted by hand leaves a prunable entry until `wt.sh prune`.
+- **The branch survives unmerged work.** `rm` deletes the branch only when some
+  `origin/*` ref already contains it; otherwise it prints the branch name and
+  leaves it in the bare repo for a `push` or a `cherry-pick` later.
+- **`node_modules` is per worktree.** `npm ci` is 174 MB per tree; install it
+  only in the worktree that runs the frontend tests.
+- **Nothing but a commit crosses trees.** Fetch and push are the only ways in and
+  out, exactly as with a separate clone.
+- **No permission boundary.** Every agent runs as the same operating-system user;
+  worktrees separate working state, not authority. Write only in your own
+  `wt/` directory.

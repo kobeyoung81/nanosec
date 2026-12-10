@@ -57,10 +57,28 @@ log "novnc on 6080"
 nginx -g 'daemon off;' &
 log "mcp proxy on 8931"
 
-# Foreground: if the MCP server dies the container restarts instead of leaving a
-# screen nobody can drive.
-exec playwright-mcp \
+# A stop has to reach Chromium first: it writes its cookie database on a clean
+# shutdown, and a container killed under it loses everything the last 30 seconds
+# added - which for a login would mean logging in again.
+shutdown() {
+  kill -TERM "$mcp_pid" 2>/dev/null || true
+  kill -TERM "$chrome_pid" 2>/dev/null || true
+  for _ in $(seq 1 40); do
+    kill -0 "$chrome_pid" 2>/dev/null || break
+    sleep 0.25
+  done
+  log "stopped"
+  exit 0
+}
+trap shutdown TERM INT
+
+playwright-mcp \
   --port "$mcp_port" --host 127.0.0.1 \
   --cdp-endpoint http://127.0.0.1:9222 \
   --browser chromium --no-sandbox \
-  --output-dir /data/output
+  --output-dir /data/output &
+mcp_pid=$!
+
+# Foreground by waiting: if the MCP server dies the container restarts instead of
+# leaving a screen nobody can drive.
+wait "$mcp_pid"

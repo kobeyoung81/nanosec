@@ -58,7 +58,8 @@ func newAckFixture(t *testing.T) *ackFixture {
 			return []string{"a"}, nil
 		},
 		Human: func(context.Context, string, string, string) string {
-			return "u:1"
+			// The shipped unit binds no human seat at all; the org id is the person.
+			return ""
 		},
 	}
 	return &ackFixture{port: port, st: st, wf: wf, svc: svc, now: now}

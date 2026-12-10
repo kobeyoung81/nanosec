@@ -1757,6 +1757,13 @@ func (s *Service) assignHumanSeat(ctx context.Context, orgID, buID string, wf sp
 	}
 	role := strings.TrimPrefix(def.Grant, "role:")
 	who := s.humanPrincipal(ctx, orgID, buID, role)
+	if who == "" && strings.HasPrefix(wfdoc.OrgID, PrincipalUser) {
+		// This deployment is one person per organisation: the org id is that
+		// person, and a unit that never bound its human seats still has exactly
+		// one reader a task can land on. Without this the task has no owner at
+		// all now that claiming is gone.
+		who = wfdoc.OrgID
+	}
 	if who == "" {
 		return nil
 	}

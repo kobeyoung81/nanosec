@@ -205,36 +205,16 @@ func branchFor(wf *store.Workflow, key string) string {
 	return spec.RenderBranch(wf.Delivery, wf.WorkflowID, key)
 }
 
-// branchWildcard is the pattern with the task placeholder unknown: the halves a
-// branch must have. It keeps today's "any task of this workflow" relaxation for
-// a producer nobody recorded.
-func branchWildcard(wf *store.Workflow) (left, right string) {
-	p := wf.Delivery.Pattern()
-	i := strings.Index(p, "{task}")
-	if i < 0 {
-		i = len(p)
+// wantsBranch answers the branch a report must be on. A report whose producer was
+// not recorded cannot name a task, so it cannot prove one: ok is false and both
+// readers refuse it. Accepting "any task of this workflow" instead would let a
+// sibling task's branch prove this seat's delivery, which is the hole the
+// ownership rule exists to close.
+func (s *Service) wantsBranch(wf *store.Workflow, key string) (want string, ok bool) {
+	if key == "" {
+		return "", false
 	}
-	left = strings.ReplaceAll(p[:i], "{workflow}", wf.WorkflowID)
-	right = strings.ReplaceAll(p[i+len("{task}"):], "{workflow}", wf.WorkflowID)
-	return left, right
-}
-
-func branchMatchesWildcard(branch, left, right string) bool {
-	b := strings.ToLower(branch)
-	return b == strings.ToLower(left+right) ||
-		(strings.HasPrefix(b, strings.ToLower(left)) && strings.HasSuffix(b, strings.ToLower(right)))
-}
-
-// wantsBranch answers the branch a report must be on, plus the predicate to use
-// when the producer was not recorded. A known producer gets its exact branch and
-// a nil predicate (gateDecision falls back to branchOfTask); an unknown one gets
-// the pattern's wildcard and a message-only sample.
-func (s *Service) wantsBranch(wf *store.Workflow, key string) (want string, onBranch func(string) bool) {
-	if key != "" {
-		return branchFor(wf, key), nil
-	}
-	left, right := branchWildcard(wf)
-	return left + "<task>" + right, func(b string) bool { return branchMatchesWildcard(b, left, right) }
+	return branchFor(wf, key), true
 }
 
 // branchOfTask accepts the task's own branch and a suffixed form of it (a retry
@@ -265,7 +245,7 @@ func short(sha string) string {
 // gateDecision is the judgement as a pure function: fields in, verdict out.
 // Head and PR results come from the caller, so a test never needs git or Mongo.
 func gateDecision(asset string, r *gateReport, want, wantBranch string, mode gateMode,
-	onBranch func(string) bool, head HeadResult, headErr error, prHead HeadResult, prErr error) *GateProblem {
+	head HeadResult, headErr error, prHead HeadResult, prErr error) *GateProblem {
 	if r == nil || r.ExitCode == nil {
 		if mode == gateAuthorSubmit {
 			return gateProblem("gate_report_unreadable", "gate-report 不是合格的门禁报告（缺 exit_code）", map[string]any{"asset": asset})
@@ -295,14 +275,7 @@ func gateDecision(asset string, r *gateReport, want, wantBranch string, mode gat
 	// The report only proves a delivery on the task's own branch: a report
 	// fetched from anywhere else (a sibling workflow, an unrelated branch) can
 	// build green and prove nothing about this seat's commit.
-	mismatch := false
-	switch {
-	case onBranch != nil:
-		mismatch = !onBranch(r.Branch)
-	case wantBranch != "":
-		mismatch = !branchOfTask(r.Branch, wantBranch)
-	}
-	if mismatch {
+	if wantBranch != "" && !branchOfTask(r.Branch, wantBranch) {
 		if mode == gateAuthorSubmit {
 			return gateProblem("gate_report_branch_mismatch",
 				fmt.Sprintf("gate-report 的分支 %s 不是本任务的交付分支（应以 %s 开头）", r.Branch, wantBranch),
@@ -497,7 +470,7 @@ func (s *Service) checkAuthorGate(ctx context.Context, wf *store.Workflow, def *
 	if n, ok := prNumber(r.PR); ok {
 		prHead, prErr = s.headResolver().PRHead(ctx, repo, n)
 	}
-	problem = gateDecision(asset, r, want, branchFor(wf, def.ID), gateAuthorSubmit, nil, head, headErr, prHead, prErr)
+	problem = gateDecision(asset, r, want, branchFor(wf, def.ID), gateAuthorSubmit, head, headErr, prHead, prErr)
 	if problem == nil {
 		return nil
 	}
@@ -539,7 +512,14 @@ func (s *Service) checkReviewGates(ctx context.Context, wf *store.Workflow, def 
 			s.logRejected(problem.Code, wf, def, asset)
 			return problem
 		}
-		wantBranch, onBranch := s.wantsBranch(wf, taskKeyOf(producedBy))
+		wantBranch, produced := s.wantsBranch(wf, taskKeyOf(producedBy))
+		if !produced {
+			problem := gateProblem("gate_report_invalid",
+				asset+" 没有产出任务记录，无法证明是本任务的分支",
+				map[string]any{"asset": asset})
+			s.logRejected(problem.Code, wf, def, asset)
+			return problem
+		}
 		var head HeadResult
 		var headErr error
 		if !validGateRef(r.Branch) {
@@ -553,7 +533,7 @@ func (s *Service) checkReviewGates(ctx context.Context, wf *store.Workflow, def 
 		if n, ok := prNumber(r.PR); ok {
 			prHead, prErr = s.headResolver().PRHead(ctx, repo, n)
 		}
-		if problem := gateDecision(asset, r, "0", wantBranch, gateReadSubmit, onBranch, head, headErr, prHead, prErr); problem != nil {
+		if problem := gateDecision(asset, r, "0", wantBranch, gateReadSubmit, head, headErr, prHead, prErr); problem != nil {
 			s.logRejected(problem.Code, wf, def, asset)
 			return problem
 		}
@@ -609,9 +589,16 @@ func (s *Service) blockOnStaleGates(ctx context.Context, wf *store.Workflow, wfS
 			s.logRejected(problem.Code, wf, &def, asset)
 			return problem.Text, true
 		}
-		wantBranch, onBranch := s.wantsBranch(wf, taskKeyOf(producedBy))
+		wantBranch, produced := s.wantsBranch(wf, taskKeyOf(producedBy))
+		if !produced {
+			problem := gateProblem("gate_report_invalid",
+				asset+" 没有产出任务记录，无法证明是本任务的分支",
+				map[string]any{"asset": asset})
+			s.logRejected(problem.Code, wf, &def, asset)
+			return problem.Text, true
+		}
 		head, headErr := s.headResolver().Head(ctx, repo, r.Branch)
-		if problem := gateDecision(asset, r, "0", wantBranch, gateCompletion, onBranch, head, headErr, HeadResult{}, nil); problem != nil {
+		if problem := gateDecision(asset, r, "0", wantBranch, gateCompletion, head, headErr, HeadResult{}, nil); problem != nil {
 			s.logRejected(problem.Code, wf, &def, asset)
 			return problem.Text, true
 		}

@@ -194,10 +194,14 @@ type Task struct {
 	// never fabricate one.
 	Rounds []TaskRound `bson:"rounds,omitempty" json:"rounds,omitempty"`
 	// AwaitingCause names why a task waits for a person: ack_timeout or
-	// rework_limit. Empty for every other state.
-	AwaitingCause string    `bson:"awaiting_cause,omitempty" json:"awaiting_cause,omitempty"`
-	Seq           int64     `bson:"seq" json:"seq"`
-	UpdatedAt     time.Time `bson:"updated_at" json:"updated_at"`
+	// rework_limit. Empty for every other state. AwaitingBy/AwaitingAt answer
+	// "who sent it here, and when" for the brake, which does not append a round:
+	// without them the panel would show the previous bounce's author.
+	AwaitingCause string     `bson:"awaiting_cause,omitempty" json:"awaiting_cause,omitempty"`
+	AwaitingBy    string     `bson:"awaiting_by,omitempty" json:"awaiting_by,omitempty"`
+	AwaitingAt    *time.Time `bson:"awaiting_at,omitempty" json:"awaiting_at,omitempty"`
+	Seq           int64      `bson:"seq" json:"seq"`
+	UpdatedAt     time.Time  `bson:"updated_at" json:"updated_at"`
 }
 
 // Event is the ledger row. Its id is derived from the content, so a replay of

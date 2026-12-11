@@ -84,35 +84,3 @@ func TestExtraGateKeys_OnlyDeclaredExtras(t *testing.T) {
 		t.Fatalf("missing = %v", missing)
 	}
 }
-
-// A pattern-declared branch is accepted through the wildcard predicate, and the
-// predicate still refuses another task's branch.
-func TestGateDecision_WildcardBranch(t *testing.T) {
-	wf := &store.Workflow{ID: "wf_1", WorkflowID: "flow",
-		Delivery: &spec.Delivery{BranchPattern: "work/{workflow}/{task}"}}
-	want, onBranch := (&Service{}).wantsBranch(wf, "")
-	if onBranch == nil {
-		t.Fatal("an unrecorded producer got no predicate")
-	}
-	if want != "work/flow/<task>" {
-		t.Fatalf("sample = %q", want)
-	}
-	sha := strings.Repeat("a", 40)
-	base := func(branch string) *gateReport {
-		code := 0
-		return &gateReport{ExitCode: &code, Commit: sha, Branch: branch}
-	}
-	if got := gateDecision("gate-report", base("work/flow/T1"), "0", want, gateReadSubmit, onBranch,
-		HeadResult{SHA: sha, Exists: true}, nil, HeadResult{}, nil); got != nil {
-		t.Fatalf("declared branch refused: %s", got.Code)
-	}
-	if got := gateDecision("gate-report", base("work/flow/T2"), "0", want, gateReadSubmit, onBranch,
-		HeadResult{SHA: sha, Exists: true}, nil, HeadResult{}, nil); got != nil {
-		t.Fatalf("a sibling task branch was accepted: %s", got.Code)
-	}
-	// A known producer has no predicate: the exact branch is compared.
-	gotWant, gotPred := (&Service{}).wantsBranch(wf, "T1")
-	if gotPred != nil || gotWant != "work/flow/T1" {
-		t.Fatalf("known producer = %q, predicate set = %v", gotWant, gotPred != nil)
-	}
-}

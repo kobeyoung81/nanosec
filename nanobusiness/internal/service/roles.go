@@ -292,13 +292,25 @@ func (s *Service) RenameRole(ctx context.Context, orgID, buID, from, to, expecte
 	if err := s.guardAliasTarget(ctx, orgID, buID, to); err != nil {
 		return nil, err
 	}
-	// 1. definition rewrite (grant and evaluator references included)
-	d, err := s.PatchDraft(ctx, orgID, buID, []spec.PatchOp{{Kind: "role.rename", RoleID: from, To: to}}, expectedChecksum)
+	return s.renameRole(from, to,
+		func(ops []spec.PatchOp, keep []string) (*Draft, error) {
+			return s.patchDraft(ctx, orgID, buID, ops, expectedChecksum, keep)
+		},
+		func() error { return s.migrateRoleBindings(ctx, orgID, buID, from, to) })
+}
+
+// renameRole is the two halves a rename is made of, in the only order that keeps
+// the data: rewrite the definition while telling the prune to keep the old id
+// (its rows are what the migration copies), then copy → alias → delete. It takes
+// the two steps as functions so the composition is provable without a database.
+func (s *Service) renameRole(from, to string,
+	rewrite func([]spec.PatchOp, []string) (*Draft, error),
+	migrate func() error) (*Draft, error) {
+	d, err := rewrite([]spec.PatchOp{{Kind: "role.rename", RoleID: from, To: to}}, []string{from})
 	if err != nil {
 		return nil, err
 	}
-	// 2. copy → alias → delete
-	if err := s.migrateRoleBindings(ctx, orgID, buID, from, to); err != nil {
+	if err := migrate(); err != nil {
 		return d, err // the draft changed: return it so the caller sees the half-done state
 	}
 	return d, nil

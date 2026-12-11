@@ -220,6 +220,10 @@ export type ApiTaskDetail = {
       dispatched_at?: string; acked_at?: string; delivered_at?: string; outcome?: string
     }[]
     awaiting_cause?: string
+    // Who sent a braked task to a person, and when. The brake does not append a
+    // round, so the newest round's author is the previous bounce.
+    awaiting_by?: string
+    awaiting_at?: string
   }
   reason?: BlockReason
   ack_window_seconds?: number
@@ -465,8 +469,8 @@ export function toTaskView(detail: ApiTaskDetail): TaskView {
     rework: {
       count: Math.max(rounds.length - 1, 0),
       limit: s?.rework_limit,
-      lastBy: last?.rework ? last?.caused_by : undefined,
-      lastAt: last?.rework ? last?.started_at : undefined,
+      lastBy: last?.rework ? last?.caused_by : detail.task.awaiting_by,
+      lastAt: last?.rework ? last?.started_at : detail.task.awaiting_at,
     },
     durations: {
       dispatchToAckSec: seconds(last?.dispatched_at, last?.acked_at),

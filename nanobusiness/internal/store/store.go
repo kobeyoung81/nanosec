@@ -96,7 +96,7 @@ func (s *Store) Reassign(taskID, who string, lease time.Duration) (*Task, error)
 		cur.DispatchError = ""
 		cur.DispatchAttempts++
 		cur.Stalled = false
-		cur.AwaitingCause = ""
+		cur.AwaitingCause, cur.AwaitingBy, cur.AwaitingAt = "", "", nil
 		if r := lastRound(cur); r != nil {
 			r.DispatchedAt = &now
 		}

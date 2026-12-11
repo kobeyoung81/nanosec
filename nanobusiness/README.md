@@ -10,7 +10,7 @@ prefix and serves:
 - `/healthz`, `/metrics` — process health and the seven `business_*` families;
 - `/api/v1/bu/…` — 48 routes (`Routes()`) plus 2 SSE endpoints (`Streams()`): import, publish,
   start, tasks, task assets, projections, stream;
-- `/mcp` — 11 execution tools for agents (`mcp__bu__task_get`, …), plus 14 authoring
+- `/mcp` — 14 execution tools for agents (`mcp__bu__task_get`, …), plus 14 authoring
   tools on `/mcp/authoring` (`mcp__bu-authoring__…`).
 - task states: `pending` → `ready` → `assigned` → `in_progress` → `completed`; an
   `assigned` task nobody acknowledges within 5 minutes moves to `awaiting_human`,

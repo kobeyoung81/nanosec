@@ -107,6 +107,11 @@ func TestRework_LimitBrakesTheThirdBounce(t *testing.T) {
 	if n := countEvents(f, "task.awaiting_human"); n != 1 {
 		t.Fatalf("awaiting_human events = %d, want 1", n)
 	}
+	// The brake does not append a round, so it records its own author and time;
+	// otherwise the panel shows the previous bounce's author.
+	if got.AwaitingBy != "agent:a" || got.AwaitingAt == nil {
+		t.Fatalf("brake author = %q at %v", got.AwaitingBy, got.AwaitingAt)
+	}
 }
 
 // T-A3: zero means the first bounce stops.

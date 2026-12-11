@@ -103,10 +103,14 @@ func TestChecks_AgentRoleNeedsAManual(t *testing.T) {
 		t.Fatalf("a default_prompt definition was refused: %+v", checkByID(t, rep, "B-4"))
 	}
 
-	// A human seat may be silent.
+	// A human seat may be silent, in the check and in the schema alike.
 	d.BusinessUnit.Roles[0] = Role{ID: "r", Name: "人", Kind: "human", Description: "做事"}
 	if rep := validateT(t, d); !checkByID(t, rep, "B-4").OK {
 		t.Fatal("a human role without a manual was refused")
+	}
+	// The schema says the same thing: the requirement is conditional on kind.
+	if !schemaManualOnlyForAgents(t) {
+		t.Fatal("roleSpec still requires a manual from every role, not only agents")
 	}
 }
 
@@ -127,6 +131,33 @@ func TestChecks_ReworkLimitMustNotBeNegative(t *testing.T) {
 }
 
 // role.rename rewrites every place a role id is written.
+// schemaManualOnlyForAgents reads the embedded schema and answers whether the
+// manual requirement is guarded by kind == agent.
+func schemaManualOnlyForAgents(t *testing.T) bool {
+	t.Helper()
+	raw, err := schemaFS.ReadFile("schema.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Defs map[string]struct {
+			AnyOf []any            `json:"anyOf"`
+			AllOf []map[string]any `json:"allOf"`
+		} `json:"$defs"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	role := doc.Defs["roleSpec"]
+	if len(role.AnyOf) != 0 || len(role.AllOf) != 1 {
+		return false
+	}
+	cond, _ := role.AllOf[0]["if"].(map[string]any)
+	props, _ := cond["properties"].(map[string]any)
+	kind, _ := props["kind"].(map[string]any)
+	return kind["const"] == "agent" && role.AllOf[0]["then"] != nil
+}
+
 func TestApply_RoleRenameRewritesAllReferences(t *testing.T) {
 	raw, err := json.Marshal(baseDoc())
 	if err != nil {

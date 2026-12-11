@@ -1562,6 +1562,9 @@ func (s *Service) applyStep(ctx context.Context, orgID string, wf *store.Workflo
 					braked = true
 					cur.State = store.TaskAwaitingHuman
 					cur.AwaitingCause = store.AwaitReworkLimit
+					cur.AwaitingBy = ev.Actor
+					at := now
+					cur.AwaitingAt = &at
 					cur.LeaseUntil = nil
 					cur.Stalled = false
 					cur.UpdatedAt = now
@@ -1581,7 +1584,7 @@ func (s *Service) applyStep(ctx context.Context, orgID string, wf *store.Workflo
 				cur.AckedAt, cur.Stalled, cur.Outcome = nil, false, ""
 				appendRound(cur, ev.Actor, now)
 			}
-			cur.AwaitingCause = ""
+			cur.AwaitingCause, cur.AwaitingBy, cur.AwaitingAt = "", "", nil
 			cur.State = store.TaskReady
 			cur.Assignee = ""
 			cur.LeaseUntil = nil

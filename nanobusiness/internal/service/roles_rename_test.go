@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kobeyoung81/nanosec/nanobusiness/internal/spec"
+
 	"github.com/kobeyoung81/nanosec/nanobusiness/internal/store"
 )
 
@@ -170,5 +172,51 @@ func TestRoleGuards_RefuseOldIDs(t *testing.T) {
 	raw, _ = json.Marshal(doc)
 	if err := svc.guardAliasReuse(context.Background(), "u:1", "bu", raw); err != nil {
 		t.Fatalf("the new id was refused: %v", err)
+	}
+}
+
+// F1: the rename hands the prune the old id, and the migration runs after the
+// rewrite. Dropping the keep list deletes the rows the migration is about to
+// copy, so the unit loses its bindings while the call still answers 200.
+func TestRenameRole_KeepsTheOldIDAndMigratesAfterTheRewrite(t *testing.T) {
+	svc := &Service{Now: func() time.Time { return time.Now() }}
+	var order []string
+	var gotOps []spec.PatchOp
+	var gotKeep []string
+	d, err := svc.renameRole("dev", "engineer",
+		func(ops []spec.PatchOp, keep []string) (*Draft, error) {
+			order = append(order, "rewrite")
+			gotOps, gotKeep = ops, keep
+			return &Draft{DraftID: "d"}, nil
+		},
+		func() error {
+			order = append(order, "migrate")
+			return nil
+		})
+	if err != nil || d == nil {
+		t.Fatalf("rename = %v, %v", d, err)
+	}
+	if len(gotOps) != 1 || gotOps[0].Kind != "role.rename" || gotOps[0].RoleID != "dev" || gotOps[0].To != "engineer" {
+		t.Fatalf("ops = %+v", gotOps)
+	}
+	if len(gotKeep) != 1 || gotKeep[0] != "dev" {
+		t.Fatalf("prune was not told to keep the old id: %v", gotKeep)
+	}
+	if len(order) != 2 || order[0] != "rewrite" || order[1] != "migrate" {
+		t.Fatalf("order = %v", order)
+	}
+
+	// A failed rewrite must not migrate anything: nothing was copied yet.
+	order = nil
+	if _, err := svc.renameRole("dev", "engineer",
+		func([]spec.PatchOp, []string) (*Draft, error) {
+			order = append(order, "rewrite")
+			return nil, errors.New("boom")
+		},
+		func() error { order = append(order, "migrate"); return nil }); err == nil {
+		t.Fatal("a failed rewrite was reported as success")
+	}
+	if len(order) != 1 || order[0] != "rewrite" {
+		t.Fatalf("migration ran after a failed rewrite: %v", order)
 	}
 }

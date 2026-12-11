@@ -69,18 +69,6 @@
         "kind",
         "description"
       ],
-      "anyOf": [
-        {
-          "required": [
-            "manual"
-          ]
-        },
-        {
-          "required": [
-            "default_prompt"
-          ]
-        }
-      ],
       "properties": {
         "id": {
           "$ref": "#/$defs/identifier"
@@ -115,7 +103,35 @@
         "mcp": {
           "$ref": "#/$defs/stringArray"
         }
-      }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "agent"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "anyOf": [
+              {
+                "required": [
+                  "manual"
+                ]
+              },
+              {
+                "required": [
+                  "default_prompt"
+                ]
+              }
+            ]
+          }
+        }
+      ]
     },
     "assetRef": {
       "type": "object",

@@ -430,6 +430,14 @@ func (s *Service) CheckDraft(ctx context.Context, orgID, buID string) (*spec.Rep
 // that an edit must not break live here: a workflow with a live instance may not
 // disappear, and a binding for an element that no longer exists is removed.
 func (s *Service) PatchDraft(ctx context.Context, orgID, buID string, ops []spec.PatchOp, expectedChecksum string) (*Draft, error) {
+	return s.patchDraft(ctx, orgID, buID, ops, expectedChecksum, nil)
+}
+
+// patchDraft is PatchDraft with a list of role ids this edit still needs even
+// though the new document no longer declares them. A rename uses it: the old id
+// is gone from the definition, but its binding rows are what the migration is
+// about to copy, so pruning them first would silently delete them.
+func (s *Service) patchDraft(ctx context.Context, orgID, buID string, ops []spec.PatchOp, expectedChecksum string, keepRoles []string) (*Draft, error) {
 	if len(ops) == 0 {
 		return nil, fmt.Errorf("%w: ops are required", ErrBadBody)
 	}
@@ -451,7 +459,7 @@ func (s *Service) PatchDraft(ctx context.Context, orgID, buID string, ops []spec
 	if err != nil {
 		return nil, err
 	}
-	if err := s.pruneBindings(ctx, orgID, buID, out); err != nil {
+	if err := s.pruneBindings(ctx, orgID, buID, out, keepRoles); err != nil {
 		return nil, err
 	}
 	return d, nil
@@ -488,7 +496,7 @@ func (s *Service) guardRemovedWorkflows(ctx context.Context, orgID, buID string,
 // pruneBindings drops binding rows for assets and roles the edited definition no
 // longer declares. Without it a deleted asset keeps a stale address that nothing
 // can see or clear.
-func (s *Service) pruneBindings(ctx context.Context, orgID, buID string, raw json.RawMessage) error {
+func (s *Service) pruneBindings(ctx context.Context, orgID, buID string, raw json.RawMessage, keepRoles []string) error {
 	doc, err := spec.Decode(raw)
 	if err != nil {
 		return err
@@ -499,10 +507,11 @@ func (s *Service) pruneBindings(ctx context.Context, orgID, buID string, raw jso
 			assets = append(assets, a.ID)
 		}
 	}
-	roles := make([]string, 0, len(doc.BusinessUnit.Roles))
+	roles := make([]string, 0, len(doc.BusinessUnit.Roles)+len(keepRoles))
 	for _, r := range doc.BusinessUnit.Roles {
 		roles = append(roles, r.ID)
 	}
+	roles = append(roles, keepRoles...)
 	// A role an instance can still dispatch must survive a draft edit: its grant
 	// comes from the pinned version, and deleting the binding would leave a
 	// running task that nobody can pick up.

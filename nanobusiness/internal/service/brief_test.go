@@ -185,6 +185,38 @@ func TestBrief_LimitAndMandatorySections(t *testing.T) {
 	}
 }
 
+// A section that does not fit is dropped with its heading and a count, never
+// silently: T3 reproduced a long prompt pushing "固定输入" out of the brief
+// without a trace, and the agent then had no idea what to read.
+func TestBrief_KeepsTheHeadingWhenASectionIsDropped(t *testing.T) {
+	var lines []string
+	for i := 0; i < 300; i++ {
+		lines = append(lines, "第"+strconv.Itoa(i)+"行要求：这一行的长度足够把简报推到 10 KiB 上限之外。")
+	}
+	def := &spec.Task{ID: "T1", Title: "执行", Grant: "role:a",
+		Prompt: strings.Join(lines, "\n"),
+		Reads:  []spec.AssetRef{{Asset: "brief-x.md"}, {Asset: "baseline-x.md"}},
+		Writes: []spec.AssetRef{{Asset: "out.md"}},
+		Intent: spec.Intent{Text: "按两份输入写 out.md"},
+	}
+	wf := &store.Workflow{ID: "wf", BUID: "bu", WorkflowID: "flow",
+		AssetBindings: map[string]spec.AssetBinding{
+			"baseline-x.md": {Read: &spec.Locator{Type: "artifact", Artifact: &spec.ArtifactRef{ID: "a1"}}},
+		}}
+	out := renderTaskBrief(wf, &store.Task{ID: "wf:T1"}, def, spec.Workflow{}, map[string]string{"upstream": "要点"})
+
+	if len(out) > briefMaxBytes {
+		t.Fatalf("brief is %d bytes, want <= %d", len(out), briefMaxBytes)
+	}
+	// T3 reproduced this exact shape: a long prompt pushed "固定输入" out with
+	// neither heading nor marker, so the agent never learned what to read.
+	for _, want := range []string{"固定输入：", "（已省略 2 行）", "完成条件：按两份输入写 out.md", "要写：out.md（先 asset_put，再 task_submit）"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("AC-6 violated: brief is missing %q\n--- brief ---\n%s", want, out)
+		}
+	}
+}
+
 // A cut prompt loses whole lines; a half Chinese sentence is worse than a short
 // one, so the assembler reports how many lines it left out.
 func TestBrief_CutsThePromptByLines(t *testing.T) {

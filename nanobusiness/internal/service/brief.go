@@ -154,10 +154,10 @@ func assembleBrief(sections []briefSection, maxBytes int) string {
 			continue
 		}
 		if !sec.Mandatory {
-			marker := omissionMarker(len(sec.Lines))
-			if b.Len()+len(prefix)+len(head)+len(marker) <= ceiling {
-				b.WriteString(prefix + head + "\n" + marker)
-			}
+			// A section that does not fit is never dropped without a trace: the
+			// heading and the count say what is missing. Dropping it silently is
+			// how "固定输入" once vanished from a brief whose prompt was long.
+			b.WriteString(prefix + head + "\n" + omissionMarker(len(sec.Lines)))
 			continue
 		}
 		b.WriteString(block)
@@ -165,14 +165,20 @@ func assembleBrief(sections []briefSection, maxBytes int) string {
 	return b.String()
 }
 
-// reservedFor is the space the sections after this one cannot live without:
-// they are mandatory and cannot be cut, so a soft or droppable section is fitted
-// into what is left rather than into the whole ceiling.
+// reservedFor is the space the sections after this one cannot live without: the
+// mandatory ones are written whole, and a droppable one still keeps its heading
+// and its omission marker. A soft section is fitted into what is left rather
+// than into the whole ceiling.
 func reservedFor(rest []briefSection) int {
 	n := 0
 	for _, sec := range rest {
-		if sec.Mandatory && !sec.Soft {
+		switch {
+		case sec.Mandatory && !sec.Soft:
 			n += len(renderSection("\n", sectionHead(sec), sec.Lines))
+		case !sec.Mandatory:
+			// A droppable section still keeps its heading and its omission marker,
+			// so that much space is reserved for it as well.
+			n += 1 + len(sectionHead(sec)) + 1 + len(omissionMarker(len(sec.Lines)))
 		}
 	}
 	return n

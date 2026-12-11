@@ -105,13 +105,17 @@ func (s *Service) TaskTotal(ctx context.Context, orgID string, f store.TaskFilte
 	return store.CountTasks(ctx, s.DB, f)
 }
 
-// Stats is the five-number strip on the console's overview. Counts are scoped to
-// one unit when buID is set, otherwise to the whole organisation.
+// Stats is the number strip on the console's overview. Counts are scoped to one
+// unit when buID is set, otherwise to the whole organisation. The five task
+// counts plus completed_7d add up to tasks_total: a task is in exactly one of
+// them.
 type Stats struct {
 	TasksTotal     int64 `json:"tasks_total"`
 	Ready          int64 `json:"tasks_ready"`
 	InProgress     int64 `json:"tasks_in_progress"`
 	Pending        int64 `json:"tasks_pending"`
+	Assigned       int64 `json:"tasks_assigned"`
+	AwaitingHuman  int64 `json:"tasks_awaiting_human"`
 	Overdue        int64 `json:"tasks_overdue"`
 	Completed7d    int64 `json:"tasks_completed_7d"`
 	InstancesRun   int64 `json:"instances_running"`
@@ -149,6 +153,8 @@ func (s *Service) Stats(ctx context.Context, orgID, buID string) (Stats, error) 
 	out.Ready = count("bu_tasks", with(bson.M{"state": store.TaskReady}))
 	out.InProgress = count("bu_tasks", with(bson.M{"state": store.TaskInProgress}))
 	out.Pending = count("bu_tasks", with(bson.M{"state": store.TaskPending}))
+	out.Assigned = count("bu_tasks", with(bson.M{"state": store.TaskAssigned}))
+	out.AwaitingHuman = count("bu_tasks", with(bson.M{"state": store.TaskAwaitingHuman}))
 	out.Overdue = count("bu_tasks", with(bson.M{"breached_at": bson.M{"$ne": nil}}))
 	out.Completed7d = count("bu_tasks", with(bson.M{
 		"state":      store.TaskCompleted,

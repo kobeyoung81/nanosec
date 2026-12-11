@@ -19,11 +19,18 @@ import {
 const T = (state: string) => ({ state })
 
 describe('panel task helpers', () => {
-  it('treats ready and in_progress as actionable', () => {
+  it('treats ready, in_progress, assigned and awaiting_human as actionable', () => {
     expect(isActionable('ready')).toBe(true)
     expect(isActionable('in_progress')).toBe(true)
+    expect(isActionable('assigned')).toBe(true)
+    expect(isActionable('awaiting_human')).toBe(true)
     expect(isActionable('pending')).toBe(false)
     expect(isActionable('completed')).toBe(false)
+  })
+
+  it('picks the handoff when nothing is running', () => {
+    const tasks = [T('pending'), T('awaiting_human'), T('completed')]
+    expect(pickCurrent(tasks)?.state).toBe('awaiting_human')
   })
 
   it('picks the actionable task even when it is not first', () => {
@@ -40,6 +47,7 @@ describe('panel task helpers', () => {
     expect(taskTone('ready')).toBe('current')
     expect(taskTone('completed')).toBe('done')
     expect(taskTone('awaiting_review')).toBe('waiting')
+    expect(taskTone('awaiting_human')).toBe('waiting')
     expect(taskTone('pending')).toBe('off')
   })
 })

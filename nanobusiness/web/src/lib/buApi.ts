@@ -179,6 +179,8 @@ export type Stats = {
   tasks_ready: number
   tasks_in_progress: number
   tasks_pending: number
+  tasks_assigned: number
+  tasks_awaiting_human: number
   tasks_overdue: number
   tasks_completed_7d: number
   instances_running: number
@@ -431,6 +433,7 @@ export const buApi = {
     if (fixturesEnabled()) {
       return {
         tasks_total: 128, tasks_ready: 18, tasks_in_progress: 31, tasks_pending: 12,
+        tasks_assigned: 4, tasks_awaiting_human: 2,
         tasks_overdue: 5, tasks_completed_7d: 41, instances_running: 3,
         instances_blocked: 2, longest_blocked_seconds: 4 * 3600,
       }
@@ -591,6 +594,13 @@ export const buApi = {
   async ack(taskId: string): Promise<TaskAction> {
     if (fixturesEnabled()) return {}
     return call<TaskAction>(`/tasks/${encodeURIComponent(taskId)}/ack`, { method: 'POST' })
+  },
+
+  // Sending a task again is a person's action on a handoff; the server decides
+  // whether the budget is spent.
+  async redispatch(taskId: string): Promise<TaskAction> {
+    if (fixturesEnabled()) return {}
+    return call<TaskAction>(`/tasks/${encodeURIComponent(taskId)}/redispatch`, { method: 'POST' })
   },
 
   // The asset route records one revision; its `hash` field is whatever the caller

@@ -17,10 +17,14 @@ describe('buActions', () => {
     expect(actionFor('commitment_breached', 'blocked').kind).toBe('escalate')
   })
 
-  it('acknowledges an assigned row and continues an in-progress one', () => {
-    expect(actionFor('assigned', 'blocked')).toEqual({ label: '确认接手', kind: 'ack' })
+  it('acknowledges a delivered row, sends a handoff again, continues an in-progress one', () => {
+    expect(actionFor('awaiting_ack', 'blocked')).toEqual({ label: '确认接手', kind: 'ack' })
+    expect(actionFor('awaiting_human', 'blocked')).toEqual({ label: '重新派发', kind: 'redispatch' })
     expect(actionFor('in_progress', 'blocked')).toEqual({ label: '继续', kind: 'continue' })
     expect(actionFor('ready', 'ready')).toEqual({ label: '去处理', kind: 'open' })
+    // The state key is gone: a row still carrying it falls back instead of
+    // showing an action the server does not have.
+    expect(actionFor('assigned', 'blocked').kind).toBe('open')
   })
 
   it('falls back by state for a code the panel does not know', () => {

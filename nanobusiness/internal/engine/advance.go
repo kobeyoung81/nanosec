@@ -131,6 +131,14 @@ func Replay(wf spec.Workflow, events []store.Event) map[string]string {
 			if _, ok := states[ev.Node]; ok {
 				states[ev.Node] = store.TaskInProgress
 			}
+		case "task.awaiting_human":
+			if _, ok := states[ev.Node]; ok {
+				states[ev.Node] = store.TaskAwaitingHuman
+			}
+		case "task.redispatched":
+			if _, ok := states[ev.Node]; ok {
+				states[ev.Node] = store.TaskAssigned
+			}
 		// Historical ledgers still carry the claim/release pair: the capability is
 		// gone, but an old instance must replay to the state its table shows.
 		case "task.claimed":

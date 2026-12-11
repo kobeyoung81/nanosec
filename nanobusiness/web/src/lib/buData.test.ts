@@ -93,6 +93,25 @@ describe('buData', () => {
     expect(busy.action).toBe('继续')
   })
 
+  it('toTaskView carries the dispatch count and the budget verdict', () => {
+    const view = toTaskView({
+      task: {
+        id: 'wf1:R1', workflow_id: 'wf1', task_key: 'R1', state: 'awaiting_human',
+        attempts: 1, dispatch_attempts: 2, updated_at: NOW.toISOString(),
+      },
+      workflow: { id: 'wf1', bu_id: 'product_line_a', workflow_id: 'prd', state: 'running', started_at: NOW.toISOString() },
+      task_spec: { id: 'R1', writes: [{ asset: 'architecture' }] },
+      asset_views: [{
+        asset: 'architecture', revision: 3, task: 'wf1:R1',
+        budget: { unit: 'bytes', limit_bytes: 3072, actual_bytes: 4000, over: true, source: 'workflow' },
+      }],
+    })
+    expect(view.dispatchAttempts).toBe(2)
+    expect(view.writes[0].budget).toEqual({
+      unit: 'bytes', limit_bytes: 3072, actual_bytes: 4000, over: true, source: 'workflow',
+    })
+  })
+
   it('toTaskView counts the round from attempts and keeps both asset lists', () => {
     const view = toTaskView({
       task: { id: 'wf1:R1', workflow_id: 'wf1', task_key: 'R1', state: 'ready', attempts: 1, updated_at: NOW.toISOString() },

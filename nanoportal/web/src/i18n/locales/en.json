@@ -1913,7 +1913,9 @@
       "inputs_missing": "Missing {{asset}} (needs revision {{version}} or later)",
       "outputs_missing": "{{asset}} has not been submitted",
       "intent_unknown": "Cannot decide: {{evidence}} is missing",
-      "commitment_breached": "Overdue by {{hours}}h; {{owner}} has been told"
+      "commitment_breached": "Overdue by {{hours}}h; {{owner}} has been told",
+      "awaiting_ack": "Assigned, waiting for acknowledgement (dispatch {{attempts}}, within 5 minutes)",
+      "awaiting_human": "Waiting for a person: {{attempts}} dispatch(es) unanswered, {{remaining}} redispatch(es) left"
     },
     "console": {
       "publishMissing": "Bind these roles first: {{roles}}",
@@ -2010,7 +2012,8 @@
         "inBlocked": "Blocked",
         "ready": "Claimable",
         "overdue": "Overdue",
-        "done7d": "Done this week"
+        "done7d": "Done this week",
+        "awaitingHuman": "Waiting for a person"
       },
       "collapseRail": "Collapse checks",
       "expandRail": "Expand checks",
@@ -2243,6 +2246,8 @@
     "taskState": {
       "pending": "Pending",
       "ready": "Ready",
+      "assigned": "Assigned",
+      "awaiting_human": "Waiting for a person",
       "in_progress": "In progress",
       "awaiting_review": "Awaiting review",
       "awaiting_feedback": "Awaiting feedback",
@@ -2261,7 +2266,10 @@
       "writes": "Write",
       "noWrites": "This step declares no output",
       "condition": "Done when",
-      "assignedHint": "Assigned, waiting for your acknowledgement · redispatch in 5 minutes",
+      "assignedHint": "Assigned, waiting for your acknowledgement · a person takes over in 5 minutes",
+      "redispatch": "Send again",
+      "redispatchDone": "Sent again; waiting for acknowledgement",
+      "budgetOver": "Over budget: {{actual}} / {{limit}} {{unit}}",
       "readyHint": "Waiting for you",
       "inProgress": "In progress",
       "completed": "Completed",

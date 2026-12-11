@@ -98,7 +98,7 @@ func Tools() []Tool {
 			}, "bu_id", "workflow_id")},
 		{Name: "workflow_cancel", Description: "Cancel a running or blocked instance",
 			InputSchema: obj(map[string]any{"workflow_instance_id": str}, "workflow_instance_id")},
-		{Name: "task_list", Description: "My ready and in-progress tasks",
+		{Name: "task_list", Description: "本单元待处理任务，含已派发待接手（assigned）与待人工（awaiting_human）；state 可取 ready/in_progress/pending/assigned/awaiting_human",
 			InputSchema: obj(map[string]any{"state": str})},
 		{Name: "task_get", Description: "One task in full: reads, writes, acceptance, commitment",
 			InputSchema: obj(map[string]any{"task_id": str}, "task_id")},

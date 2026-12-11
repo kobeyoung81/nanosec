@@ -54,6 +54,7 @@ type seams struct {
 	Roles  func(ctx context.Context, orgID, buID string) (map[string]string, error)
 	Agents func(ctx context.Context, orgID, buID, role string) ([]string, error)
 	Human  func(ctx context.Context, orgID, buID, role string) string
+	Bound  func(ctx context.Context, orgID, buID, role, principal string) (bool, error)
 }
 
 // New builds a service over a database.

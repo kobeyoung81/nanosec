@@ -5,7 +5,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kobeyoung81/nanosec/nanobusiness/internal/dispatch"
 	"github.com/kobeyoung81/nanosec/nanobusiness/internal/spec"
 	"github.com/kobeyoung81/nanosec/nanobusiness/internal/store"
 )
@@ -168,39 +167,6 @@ func TestReleaseExpired_MarksAcknowledgedTasksStalled(t *testing.T) {
 	}
 }
 
-// A task nobody acknowledged hands itself back so the seat can offer it again.
-func TestReleaseExpired_UnacknowledgedGoesBackToReady(t *testing.T) {
-	f := newAckFixture(t)
-	if _, err := f.st.Assign("wf_1:T1", "agent:a", ackLease); err != nil {
-		t.Fatal(err)
-	}
-	task, _ := f.port.LoadTask("wf_1:T1")
-	past := f.now.Add(-time.Minute)
-	if err := f.port.CASUpdateTask(task.ID, task.State, task.Seq, func(cur *store.Task) { cur.LeaseUntil = &past }); err != nil {
-		t.Fatal(err)
-	}
-
-	f.svc.releaseExpired(context.Background())
-
-	got, _ := f.st.LoadTask("wf_1:T1")
-	if got.State != store.TaskReady || got.Assignee != "" {
-		t.Fatalf("after the receipt window: %+v", got)
-	}
-}
-
-type fakeBus struct {
-	sent []dispatch.Message
-	err  error
-}
-
-func (b *fakeBus) PostInbound(_ context.Context, m dispatch.Message) error {
-	b.sent = append(b.sent, m)
-	return b.err
-}
-
-// A person's seat is assigned the moment the task exists: it is theirs, and the
-// inbox shows it without an acknowledgement step. Reading role kinds from the
-// asset-scope snapshot instead of the published version silently skipped this.
 func TestStart_AssignsHumanSeats(t *testing.T) {
 	f := newAckFixture(t)
 	wfSpec := spec.Workflow{ID: "flow", Tasks: []spec.Task{

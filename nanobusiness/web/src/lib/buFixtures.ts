@@ -82,7 +82,7 @@ export type InboxRow = {
   title: string
   bu: string
   run: string
-  state: 'blocked' | 'ready'
+  state: string
   reason: string
   due: string
   action: string
@@ -105,6 +105,7 @@ export const TASK_DETAIL = {
   bu: '软件团队',
   run: '#1024',
   round: 1,
+  dispatchAttempts: 1,
   state: 'blocked',
   reads: [
     { asset: 'brief.md', state: 'missing', note: '缺失 · 需要 ≥ 第 1 版', latest: 1 },

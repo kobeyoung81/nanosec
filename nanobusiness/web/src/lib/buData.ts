@@ -52,11 +52,22 @@ export type Locator = {
 }
 
 /** AssetView is one asset's latest revision on the instance. */
+export type AssetBudget = {
+  unit: 'bytes' | 'lines'
+  limit_bytes?: number
+  limit_lines?: number
+  actual_bytes?: number
+  actual_lines?: number
+  over: boolean
+  source: string
+}
+
 export type AssetView = {
   asset: string
   revision: number
   task?: string
   locator?: Locator
+  budget?: AssetBudget
   at?: string
 }
 
@@ -199,7 +210,10 @@ export type ApiExport = {
 export type BlockReason = { code: string; text: string; params?: Record<string, unknown> }
 
 export type ApiTaskDetail = {
-  task: { id: string; workflow_id: string; task_key: string; state: string; attempts: number; updated_at: string; lease_until?: string; assignee?: string }
+  task: {
+    id: string; workflow_id: string; task_key: string; state: string; attempts: number
+    updated_at: string; lease_until?: string; assignee?: string; dispatch_attempts?: number
+  }
   reason?: BlockReason
   workflow: { id: string; bu_id: string; workflow_id: string; state: string; started_at: string }
   task_spec?: {
@@ -228,7 +242,8 @@ export type TaskView = {
   leaseUntil?: string
   block?: BlockReason
   reads: { asset: string; state: string; note: string; revision?: number; latest?: number; locator?: Locator }[]
-  writes: { asset: string; state: string; note: string; revision?: number; locator?: Locator; produced?: boolean }[]
+  writes: { asset: string; state: string; note: string; revision?: number; locator?: Locator; produced?: boolean; budget?: AssetBudget }[]
+  dispatchAttempts: number
   condition: string
   description: string
   preset?: string
@@ -412,6 +427,7 @@ export function toTaskView(detail: ApiTaskDetail): TaskView {
       note: v ? `第 ${v.revision} 版` : '提交时必交',
       revision: v?.revision,
       locator: v?.locator,
+      budget: v?.budget,
       produced: Boolean(v && v.task === detail.task.id),
     }
   })
@@ -423,6 +439,7 @@ export function toTaskView(detail: ApiTaskDetail): TaskView {
     round: (detail.task.attempts ?? 0) + 1,
     state: detail.task.state,
     taskId: detail.task.id,
+    dispatchAttempts: detail.task.dispatch_attempts ?? 0,
     assignee: detail.task.assignee,
     leaseUntil: detail.task.lease_until,
     block: detail.reason,

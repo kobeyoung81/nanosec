@@ -77,6 +77,9 @@ func (s *Service) authorized(ctx context.Context, orgID, buID, role, principal, 
 }
 
 func (s *Service) isBound(ctx context.Context, orgID, buID, role, principal string) (bool, error) {
+	if s.seams != nil && s.seams.Bound != nil {
+		return s.seams.Bound(ctx, orgID, buID, role, principal)
+	}
 	n, err := s.DB.Collection("bu_role_bindings").CountDocuments(ctx, bson.M{
 		"org_id": orgID, "bu_id": buID, "role_id": role, "principal": principal,
 	})

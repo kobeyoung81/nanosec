@@ -1913,7 +1913,9 @@
       "inputs_missing": "缺 {{asset}}（要求第 {{version}} 版以上）",
       "outputs_missing": "还差 {{asset}} 未提交",
       "intent_unknown": "无法判定：缺少 {{evidence}}",
-      "commitment_breached": "已超期 {{hours}} 小时，已通知 {{owner}}"
+      "commitment_breached": "已超期 {{hours}} 小时，已通知 {{owner}}",
+      "awaiting_ack": "已派发，等待接手（第 {{attempts}} 次派发，5 分钟内）",
+      "awaiting_human": "已转人工：{{attempts}} 次派发无人接手，最多再重派 {{remaining}} 次"
     },
     "console": {
       "publishMissing": "先绑定这些角色：{{roles}}",
@@ -2010,7 +2012,8 @@
         "inBlocked": "阻塞",
         "ready": "可领取",
         "overdue": "已超期",
-        "done7d": "本周完成"
+        "done7d": "本周完成",
+        "awaitingHuman": "待人工"
       },
       "collapseRail": "收起检查栏",
       "expandRail": "展开检查栏",
@@ -2243,6 +2246,8 @@
     "taskState": {
       "pending": "未激活",
       "ready": "可领取",
+      "assigned": "已派发",
+      "awaiting_human": "待人工",
       "in_progress": "进行中",
       "awaiting_review": "等评审",
       "awaiting_feedback": "等反馈",
@@ -2261,7 +2266,10 @@
       "writes": "要写",
       "noWrites": "这一步不要求产出",
       "condition": "完成条件",
-      "assignedHint": "已派发，等待接手 · 5 分钟内未接手会重新派发",
+      "assignedHint": "已派发，等待接手 · 5 分钟内未接手将转人工",
+      "redispatch": "重新派发",
+      "redispatchDone": "已重新派发，等待接手",
+      "budgetOver": "超出预算：{{actual}} / {{limit}} {{unit}}",
       "readyHint": "等你处理",
       "inProgress": "进行中",
       "completed": "已完成",

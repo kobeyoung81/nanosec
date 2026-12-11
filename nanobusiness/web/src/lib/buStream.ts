@@ -13,6 +13,8 @@ export type StreamEvent = { type: string; data: Record<string, unknown> }
 export const STREAM_TYPES = [
   'task.ready',
   'task.assigned',
+  'task.awaiting_human',
+  'task.redispatched',
   'task.blocked',
   'task.completed',
   'commitment.breached',

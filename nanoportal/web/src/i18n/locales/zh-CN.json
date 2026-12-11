@@ -2366,6 +2366,11 @@
       "pickType": "选择类型"
     },
     "unit": {
+      "rename": "重命名",
+      "renameSave": "保存",
+      "nameHint": "这是定义名称；单元的显示名在单元头部重命名"
+    },
+    "duration": {
       "second": "秒",
       "minute": "分钟",
       "hour": "小时"

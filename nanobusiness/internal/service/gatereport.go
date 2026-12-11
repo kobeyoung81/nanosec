@@ -328,7 +328,8 @@ func (s *Service) checkAuthorGate(ctx context.Context, wf *store.Workflow, def *
 		s.logRejected(problem.Code, wf, def, asset)
 		return problem
 	}
-	head, headErr := HeadResult{}, error(nil)
+	var head HeadResult
+	var headErr error
 	if validGateRef(r.Branch) {
 		head, headErr = s.headResolver().Head(ctx, repo, r.Branch)
 	}

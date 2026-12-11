@@ -481,3 +481,88 @@ func TestFactsAssetContentDelegates(t *testing.T) {
 		t.Fatalf("AssetContent = %q ok=%v calls=%d", content, ok, calls)
 	}
 }
+
+// gateSubmitFixture is the smallest instance a submission can run against
+// without Mongo: one in-progress task that writes a repo-bound gate-report, a
+// body the test controls and a head resolver the test controls.
+func gateSubmitFixture(t *testing.T, body string, heads HeadResolver) *ackFixture {
+	t.Helper()
+	now := time.Date(2026, 12, 11, 9, 0, 0, 0, time.UTC)
+	port := store.NewMemPort()
+	st := store.New(port).WithClock(func() time.Time { return now })
+	wf := &store.Workflow{
+		ID: "wf_1", OrgID: "u:1", BUID: "bu", WorkflowID: "flow",
+		VersionID: "v1", State: "running", StartedAt: now,
+		AssetBindings: map[string]spec.AssetBinding{
+			"gate-report": {Asset: "gate-report",
+				Write: &spec.Locator{Type: "repo", Repo: &spec.RepoRef{URL: "https://github.com/o/r"}}},
+		},
+	}
+	if err := st.CreateWorkflow(wf); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.CreateTask(&store.Task{
+		ID: "wf_1:T1", WorkflowID: "wf_1", OrgID: "u:1", BUID: "bu", Key: "T1",
+		State: store.TaskInProgress, Assignee: "agent:a", UpdatedAt: now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	svc := (&Service{Now: func() time.Time { return now }}).WithPort(port)
+	svc.Store.WithClock(func() time.Time { return now })
+	svc.seams = &seams{
+		Spec: func(context.Context, *store.Workflow) (spec.Workflow, error) {
+			return spec.Workflow{ID: "flow", Tasks: []spec.Task{{
+				ID: "T1", Grant: "role:engineer", Preset: "execute",
+				Intent: spec.Intent{Evaluator: "run_exit_code:gate-report:0"},
+				Writes: []spec.AssetRef{{Asset: "gate-report"}},
+			}}}, nil
+		},
+		Roles: func(context.Context, string, string) (map[string]string, error) {
+			return map[string]string{"engineer": "agent"}, nil
+		},
+		Agents: func(context.Context, string, string, string) ([]string, error) {
+			return []string{"a"}, nil
+		},
+	}
+	svc.Heads = heads
+	svc.bodyFn = func(context.Context, string, string) (string, bool) { return body, body != "" }
+	return &ackFixture{port: port, st: st, wf: wf, svc: svc, now: now}
+}
+
+// TestSubmitRejectsGateReportBeforeTheFallback pins the order inside SubmitTask:
+// the judgement runs before the revision fallback, so a refused report leaves
+// the task in progress and writes nothing. Moving the call after the loop makes
+// this test panic on the nil DB (hasRevision), which is the mutation check.
+func TestSubmitRejectsGateReportBeforeTheFallback(t *testing.T) {
+	heads := &fakeHeads{head: map[string]HeadResult{"task/x": {SHA: shaB, Exists: true}}}
+	body := `{"exit_code":0,"commit":"` + shaA + `","branch":"task/x","pr":"https://github.com/o/r/pull/28"}`
+	f := gateSubmitFixture(t, body, heads)
+	before, _ := f.st.LoadTask("wf_1:T1")
+
+	_, err := f.svc.SubmitTask(context.Background(), "u:1", "wf_1:T1", "agent:a",
+		store.OutcomeDone, []string{"gate-report"}, "", "")
+	if gateCode(err) != "gate_report_commit_mismatch" {
+		t.Fatalf("SubmitTask gave %v, want gate_report_commit_mismatch", err)
+	}
+	after, _ := f.st.LoadTask("wf_1:T1")
+	if after.State != store.TaskInProgress {
+		t.Fatalf("a refused report moved the task to %q", after.State)
+	}
+	if after.Seq != before.Seq || after.Outcome != "" {
+		t.Fatalf("a refused report changed the row: seq %d -> %d outcome %q", before.Seq, after.Seq, after.Outcome)
+	}
+}
+
+// TestSubmitRejectsUnreadableGateReport: no JSON body at all is unreadable, and
+// the same ordering keeps the task untouched.
+func TestSubmitRejectsUnreadableGateReport(t *testing.T) {
+	f := gateSubmitFixture(t, "", &fakeHeads{head: map[string]HeadResult{}})
+	_, err := f.svc.SubmitTask(context.Background(), "u:1", "wf_1:T1", "agent:a",
+		store.OutcomeDone, []string{"gate-report"}, "", "")
+	if gateCode(err) != "gate_report_unreadable" {
+		t.Fatalf("SubmitTask gave %v, want gate_report_unreadable", err)
+	}
+	if got, _ := f.st.LoadTask("wf_1:T1"); got.State != store.TaskInProgress {
+		t.Fatalf("state = %q, want in_progress", got.State)
+	}
+}

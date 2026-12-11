@@ -86,7 +86,7 @@ const WINDOW_CODES = new Set(['awaiting_ack', 'awaiting_human'])
  *  Singular English ("1 minute") is the unit word without its plural s. */
 export function formatWindow(seconds: number, t: Translator = i18n.t): string {
   const unit = (key: string, n: number): string => {
-    const word = t(`bu.unit.${key}`)
+    const word = t(`bu.duration.${key}`)
     const singular = n === 1 && word.endsWith('s') ? word.slice(0, -1) : word
     return singular
   }

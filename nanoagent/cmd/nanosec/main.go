@@ -747,11 +747,16 @@ func runAgent(userID string, bindingID int64, agentID, busURL string, readyFD in
 					"server", r.Server, "error", r.Err)
 			}
 		}
-		// Surface per-server MCP connection state to the portal.
+		return changed
+	}
+
+	// Surface per-server MCP connection state to the portal. The rebuild path
+	// always publishes it; a refresh only when the tool set moved, so an idle
+	// agent does not rewrite the same status every minute.
+	emitMcpStatus := func() {
 		if st, merr := json.Marshal(mcpBridge.Status()); merr == nil {
 			ag.EmitStatus("mcp_status", string(st))
 		}
-		return changed
 	}
 
 	// rebuildCapabilities fetches a consolidated snapshot (agent record +
@@ -810,6 +815,7 @@ func runAgent(userID string, bindingID int64, agentID, busURL string, readyFD in
 			}
 		}
 		applyMcpTools(ctx, unionDefs)
+		emitMcpStatus()
 		mcpToolCount := 0
 		for _, tools := range mcpToolsByServer {
 			mcpToolCount += len(tools)
@@ -833,7 +839,9 @@ func runAgent(userID string, bindingID int64, agentID, busURL string, readyFD in
 		if len(unionDefs) == 0 {
 			return nil
 		}
-		applyMcpTools(ctx, unionDefs)
+		if applyMcpTools(ctx, unionDefs) {
+			emitMcpStatus()
+		}
 		return nil
 	}
 	ag.SetToolRefresher(refreshMcpTools)

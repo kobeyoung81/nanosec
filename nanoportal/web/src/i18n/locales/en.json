@@ -2366,6 +2366,11 @@
       "pickType": "Pick a type"
     },
     "unit": {
+      "rename": "Rename",
+      "renameSave": "Save",
+      "nameHint": "This is the definition name; rename the unit from its header"
+    },
+    "duration": {
       "second": "seconds",
       "minute": "minutes",
       "hour": "hours"

@@ -87,10 +87,6 @@ func NewMcpBridge(agentID, workspace, shared string) *McpBridge {
 // adapters to register. Servers that fail to connect are logged and skipped so
 // the agent keeps working with the healthy subset. An empty set culls
 // everything (used when the per-agent MCP master toggle is off).
-// Sync reconciles clients with the enabled server set and returns the tool
-// adapters to register. Servers that fail to connect are logged and skipped so
-// the agent keeps working with the healthy subset. An empty set culls
-// everything (used when the per-agent MCP master toggle is off).
 func (b *McpBridge) Sync(ctx context.Context, servers []nanoprotocol.McpServerDef) []tool.Tool {
 	tools, _ := b.SyncWithReport(ctx, servers)
 	return tools

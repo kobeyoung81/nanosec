@@ -1917,7 +1917,9 @@
       "awaiting_ack": "Assigned, waiting for acknowledgement (dispatch {{attempts}}, within {{window}})",
       "awaiting_human": "Handed to a person: nobody took it within {{window}} (dispatch {{attempts}}); up to {{remaining}} more redispatches",
       "gate_report_stale": "{{asset}} does not match the branch head: report {{expected}}, head {{actual}}",
-      "gate_report_invalid": "{{asset}} is not a qualifying gate report (commit missing or malformed)"
+      "gate_report_invalid": "{{asset}} is not a qualifying gate report (commit missing or malformed)",
+      "rework_limit": "Rework limit reached ({{rework}}/{{limit}}); redispatch or end the flow",
+      "gate_report_missing_field": "{{asset}} gate report is missing {{missing}}"
     },
     "console": {
       "publishMissing": "Bind these roles first: {{roles}}",
@@ -2190,7 +2192,7 @@
         "format": "Format",
         "kind": "Kind",
         "schemaHint": "Schema hint",
-        "prompt": "Prompt",
+        "prompt": "Role manual",
         "models": "Models",
         "skills": "Skills",
         "tools": "Tools",
@@ -2223,7 +2225,9 @@
         "priority": "Priority",
         "when": "When",
         "enum": "Allowed values",
-        "enumHint": "Press Enter to add"
+        "enumHint": "Press Enter to add",
+        "reworkLimit": "Rework limit",
+        "reworkLimitHint": "Empty = no limit"
       }
     },
     "import": {
@@ -2317,6 +2321,14 @@
         "space": "Space id",
         "work": "Work id",
         "seq": "Version"
+      },
+      "rework": "Rework {{count}}/{{limit}}",
+      "reworkLimit": "not limited",
+      "lastRework": "Last sent back: {{who}} · {{at}}",
+      "none": "—",
+      "duration": {
+        "dispatchToAck": "Dispatch → ack {{value}}",
+        "ackToDeliver": "Ack → delivery {{value}}"
       }
     },
     "spec": {
@@ -2357,7 +2369,9 @@
       "noAssets": "This unit declares no assets yet",
       "descriptionHint": "This text is what the agent reads; addresses and representations belong in Asset bindings.",
       "unitOnly": "Unit-scope assets only; workflow inputs are supplied when a run starts",
-      "seedOptional": "Optional starting point"
+      "seedOptional": "Optional starting point",
+      "remove": "Remove binding",
+      "removed": "Removed the binding of {{asset}}"
     },
     "start": {
       "inputs": "Run inputs",
@@ -2374,6 +2388,27 @@
       "second": "seconds",
       "minute": "minutes",
       "hour": "hours"
+    },
+    "kpi": {
+      "rework7d": "Rework (7d)",
+      "dispatchToAck": "Dispatch→ack",
+      "ackToDeliver": "Ack→delivery"
+    },
+    "delivery": {
+      "title": "Delivery rules",
+      "branchPattern": "Branch pattern",
+      "gateKeys": "Report keys",
+      "required": "Required keys",
+      "hint": "Empty keeps the platform default (task/<workflow>-<task>; exit_code/commit/branch)",
+      "keyExit": "Exit code",
+      "keyCommit": "Commit",
+      "keyBranch": "Branch",
+      "keyPr": "PR"
+    },
+    "role": {
+      "rename": "Rename role id",
+      "renameTitle": "New role id",
+      "renameHint": "Bindings move with the id; the old id cannot be declared again"
     }
   }
 }

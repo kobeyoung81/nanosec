@@ -41,7 +41,7 @@ func TestApplyStep_NewRoundClearsThePreviousDispatch(t *testing.T) {
 	}
 
 	svc := (&Service{Now: func() time.Time { return now }}).WithPort(port)
-	if err := svc.applyStep(context.Background(), "u:1", wf, engine.Step{Transition: "t9", Activate: true, Target: "T1"}); err != nil {
+	if err := svc.applyStep(context.Background(), "u:1", wf, engine.Step{Transition: "t9", Activate: true, Target: "T1"}, store.Event{Type: "task.completed", Actor: "agent:a1"}); err != nil {
 		t.Fatalf("applyStep: %v", err)
 	}
 

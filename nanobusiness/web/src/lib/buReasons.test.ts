@@ -96,6 +96,14 @@ describe('buReasons', () => {
       .toBe('gate-report 不是合格的门禁报告（缺 commit 或格式不对）')
   })
 
+  it('renders the brake and the missing-field code with their parameters', () => {
+    expect(paramsFor({ code: 'rework_limit', params: { rework: 2, limit: 2 } })).toEqual({ rework: '2', limit: '2' })
+    expect(paramsFor({ code: 'gate_report_missing_field', params: { asset: 'gate-report', missing: ['mutants'] } }))
+      .toEqual({ asset: 'gate-report', missing: 'mutants' })
+    expect(reasonText({ code: 'rework_limit', params: { rework: 2, limit: 2 } }, '', zh))
+      .toBe('返工已达上限（2/2），请重新派发或结束流程')
+  })
+
   it('paramsFor joins several upstream tasks and several missing assets', () => {
     expect(paramsFor({ code: 'waiting_join', params: { upstream: ['T1', 'T2'] } })).toEqual({ what: 'T1、T2' })
     expect(paramsFor({ code: 'outputs_missing', params: { assets: ['a', 'b'] } })).toEqual({ asset: 'a、b' })

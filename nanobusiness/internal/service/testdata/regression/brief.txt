@@ -1,0 +1,12 @@
+【业务单元任务】bu · flow · T1 做事
+任务已派给你（task_id=wf_1:T1）。先调用 task_ack 确认接手，再开始；完成后用 task_submit 提交。
+要读：req
+要写：out（先 asset_put，再 task_submit）
+完成条件：做完
+本任务要求：
+只写关键决策
+上游要点：
+- req：三条要点
+固定输入：
+- req：内联文本（开工前先看）
+完成任务的唯一方式是调用 task_submit；只回复一句话不会改变任务状态。

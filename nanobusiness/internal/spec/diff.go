@@ -82,6 +82,9 @@ func flatten(bu BusinessUnit) map[string]string {
 	for _, a := range bu.Assets {
 		put("asset", a.ID, a)
 	}
+	if bu.Delivery != nil {
+		put("delivery", "unit", bu.Delivery)
+	}
 	for _, w := range bu.Workflows {
 		// Tasks and transitions are compared on their own; comparing the whole
 		// flow would report the parent as changed for every child edit.

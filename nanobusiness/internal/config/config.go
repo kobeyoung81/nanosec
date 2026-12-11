@@ -24,14 +24,19 @@ type Config struct {
 	// AckLeaseFallback records that NANOSEC_BUSINESS_ACK_LEASE was set but
 	// unusable, so serve can say so once at startup.
 	AckLeaseFallback bool
-	MaxSpecBytes     int64
-	StreamTicketTTL  time.Duration
-	SSEKeepalive     time.Duration
-	MongoURI         string
-	BusURL           string
-	PortalURL        string
-	AdminURL         string
-	InternalToken    string
+	// WorkLease bounds "acknowledged but silent". Zero means the default (2h);
+	// FromEnv never produces zero.
+	WorkLease time.Duration
+	// WorkLeaseFallback records an unusable NANOSEC_BUSINESS_WORK_LEASE.
+	WorkLeaseFallback bool
+	MaxSpecBytes      int64
+	StreamTicketTTL   time.Duration
+	SSEKeepalive      time.Duration
+	MongoURI          string
+	BusURL            string
+	PortalURL         string
+	AdminURL          string
+	InternalToken     string
 	// UIDir is the built front end this module contributes to the portal
 	// (served at /plugins/business/). Empty disables it: the API still works.
 	UIDir string
@@ -46,6 +51,7 @@ func Defaults() Config {
 		Tick:            time.Second,
 		Workers:         8,
 		AckLease:        5 * time.Minute,
+		WorkLease:       2 * time.Hour,
 		MaxSpecBytes:    4 << 20,
 		StreamTicketTTL: 30 * time.Second,
 		SSEKeepalive:    15 * time.Second,
@@ -67,6 +73,7 @@ func FromEnv(get func(string) string) Config {
 	}
 	c.Tick = duration(get, "NANOSEC_BUSINESS_TICK", c.Tick)
 	c.AckLease, c.AckLeaseFallback = durationReport(get, "NANOSEC_BUSINESS_ACK_LEASE", c.AckLease)
+	c.WorkLease, c.WorkLeaseFallback = durationReport(get, "NANOSEC_BUSINESS_WORK_LEASE", c.WorkLease)
 	c.StreamTicketTTL = duration(get, "NANOSEC_BUSINESS_STREAM_TICKET_TTL", c.StreamTicketTTL)
 	c.SSEKeepalive = duration(get, "NANOSEC_BUSINESS_SSE_KEEPALIVE", c.SSEKeepalive)
 	if v := get("NANOSEC_BUSINESS_WORKERS"); v != "" {

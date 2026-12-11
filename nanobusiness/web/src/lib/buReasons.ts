@@ -72,6 +72,16 @@ export function paramsFor(reason: BlockReason): Record<string, string> | null {
       const asset = asString(p.asset)
       return asset ? { asset } : null
     }
+    case 'rework_limit': {
+      const rework = asString(p.rework) || '0'
+      const limit = asString(p.limit) || '0'
+      return { rework, limit }
+    }
+    case 'gate_report_missing_field': {
+      const asset = asString(p.asset)
+      const missing = asString(p.missing)
+      return asset && missing ? { asset, missing } : null
+    }
     default:
       return null
   }

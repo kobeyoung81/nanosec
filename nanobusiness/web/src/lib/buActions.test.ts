@@ -27,6 +27,10 @@ describe('buActions', () => {
     expect(actionFor('assigned', 'blocked').kind).toBe('open')
   })
 
+  it('sends a braked task back to a person with the same button', () => {
+    expect(actionFor('rework_limit', 'blocked')).toEqual({ label: '重新派发', kind: 'redispatch' })
+  })
+
   it('falls back by state for a code the panel does not know', () => {
     expect(actionFor('brand_new', 'ready').kind).toBe('open')
     expect(actionFor('brand_new', 'blocked').kind).toBe('open')

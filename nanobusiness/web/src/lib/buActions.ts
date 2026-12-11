@@ -18,6 +18,7 @@ const BY_CODE: Record<string, RowAction> = {
   in_progress: { label: '继续', kind: 'continue' },
   awaiting_ack: { label: '确认接手', kind: 'ack' },
   awaiting_human: { label: '重新派发', kind: 'redispatch' },
+  rework_limit: { label: '重新派发', kind: 'redispatch' },
   ready: { label: '去处理', kind: 'open' },
 }
 

@@ -105,3 +105,28 @@ func TestNoDeadLeaseKey(t *testing.T) {
 		t.Fatalf("NANOSEC_BUSINESS_LEASE changed the receipt window: %v", cfg.AckLease)
 	}
 }
+
+// FR-6: the silence window is configurable, defaults to 2h, and an unusable
+// value falls back and says so.
+func TestConfigWorkLease(t *testing.T) {
+	if got := Defaults().WorkLease; got != 2*time.Hour {
+		t.Fatalf("default work lease = %v, want 2h", got)
+	}
+	cases := []struct {
+		name     string
+		env      map[string]string
+		want     time.Duration
+		fallback bool
+	}{
+		{"unset", nil, 2 * time.Hour, false},
+		{"5s", map[string]string{"NANOSEC_BUSINESS_WORK_LEASE": "5s"}, 5 * time.Second, false},
+		{"garbage", map[string]string{"NANOSEC_BUSINESS_WORK_LEASE": "soon"}, 2 * time.Hour, true},
+		{"negative", map[string]string{"NANOSEC_BUSINESS_WORK_LEASE": "-1h"}, 2 * time.Hour, true},
+	}
+	for _, c := range cases {
+		cfg := FromEnv(func(k string) string { return c.env[k] })
+		if cfg.WorkLease != c.want || cfg.WorkLeaseFallback != c.fallback {
+			t.Fatalf("%s: got %v/%v, want %v/%v", c.name, cfg.WorkLease, cfg.WorkLeaseFallback, c.want, c.fallback)
+		}
+	}
+}

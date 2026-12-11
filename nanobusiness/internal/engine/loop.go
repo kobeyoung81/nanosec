@@ -281,6 +281,10 @@ func (f *memFacts) TaskDoneBeforeDue(taskKey string) (bool, bool) { return false
 // bytes, so a content-based intent is unknown here instead of inventing a pass.
 func (f *memFacts) AssetContent(asset string) (string, bool) { return "", false }
 
+// GateKey is the identity mapping: the engine has no project rules, and the
+// in-memory fixture is what the workflow unit tests drive.
+func (f *memFacts) GateKey(semantic string) string { return semantic }
+
 // Submit completes a claimed task with every declared write delivered.
 func (l *Loop) Submit(id, actor, outcome, comment string) error {
 	def := l.def(id)

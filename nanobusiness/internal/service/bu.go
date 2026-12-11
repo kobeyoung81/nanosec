@@ -46,6 +46,8 @@ type Service struct {
 
 	// AckLease is the effective receipt window; zero means defaultAckLease.
 	AckLease time.Duration
+	// WorkLease is the effective silence window; zero means defaultWorkLease.
+	WorkLease time.Duration
 
 	// Heads resolves a branch head for gate reports; nil means git ls-remote.
 	Heads     HeadResolver
@@ -53,6 +55,9 @@ type Service struct {
 	// bodyFn replaces the revision lookup in unit tests; nil reads the database.
 	bodyFn func(ctx context.Context, workflowID, asset string) (content, producedBy string, ok bool)
 	heads  HeadResolver
+	// rows replaces the three role-binding operations a rename needs; nil uses
+	// the database. A unit test injects a map so the migration order is provable.
+	rows roleRows
 
 	// seams let a unit test drive the three lookups that otherwise need the
 	// database (published definition, role kinds, agent bindings). They are nil
@@ -61,11 +66,13 @@ type Service struct {
 }
 
 type seams struct {
-	Spec   func(ctx context.Context, wf *store.Workflow) (spec.Workflow, error)
-	Roles  func(ctx context.Context, orgID, buID string) (map[string]string, error)
-	Agents func(ctx context.Context, orgID, buID, role string) ([]string, error)
-	Human  func(ctx context.Context, orgID, buID, role string) string
-	Bound  func(ctx context.Context, orgID, buID, role, principal string) (bool, error)
+	Spec    func(ctx context.Context, wf *store.Workflow) (spec.Workflow, error)
+	Roles   func(ctx context.Context, orgID, buID string) (map[string]string, error)
+	Agents  func(ctx context.Context, orgID, buID, role string) ([]string, error)
+	Human   func(ctx context.Context, orgID, buID, role string) string
+	Bound   func(ctx context.Context, orgID, buID, role, principal string) (bool, error)
+	Manual  func(ctx context.Context, orgID, buID, role string) (string, error)
+	Aliases func(ctx context.Context, orgID, buID string) (map[string]store.RoleAlias, error)
 }
 
 // headResolver returns the configured resolver or the git one, built once.

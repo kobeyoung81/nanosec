@@ -37,8 +37,12 @@ type PatchOp struct {
 	AssetID      string          `json:"asset_id,omitempty"`
 	Role         json.RawMessage `json:"role,omitempty"`
 	RoleID       string          `json:"role_id,omitempty"`
-	Parameter    json.RawMessage `json:"parameter,omitempty"`
-	ParameterID  string          `json:"parameter_id,omitempty"`
+	// To is role.rename's new id. A rename is its own op because it also moves
+	// what no other op may touch: the bindings.
+	To          string          `json:"to,omitempty"`
+	Delivery    json.RawMessage `json:"delivery,omitempty"`
+	Parameter   json.RawMessage `json:"parameter,omitempty"`
+	ParameterID string          `json:"parameter_id,omitempty"`
 }
 
 // Apply runs the ops in order against one definition and returns the encoded
@@ -202,6 +206,48 @@ func applyOne(bu map[string]any, op PatchOp) error {
 		}
 		return removeByID(bu, "roles", id)
 
+	case "role.rename":
+		from := strings.TrimSpace(op.RoleID)
+		to := strings.TrimSpace(op.To)
+		if from == "" || to == "" {
+			return fmt.Errorf("role_id and to are required")
+		}
+		if from == to {
+			return nil // idempotent: nothing to do
+		}
+		if r, _ := findIn(bu, "roles", from); r == nil {
+			return fmt.Errorf("role %q not found", from)
+		}
+		if r, _ := findIn(bu, "roles", to); r != nil {
+			return fmt.Errorf("role %q already exists", to)
+		}
+		role, _ := findIn(bu, "roles", from)
+		role["id"] = to
+		renameRoleRefs(bu, from, to)
+		if ref := roleReferrer(bu, from); ref != "" {
+			// Any reference this op cannot rewrite aborts the whole Apply
+			// (original bytes are returned): a half-renamed definition fails B-2
+			// far from here.
+			return fmt.Errorf("role %q is still referenced by %s", from, ref)
+		}
+		return nil
+
+	case "delivery.set":
+		if len(op.Delivery) == 0 || strings.TrimSpace(string(op.Delivery)) == "null" {
+			delete(bu, "delivery")
+			return nil
+		}
+		var block map[string]any
+		if err := json.Unmarshal(op.Delivery, &block); err != nil {
+			return fmt.Errorf("delivery is not an object: %w", err)
+		}
+		if len(block) == 0 {
+			delete(bu, "delivery")
+			return nil
+		}
+		bu["delivery"] = block
+		return nil
+
 	case "parameter.upsert":
 		param, err := element(op.Parameter, "parameter")
 		if err != nil {
@@ -336,6 +382,51 @@ func removeByID(owner map[string]any, key, id string) error {
 	list := owner[key].([]any)
 	owner[key] = append(list[:i], list[i+1:]...)
 	return nil
+}
+
+// renameRoleRefs rewrites every place a role id is written: the grant of each
+// task, and the role inside an evaluator expression ("human_signoff:dev:1") or
+// its structured params ({"role": "dev"}).
+func renameRoleRefs(bu map[string]any, from, to string) {
+	for _, wf := range rows(bu, "workflows") {
+		w, ok := wf.(map[string]any)
+		if !ok {
+			continue
+		}
+		for _, t := range rows(w, "tasks") {
+			task, ok := t.(map[string]any)
+			if !ok {
+				continue
+			}
+			if stringField(task, "grant") == "role:"+from {
+				task["grant"] = "role:" + to
+			}
+			intent, ok := task["intent"].(map[string]any)
+			if !ok {
+				continue
+			}
+			if ev := stringField(intent, "evaluator"); ev != "" {
+				intent["evaluator"] = replaceEvaluatorRole(ev, from, to)
+			}
+			if params, ok := intent["params"].(map[string]any); ok {
+				if v, ok := params["role"].(string); ok && v == from {
+					params["role"] = to
+				}
+			}
+		}
+	}
+}
+
+// replaceEvaluatorRole swaps the positional argument that names the role. Only
+// positional args are considered: the evaluator id itself is never a role.
+func replaceEvaluatorRole(ev, from, to string) string {
+	parts := strings.Split(ev, ":")
+	for i := 1; i < len(parts); i++ {
+		if parts[i] == from {
+			parts[i] = to
+		}
+	}
+	return strings.Join(parts, ":")
 }
 
 // ---- reference guards ----

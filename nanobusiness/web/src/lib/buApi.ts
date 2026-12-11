@@ -186,6 +186,13 @@ export type Stats = {
   instances_running: number
   instances_blocked: number
   longest_blocked_seconds: number
+  /** Rework rounds that started in the last seven days. */
+  tasks_reworked_7d: number
+  /** Absent means "no sample": the panel prints an em dash, never 0 秒. */
+  dispatch_to_ack_avg_seconds?: number
+  dispatch_to_ack_samples: number
+  ack_to_deliver_avg_seconds?: number
+  ack_to_deliver_samples: number
 }
 export type TaskPage = { rows: ApiTaskRow[]; total: number }
 export type TimelineData = { rows: TimelineRow[] }
@@ -436,6 +443,8 @@ export const buApi = {
         tasks_assigned: 4, tasks_awaiting_human: 2,
         tasks_overdue: 5, tasks_completed_7d: 41, instances_running: 3,
         instances_blocked: 2, longest_blocked_seconds: 4 * 3600,
+        tasks_reworked_7d: 3, dispatch_to_ack_avg_seconds: 96, dispatch_to_ack_samples: 12,
+        ack_to_deliver_avg_seconds: 5400, ack_to_deliver_samples: 10,
       }
     }
     return call<Stats>(`/stats${buId ? `?bu_id=${encodeURIComponent(buId)}` : ''}`)
@@ -617,6 +626,27 @@ export const buApi = {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ bindings: rows }),
+    })
+  },
+
+  // Removing a binding is idempotent on the server: a row that is already gone
+  // still answers 200.
+  async deleteAssetBinding(buId: string, asset: string): Promise<{ removed: number; bindings: AssetBinding[] }> {
+    if (fixturesEnabled()) fixtureOnly()
+    return call<{ removed: number; bindings: AssetBinding[] }>(
+      `/business-units/${encodeURIComponent(buId)}/asset-bindings/${encodeURIComponent(asset)}`,
+      { method: 'DELETE' },
+    )
+  },
+
+  // A role rename is a server-side action: it rewrites the definition and moves
+  // the bindings, which a local document edit cannot do.
+  async renameRole(buId: string, role: string, to: string, checksum?: string): Promise<unknown> {
+    if (fixturesEnabled()) fixtureOnly()
+    return call<unknown>(`/business-units/${encodeURIComponent(buId)}/roles/${encodeURIComponent(role)}/rename`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ to, expected_checksum: checksum }),
     })
   },
 

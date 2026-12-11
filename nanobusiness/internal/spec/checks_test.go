@@ -75,8 +75,8 @@ func validateDoc(t *testing.T, d Document) *Report {
 	if err != nil {
 		t.Fatalf("validate: %v", err)
 	}
-	if len(rep.Checks) != 16 {
-		t.Fatalf("want 16 checks, got %d", len(rep.Checks))
+	if len(rep.Checks) != 17 {
+		t.Fatalf("want 17 checks, got %d", len(rep.Checks))
 	}
 	return rep
 }

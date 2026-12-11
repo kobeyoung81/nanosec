@@ -8,7 +8,7 @@ This module is the ninth first-level service. It owns the `bu_` collection
 prefix and serves:
 
 - `/healthz`, `/metrics` — process health and the seven `business_*` families;
-- `/api/v1/bu/…` — 46 routes (`Routes()`) plus 2 SSE endpoints (`Streams()`): import, publish,
+- `/api/v1/bu/…` — 48 routes (`Routes()`) plus 2 SSE endpoints (`Streams()`): import, publish,
   start, tasks, task assets, projections, stream;
 - `/mcp` — 11 execution tools for agents (`mcp__bu__task_get`, …), plus 14 authoring
   tools on `/mcp/authoring` (`mcp__bu-authoring__…`).
@@ -21,7 +21,7 @@ prefix and serves:
 | Step | What | State |
 |---|---|---|
 | S3 | service skeleton: config, metrics, healthz, Dockerfile | done |
-| S4 | `internal/spec`: schema, 8-field types, 16 checks, diff, `check`/`publish` | done |
+| S4 | `internal/spec`: schema, 8-field types + delivery, 17 checks, diff, `check`/`publish` | done |
 | S5 | `internal/store`: documents, 14-collection migrations, CAS claim, event ledger | done |
 | S6 | engine: event loop, seven decision points, join, leases, evaluators | done |
 | S7 | assets, publish persistence, replay | done |
@@ -43,7 +43,7 @@ go build ./...
 go test ./...
 
 nanobusiness serve                                  # :8080
-nanobusiness check  --fixture software-team         # 14 checks, exit 4 when blocked
+nanobusiness check  --fixture software-team         # 17 checks, exit 4 when blocked
 nanobusiness publish --fixture join-all-revise      # refuses: W-3, exit 4
 ```
 
@@ -56,7 +56,7 @@ Environment: `NANOSEC_BUSINESS_ADDR`, `NANOSEC_BUSINESS_ENABLED`,
 
 ```
 cmd/nanobusiness      serve, check, publish, start, replay, migrate
-internal/spec         JSON Schema (embedded), types, 14 checks, diff, fixtures
+internal/spec         JSON Schema (embedded), types, 17 checks, diff, fixtures
 internal/store        14 collections, migrations, CAS claim, event ledger
 internal/engine       (next) loop, decision points, evaluators, projections
 internal/api          HTTP surface, authz, SSE

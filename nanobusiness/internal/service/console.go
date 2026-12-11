@@ -123,6 +123,13 @@ type Stats struct {
 	// LongestBlockedSeconds is "how long has the worst instance been stuck"; the
 	// overview prints it beside the blocked count.
 	LongestBlockedSeconds int64 `json:"longest_blocked_seconds"`
+	// The rework block: how often work goes back, and the two waits that say
+	// where the time goes. A nil average means "no sample", never "0 秒".
+	Rework7d            int64    `json:"tasks_reworked_7d"`
+	DispatchToAckAvgSec *float64 `json:"dispatch_to_ack_avg_seconds,omitempty"`
+	DispatchToAckN      int64    `json:"dispatch_to_ack_samples"`
+	AckToDeliverAvgSec  *float64 `json:"ack_to_deliver_avg_seconds,omitempty"`
+	AckToDeliverN       int64    `json:"ack_to_deliver_samples"`
 }
 
 // Stats answers the overview's numbers in a handful of indexed counts.
@@ -172,7 +179,58 @@ func (s *Service) Stats(ctx context.Context, orgID, buID string) (Stats, error) 
 			out.LongestBlockedSeconds = int64(d.Seconds())
 		}
 	}
+	since := s.Now().Add(-7 * 24 * time.Hour)
+	if rows, err := s.roundRows(ctx, orgID, buID, since); err == nil {
+		sum := SummarizeRounds(rows, since, s.Now())
+		out.Rework7d, out.DispatchToAckAvgSec, out.DispatchToAckN,
+			out.AckToDeliverAvgSec, out.AckToDeliverN = sum.Rework, sum.DispatchToAckAvgSec,
+			sum.DispatchToAckN, sum.AckToDeliverAvgSec, sum.AckToDeliverN
+	}
 	return out, nil
+}
+
+// roundRows reads the rounds that started inside the window. One aggregate with
+// a $match before and after $unwind: the second match drops the rounds of a task
+// that has one recent round and older ones.
+func (s *Service) roundRows(ctx context.Context, orgID, buID string, since time.Time) ([]RoundRow, error) {
+	match := bson.M{"org_id": orgID, "rounds.started_at": bson.M{"$gte": since}}
+	if buID != "" {
+		match["bu_id"] = buID
+	}
+	cur, err := s.DB.Collection("bu_tasks").Aggregate(ctx, mongo.Pipeline{
+		{{Key: "$match", Value: match}},
+		{{Key: "$unwind", Value: "$rounds"}},
+		{{Key: "$match", Value: bson.M{"rounds.started_at": bson.M{"$gte": since}}}},
+		{{Key: "$project", Value: bson.M{"bu_id": 1, "task_id": "$_id", "rounds": 1}}},
+	})
+	if err != nil {
+		return nil, err
+	}
+	defer cur.Close(ctx)
+	var out []RoundRow
+	for cur.Next(ctx) {
+		var row struct {
+			TaskID string `bson:"task_id"`
+			BUID   string `bson:"bu_id"`
+			Round  struct {
+				Round        int        `bson:"round"`
+				Rework       bool       `bson:"rework"`
+				StartedAt    time.Time  `bson:"started_at"`
+				DispatchedAt *time.Time `bson:"dispatched_at"`
+				AckedAt      *time.Time `bson:"acked_at"`
+				DeliveredAt  *time.Time `bson:"delivered_at"`
+			} `bson:"rounds"`
+		}
+		if err := cur.Decode(&row); err != nil {
+			continue
+		}
+		out = append(out, RoundRow{
+			TaskID: row.TaskID, BUID: row.BUID, Round: row.Round.Round, Rework: row.Round.Rework,
+			StartedAt: row.Round.StartedAt, DispatchedAt: row.Round.DispatchedAt,
+			AckedAt: row.Round.AckedAt, DeliveredAt: row.Round.DeliveredAt,
+		})
+	}
+	return out, cur.Err()
 }
 
 func (s *Service) Tasks(ctx context.Context, orgID string, f store.TaskFilter) ([]TaskRow, error) {
@@ -291,6 +349,11 @@ func (s *Service) SaveBusinessDraft(ctx context.Context, orgID, buID string, raw
 	// document keeps the definition's id. Comparing it with the unit id would
 	// reject every unit whose id was chosen by hand.
 	if err := docIDMatches(doc.BusinessUnit.ID, bu.SpecID, buID); err != nil {
+		return nil, err
+	}
+	// An old id is a one-way edge: re-declaring one would make the alias chain
+	// ambiguous, and a pinned instance would resolve to the wrong role.
+	if err := s.guardAliasReuse(ctx, orgID, buID, raw); err != nil {
 		return nil, err
 	}
 	sum := sha256.Sum256(raw)
@@ -439,6 +502,16 @@ func (s *Service) pruneBindings(ctx context.Context, orgID, buID string, raw jso
 	roles := make([]string, 0, len(doc.BusinessUnit.Roles))
 	for _, r := range doc.BusinessUnit.Roles {
 		roles = append(roles, r.ID)
+	}
+	// A role an instance can still dispatch must survive a draft edit: its grant
+	// comes from the pinned version, and deleting the binding would leave a
+	// running task that nobody can pick up.
+	if live, err := s.liveGrants(ctx, orgID, buID); err == nil {
+		roles = append(roles, live...)
+	} else {
+		// An unreadable instance table means "do not delete roles": a stale row is
+		// better than a running instance with no seat.
+		return nil
 	}
 	if _, err := s.DB.Collection("bu_asset_bindings").DeleteMany(ctx, bson.M{
 		"org_id": orgID, "bu_id": buID, "asset": bson.M{"$nin": assets},

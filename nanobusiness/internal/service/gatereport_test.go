@@ -126,7 +126,7 @@ func TestGateDecisionAuthor(t *testing.T) {
 		} else if c.mutate != nil {
 			c.mutate(r)
 		}
-		got := gateDecision("gate-report", r, "0", "", gateAuthorSubmit, c.head, c.headE, c.prHead, c.prE)
+		got := gateDecision("gate-report", r, "0", "", gateAuthorSubmit, nil, c.head, c.headE, c.prHead, c.prE)
 		if c.want == "" {
 			if got != nil {
 				t.Fatalf("%s: unexpected %s", c.name, got.Code)
@@ -141,17 +141,17 @@ func TestGateDecisionAuthor(t *testing.T) {
 
 func TestGateDecisionReadAndCompletion(t *testing.T) {
 	// A merged branch is not a stale report: the squash merge deleted it.
-	if got := gateDecision("gate-report", fullReport(), "0", "", gateReadSubmit,
+	if got := gateDecision("gate-report", fullReport(), "0", "", gateReadSubmit, nil,
 		HeadResult{Exists: false}, nil, HeadResult{}, nil); got != nil {
 		t.Fatalf("a gone branch was treated as %s", got.Code)
 	}
-	if got := gateDecision("gate-report", fullReport(), "0", "", gateCompletion,
+	if got := gateDecision("gate-report", fullReport(), "0", "", gateCompletion, nil,
 		HeadResult{Exists: false}, nil, HeadResult{}, nil); got != nil {
 		t.Fatalf("completion treated a merged branch as %s", got.Code)
 	}
 	// A moved head is stale, and the sentence carries both shas.
 	r := fullReport()
-	got := gateDecision("gate-report", r, "0", "", gateReadSubmit,
+	got := gateDecision("gate-report", r, "0", "", gateReadSubmit, nil,
 		HeadResult{SHA: shaB, Exists: true}, nil, HeadResult{}, nil)
 	if got == nil || got.Code != "gate_report_stale" {
 		t.Fatalf("got %v, want gate_report_stale", got)
@@ -162,19 +162,19 @@ func TestGateDecisionReadAndCompletion(t *testing.T) {
 	// An unreadable commit on the read side is "invalid", not "missing".
 	bad := fullReport()
 	bad.Commit = "nope"
-	if got := gateDecision("gate-report", bad, "0", "", gateReadSubmit,
+	if got := gateDecision("gate-report", bad, "0", "", gateReadSubmit, nil,
 		HeadResult{Exists: false}, nil, HeadResult{}, nil); got == nil || got.Code != "gate_report_invalid" {
 		t.Fatalf("got %v, want gate_report_invalid", got)
 	}
 	// Completion never asks for a PR.
-	if got := gateDecision("gate-report", fullReport(), "0", "", gateCompletion,
+	if got := gateDecision("gate-report", fullReport(), "0", "", gateCompletion, nil,
 		HeadResult{SHA: shaA, Exists: true}, nil, HeadResult{}, errors.New("boom")); got != nil {
 		t.Fatalf("completion judged the PR: %s", got.Code)
 	}
 	// A non-zero exit is refused on the read side too.
 	nonZero := fullReport()
 	nonZero.ExitCode = ptrInt(2)
-	if got := gateDecision("gate-report", nonZero, "0", "", gateReadSubmit,
+	if got := gateDecision("gate-report", nonZero, "0", "", gateReadSubmit, nil,
 		HeadResult{Exists: false}, nil, HeadResult{}, nil); got == nil || got.Code != "gate_report_exit_nonzero" {
 		t.Fatalf("got %v, want gate_report_exit_nonzero", got)
 	}
@@ -581,7 +581,7 @@ func TestGateReportMustNameTheTaskBranch(t *testing.T) {
 	// refusal names the expected prefix.
 	r := fullReport()
 	r.Branch = "task/wt-workflow"
-	got := gateDecision("gate-report", r, "0", "task/prd_delivery-I1", gateAuthorSubmit,
+	got := gateDecision("gate-report", r, "0", "task/prd_delivery-I1", gateAuthorSubmit, nil,
 		HeadResult{SHA: shaA, Exists: true}, nil, HeadResult{SHA: shaA, Exists: true}, nil)
 	if got == nil || got.Code != "gate_report_branch_mismatch" {
 		t.Fatalf("got %v, want gate_report_branch_mismatch", got)
@@ -594,7 +594,7 @@ func TestGateReportMustNameTheTaskBranch(t *testing.T) {
 	for _, branch := range []string{"task/prd_delivery-I1", "task/prd_delivery-I1-r3", "task/prd_delivery-I1-selfhost"} {
 		r := fullReport()
 		r.Branch = branch
-		if got := gateDecision("gate-report", r, "0", "task/prd_delivery-I1", gateAuthorSubmit,
+		if got := gateDecision("gate-report", r, "0", "task/prd_delivery-I1", gateAuthorSubmit, nil,
 			HeadResult{SHA: shaA, Exists: true}, nil, HeadResult{SHA: shaA, Exists: true}, nil); got != nil {
 			t.Fatalf("%s was refused: %s", branch, got.Code)
 		}
@@ -603,7 +603,7 @@ func TestGateReportMustNameTheTaskBranch(t *testing.T) {
 	// Read side: the same report is "invalid", not a working claim.
 	r = fullReport()
 	r.Branch = "task/wt-workflow"
-	if got := gateDecision("gate-report", r, "0", "task/prd_delivery-I1", gateReadSubmit,
+	if got := gateDecision("gate-report", r, "0", "task/prd_delivery-I1", gateReadSubmit, nil,
 		HeadResult{SHA: shaA, Exists: true}, nil, HeadResult{}, nil); got == nil || got.Code != "gate_report_invalid" {
 		t.Fatalf("read side got %v, want gate_report_invalid", got)
 	}
@@ -663,7 +663,7 @@ func TestBranchOwnershipIgnoresCase(t *testing.T) {
 		r := fullReport()
 		r.Branch = branch
 		r.PR = ""
-		if got := gateDecision("gate-report", r, "0", "task/prd_delivery-I1", gateAuthorSubmit,
+		if got := gateDecision("gate-report", r, "0", "task/prd_delivery-I1", gateAuthorSubmit, nil,
 			HeadResult{SHA: shaA, Exists: true}, nil, HeadResult{}, nil); got != nil {
 			t.Fatalf("%s was refused: %s", branch, got.Code)
 		}
@@ -672,7 +672,7 @@ func TestBranchOwnershipIgnoresCase(t *testing.T) {
 	r := fullReport()
 	r.Branch = "task/wt-workflow"
 	r.PR = ""
-	if got := gateDecision("gate-report", r, "0", "task/prd_delivery-I1", gateAuthorSubmit,
+	if got := gateDecision("gate-report", r, "0", "task/prd_delivery-I1", gateAuthorSubmit, nil,
 		HeadResult{SHA: shaA, Exists: true}, nil, HeadResult{}, nil); got == nil || got.Code != "gate_report_branch_mismatch" {
 		t.Fatalf("foreign branch got %v", got)
 	}

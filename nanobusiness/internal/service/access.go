@@ -59,6 +59,12 @@ func (s *Service) authorized(ctx context.Context, orgID, buID, role, principal, 
 	if role == "" || s.DB == nil {
 		return nil
 	}
+	// The grant an instance carries may name an id the unit renamed since; the
+	// binding and the kind live under the canonical one.
+	canonical, kind := s.resolveRole(ctx, orgID, buID, role)
+	if canonical != "" {
+		role = canonical
+	}
 	bound, err := s.isBound(ctx, orgID, buID, role, principal)
 	if err != nil {
 		return err
@@ -66,11 +72,7 @@ func (s *Service) authorized(ctx context.Context, orgID, buID, role, principal, 
 	if !bound {
 		return fmt.Errorf("%w: role %s", ErrForbidden, role)
 	}
-	kinds, err := s.RoleKinds(ctx, orgID, buID)
-	if err != nil {
-		return err
-	}
-	if err := ActCheck(kinds[role], principal, preset, submit); err != nil {
+	if err := ActCheck(kind, principal, preset, submit); err != nil {
 		return err
 	}
 	return nil
@@ -91,6 +93,9 @@ func (s *Service) isBound(ctx context.Context, orgID, buID, role, principal stri
 func (s *Service) agentBindings(ctx context.Context, orgID, buID, role string) ([]string, error) {
 	if s.seams != nil && s.seams.Agents != nil {
 		return s.seams.Agents(ctx, orgID, buID, role)
+	}
+	if canonical, _ := s.resolveRole(ctx, orgID, buID, role); canonical != "" {
+		role = canonical
 	}
 	cur, err := s.DB.Collection("bu_role_bindings").Find(ctx, bson.M{
 		"org_id": orgID, "bu_id": buID, "role_id": role,

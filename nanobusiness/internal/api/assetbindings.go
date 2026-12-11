@@ -46,3 +46,20 @@ func (s *server) hAssetBindingsPut(w http.ResponseWriter, r *http.Request) {
 	rows, _ := s.svc.AssetBindings(r.Context(), org, id)
 	writeJSON(w, http.StatusOK, map[string]any{"stored": n, "bindings": rows})
 }
+
+// hAssetBindingsDelete removes one default binding. Deleting a binding that is
+// already gone is success: the caller asked for a state, and that state holds.
+func (s *server) hAssetBindingsDelete(w http.ResponseWriter, r *http.Request) {
+	org, ok := s.requireUser(w, r)
+	if !ok {
+		return
+	}
+	id, asset := pathParam(r.URL.Path, 4), pathParam(r.URL.Path, 6)
+	removed, err := s.svc.DeleteAssetBinding(r.Context(), org, id, asset)
+	if err != nil {
+		writeSpecError(w, err)
+		return
+	}
+	rows, _ := s.svc.AssetBindings(r.Context(), org, id)
+	writeJSON(w, http.StatusOK, map[string]any{"removed": removed, "bindings": rows})
+}

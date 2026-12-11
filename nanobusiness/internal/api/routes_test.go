@@ -14,8 +14,8 @@ import (
 // and the wrong method must be 405 rather than 404.
 func TestRoutes(t *testing.T) {
 	all := Routes()
-	if len(all) != 46 {
-		t.Fatalf("want 46 routes, got %d", len(all))
+	if len(all) != 48 {
+		t.Fatalf("want 48 routes, got %d", len(all))
 	}
 	h := New(config.Defaults(), metrics.New())
 
@@ -27,7 +27,7 @@ func TestRoutes(t *testing.T) {
 		}
 		seen[key] = true
 
-		path := strings.NewReplacer("{id}", "x", "{bu}", "x", "{action}", "claim", "{kind}", "control", "{asset}", "gate-report").Replace(rt.Path)
+		path := strings.NewReplacer("{id}", "x", "{bu}", "x", "{role}", "R1", "{action}", "claim", "{kind}", "control", "{asset}", "gate-report").Replace(rt.Path)
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, httptest.NewRequest(rt.Method, path, nil))
 		if rec.Code == http.StatusNotFound || rec.Code == http.StatusMethodNotAllowed {

@@ -168,6 +168,13 @@ func (f dbFacts) AssetContent(asset string) (string, bool) {
 	return f.s.latestAssetBody(f.ctx, f.wf.ID, asset)
 }
 
+// GateKey answers the report key this instance's delivery convention declares.
+// The workflow carries the rule frozen at start, so the gate and the evaluator
+// read the same mapping.
+func (f dbFacts) GateKey(semantic string) string {
+	return f.wf.Delivery.Key(semantic)
+}
+
 // newDBFacts builds the evaluator's view of one instance.
 func newDBFacts(s *Service, ctx context.Context, orgID string, wf *store.Workflow, wfSpec spec.Workflow) engine.Facts {
 	return dbFacts{s: s, ctx: ctx, orgID: orgID, wf: wf, def: wfSpec}

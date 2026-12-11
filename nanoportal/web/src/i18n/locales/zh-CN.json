@@ -1917,7 +1917,9 @@
       "awaiting_ack": "已派发，等待接手（第 {{attempts}} 次派发，{{window}}内）",
       "awaiting_human": "已转人工：{{window}}内无人接手（第 {{attempts}} 次派发），最多再重派 {{remaining}} 次",
       "gate_report_stale": "{{asset}} 与分支头不一致：报告对应 {{expected}}，分支头 {{actual}}",
-      "gate_report_invalid": "{{asset}} 不是合格的门禁报告（缺 commit 或格式不对）"
+      "gate_report_invalid": "{{asset}} 不是合格的门禁报告（缺 commit 或格式不对）",
+      "rework_limit": "返工已达上限（{{rework}}/{{limit}}），请重新派发或结束流程",
+      "gate_report_missing_field": "{{asset}} 的门禁报告缺字段：{{missing}}"
     },
     "console": {
       "publishMissing": "先绑定这些角色：{{roles}}",
@@ -2190,7 +2192,7 @@
         "format": "格式",
         "kind": "类别",
         "schemaHint": "结构提示",
-        "prompt": "提示词",
+        "prompt": "角色手册",
         "models": "模型",
         "skills": "技能",
         "tools": "工具",
@@ -2223,7 +2225,9 @@
         "priority": "优先级",
         "when": "附加条件",
         "enum": "可选值",
-        "enumHint": "回车添加"
+        "enumHint": "回车添加",
+        "reworkLimit": "返工上限",
+        "reworkLimitHint": "空 = 不限制"
       }
     },
     "import": {
@@ -2317,6 +2321,14 @@
         "space": "空间 id",
         "work": "作品 id",
         "seq": "版本"
+      },
+      "rework": "返工 {{count}}/{{limit}}",
+      "reworkLimit": "未限制",
+      "lastRework": "最近一次打回：{{who}} · {{at}}",
+      "none": "—",
+      "duration": {
+        "dispatchToAck": "派发 → 接手 {{value}}",
+        "ackToDeliver": "接手 → 交付 {{value}}"
       }
     },
     "spec": {
@@ -2357,7 +2369,9 @@
       "noAssets": "这个单元还没有声明资产",
       "descriptionHint": "这段说明会被 agent 读到；地址与表示请在「资产绑定」里填。",
       "unitOnly": "只列单元作用域资产；工作流输入在启动时给",
-      "seedOptional": "可选起点"
+      "seedOptional": "可选起点",
+      "remove": "移除绑定",
+      "removed": "已移除 {{asset}} 的绑定"
     },
     "start": {
       "inputs": "本次运行的输入资产",
@@ -2374,6 +2388,27 @@
       "second": "秒",
       "minute": "分钟",
       "hour": "小时"
+    },
+    "kpi": {
+      "rework7d": "返工（7 天）",
+      "dispatchToAck": "派发→接手",
+      "ackToDeliver": "接手→交付"
+    },
+    "delivery": {
+      "title": "交付规则",
+      "branchPattern": "分支模式",
+      "gateKeys": "报告键名",
+      "required": "必含键",
+      "hint": "留空即平台默认（task/<workflow>-<task>；exit_code/commit/branch）",
+      "keyExit": "退出码",
+      "keyCommit": "提交",
+      "keyBranch": "分支",
+      "keyPr": "PR"
+    },
+    "role": {
+      "rename": "改角色 id",
+      "renameTitle": "新的角色 id",
+      "renameHint": "绑定随 id 一起迁移；旧 id 不能再被声明"
     }
   }
 }

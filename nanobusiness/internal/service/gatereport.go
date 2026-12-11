@@ -58,10 +58,29 @@ func gateProblem(code, text string, params map[string]any) *GateProblem {
 	return &GateProblem{Code: code, Text: text, Params: params}
 }
 
+// gateKeys is the project's semantic -> report-key mapping.
+type gateKeys map[string]string
+
+func (k gateKeys) key(semantic string) string {
+	if v := strings.TrimSpace(k[semantic]); v != "" {
+		return v
+	}
+	return semantic
+}
+
+// keysOfDelivery is the mapping a unit declares, defaulted to identity.
+func keysOfDelivery(d *spec.Delivery) gateKeys {
+	out := gateKeys{}
+	for _, s := range []string{"exit_code", "commit", "branch", "pr"} {
+		out[s] = d.Key(s)
+	}
+	return out
+}
+
 // parseGateReport reads the body the way the platform will: inline JSON only.
-// A fenced block, an empty body or a missing exit_code is unreadable, never a
-// pass.
-func parseGateReport(body string) (*gateReport, *GateProblem) {
+// The keys are the project's, so a report is read through the same mapping the
+// evaluator uses.
+func parseGateReport(body string, keys gateKeys) (*gateReport, *GateProblem) {
 	trimmed := strings.TrimSpace(body)
 	if trimmed == "" {
 		return nil, gateProblem("gate_report_unreadable", "gate-report 不是合格的门禁报告（正文为空）", nil)
@@ -69,14 +88,68 @@ func parseGateReport(body string) (*gateReport, *GateProblem) {
 	if strings.HasPrefix(trimmed, "```") {
 		return nil, gateProblem("gate_report_unreadable", "gate-report 不是合格的门禁报告（不要包 Markdown 代码块）", nil)
 	}
-	var r gateReport
-	if err := json.Unmarshal([]byte(trimmed), &r); err != nil {
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(trimmed), &raw); err != nil {
 		return nil, gateProblem("gate_report_unreadable", "gate-report 不是合格的门禁报告（不是 JSON）", nil)
 	}
-	if r.ExitCode == nil {
-		return nil, gateProblem("gate_report_unreadable", "gate-report 缺少 exit_code", nil)
+	var r gateReport
+	if v, ok := raw[keys.key("exit_code")]; ok {
+		var n int
+		if err := json.Unmarshal(v, &n); err == nil {
+			r.ExitCode = &n
+		}
 	}
+	if r.ExitCode == nil {
+		return nil, gateProblem("gate_report_unreadable", "gate-report 缺少 "+keys.key("exit_code"), nil)
+	}
+	r.Commit = rawString(raw, keys.key("commit"))
+	r.Branch = rawString(raw, keys.key("branch"))
+	r.PR = rawString(raw, keys.key("pr"))
 	return &r, nil
+}
+
+// rawString reads one key as a string; a non-string value reads as empty, which
+// the shape checks then refuse.
+func rawString(raw map[string]json.RawMessage, key string) string {
+	v, ok := raw[key]
+	if !ok {
+		return ""
+	}
+	var s string
+	if err := json.Unmarshal(v, &s); err != nil {
+		return ""
+	}
+	return s
+}
+
+// presentKeys is the report's key set, which is what "declared field present"
+// means: the key exists, whatever its value.
+func presentKeys(body string) map[string]bool {
+	var raw map[string]json.RawMessage
+	out := map[string]bool{}
+	if err := json.Unmarshal([]byte(strings.TrimSpace(body)), &raw); err != nil {
+		return out
+	}
+	for k := range raw {
+		out[k] = true
+	}
+	return out
+}
+
+// extraGateKeys lists declared-required keys the report does not carry. The
+// three built-in ones are excluded on purpose: each already has its own refusal
+// code, and that code set is part of the published behaviour.
+func extraGateKeys(present map[string]bool, required []string) []string {
+	builtin := map[string]bool{"exit_code": true, "commit": true, "branch": true}
+	var missing []string
+	for _, sem := range required {
+		if builtin[sem] || present[sem] {
+			continue
+		}
+		missing = append(missing, sem)
+	}
+	sort.Strings(missing)
+	return missing
 }
 
 // gateReportHasField separates "no commit at all" (a legacy report) from
@@ -100,15 +173,13 @@ const (
 )
 
 var commitRE = regexp.MustCompile(`^[0-9a-f]{40}$`)
-var gateRefRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$`)
 
 func commitShape(commit string) bool { return commitRE.MatchString(commit) }
 
 // validGateRef keeps a report-supplied ref from becoming an argument:
-// ^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$ , no ".." .
-func validGateRef(ref string) bool {
-	return gateRefRE.MatchString(ref) && !strings.Contains(ref, "..") && !strings.HasPrefix(ref, "-")
-}
+// ^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$ , no ".." . The rule lives in spec because
+// a branch pattern is judged by the same one.
+func validGateRef(ref string) bool { return spec.ValidRef(ref) }
 
 // prNumber accepts a URL or a bare number:
 // https://github.com/o/r/pull/28 , https://gitlab.com/o/r/-/merge_requests/28 , "28".
@@ -128,9 +199,42 @@ func prNumber(pr string) (int, bool) {
 	return 0, false
 }
 
-// taskBranch is the branch a task delivers on: task/<workflow>-<task>.
-func taskBranch(wf *store.Workflow, key string) string {
-	return "task/" + wf.WorkflowID + "-" + key
+// branchFor is the branch a task delivers on, rendered from the unit's declared
+// pattern. No declaration renders task/<workflow>-<task>, exactly as before.
+func branchFor(wf *store.Workflow, key string) string {
+	return spec.RenderBranch(wf.Delivery, wf.WorkflowID, key)
+}
+
+// branchWildcard is the pattern with the task placeholder unknown: the halves a
+// branch must have. It keeps today's "any task of this workflow" relaxation for
+// a producer nobody recorded.
+func branchWildcard(wf *store.Workflow) (left, right string) {
+	p := wf.Delivery.Pattern()
+	i := strings.Index(p, "{task}")
+	if i < 0 {
+		i = len(p)
+	}
+	left = strings.ReplaceAll(p[:i], "{workflow}", wf.WorkflowID)
+	right = strings.ReplaceAll(p[i+len("{task}"):], "{workflow}", wf.WorkflowID)
+	return left, right
+}
+
+func branchMatchesWildcard(branch, left, right string) bool {
+	b := strings.ToLower(branch)
+	return b == strings.ToLower(left+right) ||
+		(strings.HasPrefix(b, strings.ToLower(left)) && strings.HasSuffix(b, strings.ToLower(right)))
+}
+
+// wantsBranch answers the branch a report must be on, plus the predicate to use
+// when the producer was not recorded. A known producer gets its exact branch and
+// a nil predicate (gateDecision falls back to branchOfTask); an unknown one gets
+// the pattern's wildcard and a message-only sample.
+func (s *Service) wantsBranch(wf *store.Workflow, key string) (want string, onBranch func(string) bool) {
+	if key != "" {
+		return branchFor(wf, key), nil
+	}
+	left, right := branchWildcard(wf)
+	return left + "<task>" + right, func(b string) bool { return branchMatchesWildcard(b, left, right) }
 }
 
 // branchOfTask accepts the task's own branch and a suffixed form of it (a retry
@@ -161,7 +265,7 @@ func short(sha string) string {
 // gateDecision is the judgement as a pure function: fields in, verdict out.
 // Head and PR results come from the caller, so a test never needs git or Mongo.
 func gateDecision(asset string, r *gateReport, want, wantBranch string, mode gateMode,
-	head HeadResult, headErr error, prHead HeadResult, prErr error) *GateProblem {
+	onBranch func(string) bool, head HeadResult, headErr error, prHead HeadResult, prErr error) *GateProblem {
 	if r == nil || r.ExitCode == nil {
 		if mode == gateAuthorSubmit {
 			return gateProblem("gate_report_unreadable", "gate-report 不是合格的门禁报告（缺 exit_code）", map[string]any{"asset": asset})
@@ -191,7 +295,14 @@ func gateDecision(asset string, r *gateReport, want, wantBranch string, mode gat
 	// The report only proves a delivery on the task's own branch: a report
 	// fetched from anywhere else (a sibling workflow, an unrelated branch) can
 	// build green and prove nothing about this seat's commit.
-	if wantBranch != "" && !branchOfTask(r.Branch, wantBranch) {
+	mismatch := false
+	switch {
+	case onBranch != nil:
+		mismatch = !onBranch(r.Branch)
+	case wantBranch != "":
+		mismatch = !branchOfTask(r.Branch, wantBranch)
+	}
+	if mismatch {
 		if mode == gateAuthorSubmit {
 			return gateProblem("gate_report_branch_mismatch",
 				fmt.Sprintf("gate-report 的分支 %s 不是本任务的交付分支（应以 %s 开头）", r.Branch, wantBranch),
@@ -359,11 +470,20 @@ func (s *Service) checkAuthorGate(ctx context.Context, wf *store.Workflow, def *
 		return gateProblem("gate_report_unreadable",
 			asset+" 还没有可读的正文，门禁报告不能自证", map[string]any{"asset": asset})
 	}
-	r, problem := parseGateReport(body)
+	keys := keysOfDelivery(wf.Delivery)
+	r, problem := parseGateReport(body, keys)
 	if problem != nil {
 		if problem.Params == nil {
 			problem.Params = map[string]any{"asset": asset}
 		}
+		s.logRejected(problem.Code, wf, def, asset)
+		return problem
+	}
+	// Declared extras are judged here: the three built-ins keep their own codes.
+	if missing := extraGateKeys(presentKeys(body), wf.Delivery.Required()); len(missing) > 0 {
+		problem = gateProblem("gate_report_missing_field",
+			asset+" 的门禁报告缺字段："+strings.Join(missing, "、"),
+			map[string]any{"asset": asset, "missing": missing})
 		s.logRejected(problem.Code, wf, def, asset)
 		return problem
 	}
@@ -377,7 +497,7 @@ func (s *Service) checkAuthorGate(ctx context.Context, wf *store.Workflow, def *
 	if n, ok := prNumber(r.PR); ok {
 		prHead, prErr = s.headResolver().PRHead(ctx, repo, n)
 	}
-	problem = gateDecision(asset, r, want, taskBranch(wf, def.ID), gateAuthorSubmit, head, headErr, prHead, prErr)
+	problem = gateDecision(asset, r, want, branchFor(wf, def.ID), gateAuthorSubmit, nil, head, headErr, prHead, prErr)
 	if problem == nil {
 		return nil
 	}
@@ -394,25 +514,32 @@ func (s *Service) checkReviewGates(ctx context.Context, wf *store.Workflow, def 
 	if !ok {
 		return nil
 	}
+	keys := keysOfDelivery(wf.Delivery)
 	for _, asset := range s.reviewGateAssets(ctx, wf, def) {
 		body, producedBy, ok := s.latestAssetRow(ctx, wf.ID, asset)
 		if !ok {
 			continue
 		}
-		r, problem := parseGateReport(body)
+		r, problem := parseGateReport(body, keys)
 		if problem != nil || r == nil {
 			continue // not a gate report: a design, the standards
 		}
 		// A legacy report (no commit) was written under the old rules: it cannot
 		// prove a commit, and refusing every review of it would block the flow
-		// forever. Completion skips it too, so the two readings agree.
-		if !gateReportHasField(body, "commit") {
+		// forever. Completion skips it too, so the two readings agree. The test
+		// uses the mapped key, or a unit with its own names would skip every
+		// report it writes.
+		if !gateReportHasField(body, keys.key("commit")) {
 			continue
 		}
-		wantBranch := "task/" + wf.WorkflowID
-		if producedBy != "" {
-			wantBranch = taskBranch(wf, taskKeyOf(producedBy))
+		if missing := extraGateKeys(presentKeys(body), wf.Delivery.Required()); len(missing) > 0 {
+			problem := gateProblem("gate_report_missing_field",
+				asset+" 的门禁报告缺字段："+strings.Join(missing, "、"),
+				map[string]any{"asset": asset, "missing": missing})
+			s.logRejected(problem.Code, wf, def, asset)
+			return problem
 		}
+		wantBranch, onBranch := s.wantsBranch(wf, taskKeyOf(producedBy))
 		var head HeadResult
 		var headErr error
 		if !validGateRef(r.Branch) {
@@ -426,7 +553,7 @@ func (s *Service) checkReviewGates(ctx context.Context, wf *store.Workflow, def 
 		if n, ok := prNumber(r.PR); ok {
 			prHead, prErr = s.headResolver().PRHead(ctx, repo, n)
 		}
-		if problem := gateDecision(asset, r, "0", wantBranch, gateReadSubmit, head, headErr, prHead, prErr); problem != nil {
+		if problem := gateDecision(asset, r, "0", wantBranch, gateReadSubmit, onBranch, head, headErr, prHead, prErr); problem != nil {
 			s.logRejected(problem.Code, wf, def, asset)
 			return problem
 		}
@@ -438,12 +565,13 @@ func (s *Service) checkReviewGates(ctx context.Context, wf *store.Workflow, def 
 // body is a gate report. Anything else it reads is skipped, not an error.
 func (s *Service) reviewGateAssets(ctx context.Context, wf *store.Workflow, def *spec.Task) []string {
 	out := []string{}
+	keys := keysOfDelivery(wf.Delivery)
 	for _, ref := range def.Reads {
 		body, ok := s.latestAssetBody(ctx, wf.ID, ref.Asset)
 		if !ok {
 			continue
 		}
-		if r, problem := parseGateReport(body); problem == nil && r != nil {
+		if r, problem := parseGateReport(body, keys); problem == nil && r != nil {
 			out = append(out, ref.Asset)
 		}
 	}
@@ -466,19 +594,24 @@ func (s *Service) blockOnStaleGates(ctx context.Context, wf *store.Workflow, wfS
 		if !ok {
 			continue
 		}
-		if !gateReportHasField(body, "commit") {
+		keys := keysOfDelivery(wf.Delivery)
+		if !gateReportHasField(body, keys.key("commit")) {
 			continue // a legacy report: no claim to check, no retroactive block
 		}
-		r, problem := parseGateReport(body)
+		r, problem := parseGateReport(body, keys)
 		if problem != nil || r == nil {
 			continue
 		}
-		wantBranch := "task/" + wf.WorkflowID
-		if producedBy != "" {
-			wantBranch = taskBranch(wf, taskKeyOf(producedBy))
+		if missing := extraGateKeys(presentKeys(body), wf.Delivery.Required()); len(missing) > 0 {
+			problem := gateProblem("gate_report_missing_field",
+				asset+" 的门禁报告缺字段："+strings.Join(missing, "、"),
+				map[string]any{"asset": asset, "missing": missing})
+			s.logRejected(problem.Code, wf, &def, asset)
+			return problem.Text, true
 		}
+		wantBranch, onBranch := s.wantsBranch(wf, taskKeyOf(producedBy))
 		head, headErr := s.headResolver().Head(ctx, repo, r.Branch)
-		if problem := gateDecision(asset, r, "0", wantBranch, gateCompletion, head, headErr, HeadResult{}, nil); problem != nil {
+		if problem := gateDecision(asset, r, "0", wantBranch, gateCompletion, onBranch, head, headErr, HeadResult{}, nil); problem != nil {
 			s.logRejected(problem.Code, wf, &def, asset)
 			return problem.Text, true
 		}
@@ -508,11 +641,12 @@ func (s *Service) gateFindings(ctx context.Context, wf *store.Workflow, wfSpec s
 		if !ok {
 			continue
 		}
-		r, problem := parseGateReport(body)
+		keys := keysOfDelivery(wf.Delivery)
+		r, problem := parseGateReport(body, keys)
 		if problem != nil || r == nil {
 			continue
 		}
-		if !gateReportHasField(body, "commit") {
+		if !gateReportHasField(body, keys.key("commit")) {
 			out[def.ID] = BlockReason{Code: "gate_report_invalid",
 				Params: map[string]any{"asset": asset},
 				Text:   asset + " 不是合格的门禁报告（缺 commit 或格式不对）"}
@@ -524,7 +658,7 @@ func (s *Service) gateFindings(ctx context.Context, wf *store.Workflow, wfSpec s
 				Text:   asset + " 不是合格的门禁报告（缺 commit 或格式不对）"}
 			continue
 		}
-		if !branchOfTask(r.Branch, taskBranch(wf, def.ID)) {
+		if !branchOfTask(r.Branch, branchFor(wf, def.ID)) {
 			out[def.ID] = BlockReason{Code: "gate_report_invalid",
 				Params: map[string]any{"asset": asset},
 				Text:   asset + " 不是合格的门禁报告（分支不属于产生它的任务）"}

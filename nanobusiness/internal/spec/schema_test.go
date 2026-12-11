@@ -13,7 +13,7 @@ var schemaFS embed.FS
 
 // schemaSHA256 pins the published appendix. If somebody edits the embedded copy
 // without touching the document, this test is the only thing that says so.
-const schemaSHA256 = "79ca845e83d64b808bb815d4294610cc971bf1cb6002631b3348b0b7698a78a4"
+const schemaSHA256 = "99ef9978d1970abd393579565eeeab166aa5207723c633f7ee238ee7d2b9d6dd"
 
 func TestSchemaEmbed(t *testing.T) {
 	raw, err := schemaFS.ReadFile("schema.json")
@@ -41,15 +41,15 @@ func TestSchemaEmbed(t *testing.T) {
 	if len(s.Required) != 1 || s.Required[0] != "business_unit" {
 		t.Fatalf("top-level required = %v", s.Required)
 	}
-	if len(s.Defs) != 17 {
-		t.Fatalf("want 17 defs, got %d", len(s.Defs))
+	if len(s.Defs) != 18 {
+		t.Fatalf("want 18 defs, got %d", len(s.Defs))
 	}
 	want := []string{"id", "name", "version", "description", "parameters", "roles", "assets", "workflows"}
 	bu := s.Defs["businessUnitSpec"]
 	if !sameSet(bu.Required, want) {
 		t.Fatalf("businessUnitSpec required = %v", bu.Required)
 	}
-	for _, name := range []string{"workflowSpec", "taskSpec", "transitionSpec", "assetSpec", "roleSpec", "locator", "assetRef", "joinSpec", "assetBinding", "writeTarget"} {
+	for _, name := range []string{"workflowSpec", "taskSpec", "transitionSpec", "assetSpec", "roleSpec", "locator", "assetRef", "joinSpec", "assetBinding", "writeTarget", "deliverySpec"} {
 		if _, ok := s.Defs[name]; !ok {
 			t.Fatalf("missing def %s", name)
 		}

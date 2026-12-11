@@ -23,6 +23,8 @@ export type RoleSpec = {
   name?: string
   kind?: string
   description?: string
+  /** How this role does the job; the old key is read as a fallback. */
+  manual?: string
   default_prompt?: string
   models?: string[]
   skills?: string[]
@@ -58,6 +60,8 @@ export type TaskSpec = {
   join?: { strategy: string; k?: number }
   call?: Json
   guard?: string
+  /** How many times a transition may send this task back; absent = no cap. */
+  rework_limit?: number
   [key: string]: unknown
 }
 

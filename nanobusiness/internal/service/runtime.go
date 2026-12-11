@@ -486,6 +486,7 @@ func (s *Service) Start(ctx context.Context, orgID, buID, workflowID, actor stri
 		ID: newID("wf"), OrgID: orgID, BUID: buID, WorkflowID: workflowID,
 		VersionID: version.ID, State: "running", CreatedBy: actor, StartedAt: now,
 		IdempotencyKey: idem, Parameters: params, AssetBindings: effective,
+		Delivery: buDoc.BusinessUnit.Delivery,
 	}
 	if _, err := s.DB.Collection("bu_workflows").InsertOne(ctx, wfdoc); err != nil {
 		return nil, err
@@ -504,6 +505,7 @@ func (s *Service) Start(ctx context.Context, orgID, buID, workflowID, actor stri
 			State: st, UpdatedAt: now,
 			JoinStrategy: joinStrategy(def.Join), JoinK: joinK(def.Join),
 			ReadsPinned: map[string]int{},
+			Rounds:      []store.TaskRound{{Round: 1, StartedAt: now}},
 		}
 		if err := s.Store.CreateTask(t); err != nil {
 			return nil, err
@@ -926,7 +928,7 @@ func (s *Service) Ack(ctx context.Context, orgID, taskID, actor string) (*TaskRe
 	if err := s.authorized(ctx, orgID, wf.BUID, strings.TrimPrefix(def.Grant, "role:"), actor, def.Preset, false); err != nil {
 		return nil, err
 	}
-	got, err := s.Store.Ack(taskID, actor, defaultWorkLease)
+	got, err := s.Store.Ack(taskID, actor, s.workLease())
 	switch {
 	case errors.Is(err, store.ErrConflict):
 		return nil, fmt.Errorf("%w: task is not awaiting acknowledgement", ErrConflict)
@@ -1012,6 +1014,10 @@ func (s *Service) SubmitTask(ctx context.Context, orgID, taskID, actor, outcome 
 		cur.State = store.TaskCompleted
 		cur.Outcome = outcome
 		cur.LeaseUntil = nil
+		if r := lastRound(cur); r != nil {
+			r.DeliveredAt = &now
+			r.Outcome = outcome
+		}
 		cur.UpdatedAt = now
 	}); err != nil {
 		if errors.Is(err, store.ErrConflict) {
@@ -1063,7 +1069,7 @@ func (s *Service) PutAsset(ctx context.Context, orgID, taskID, asset, text strin
 	}
 	// Writing is working: renew the lease so a long task is not reported stalled
 	// while its agent is producing.
-	defer func() { _ = s.Store.Touch(taskID, defaultWorkLease) }()
+	defer func() { _ = s.Store.Touch(taskID, s.workLease()) }()
 	def, _, derr := s.taskDefinition(ctx, wf, t.Key)
 	if derr != nil || def == nil {
 		return nil, ErrForbidden
@@ -1511,42 +1517,80 @@ func (s *Service) applyEvent(ctx context.Context, orgID string, wf *store.Workfl
 			}
 			continue
 		}
-		if err := s.applyStep(ctx, orgID, wf, step); err != nil {
+		if err := s.applyStep(ctx, orgID, wf, step, ev); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (s *Service) applyStep(ctx context.Context, orgID string, wf *store.Workflow, step engine.Step) error {
+// applyStep applies one fired transition to its target task. The event is passed
+// in because a rework round records who caused it: that answer exists only in
+// the ledger.
+func (s *Service) applyStep(ctx context.Context, orgID string, wf *store.Workflow, step engine.Step, ev store.Event) error {
 	targetID := wf.ID + ":" + step.Target
+	// An unreadable definition must not invent a cap: a failed read means "no
+	// limit", never "limit 0".
+	def, _, derr := s.taskDefinition(ctx, wf, step.Target)
+	if derr != nil {
+		def = nil
+	}
 	for attempt := 0; attempt < 3; attempt++ {
 		t, ok := s.Store.LoadTask(targetID)
 		if !ok {
 			return nil
 		}
 		now := s.Now()
-		becameReady := false
+		var ready, braked bool
 		err := s.Store.UpdateTask(targetID, t.State, t.Seq, func(cur *store.Task) {
 			if !contains(cur.Arrivals, step.Transition) {
 				cur.Arrivals = append(cur.Arrivals, step.Transition)
 			}
-			if step.Activate && cur.State != store.TaskReady {
-				cur.State = store.TaskReady
-				cur.Assignee = ""
-				cur.LeaseUntil = nil
-				// A task reached again through a revise edge is a new round. The
-				// earlier dispatch belongs to the round that was sent back, and
-				// maybeDispatch skips any task that already has a dispatched_at —
-				// leaving it set meant the agent was never told again and the flow
-				// stalled at ready forever.
-				cur.DispatchedAt = nil
-				cur.DispatchError = ""
-				cur.DispatchAttempts = 0
-				cur.DispatchFailures = 0
-				becameReady = true
+			if !step.Activate {
+				cur.UpdatedAt = now
+				return
 			}
+			// One event may fire two transitions onto the same task, and both
+			// Steps were decided on the pre-event view: the second step must not
+			// lift a brake the first one just applied.
+			if cur.State == store.TaskAwaitingHuman && cur.AwaitingCause == store.AwaitReworkLimit {
+				return
+			}
+			rework := cur.State == store.TaskCompleted
+			if rework && def != nil {
+				if limit, capped := def.ReworkCap(); capped && reworkCount(cur) >= limit {
+					braked = true
+					cur.State = store.TaskAwaitingHuman
+					cur.AwaitingCause = store.AwaitReworkLimit
+					cur.LeaseUntil = nil
+					cur.Stalled = false
+					cur.UpdatedAt = now
+					return // DispatchAttempts / DispatchedAt stay: the panel says
+					// who did not take it, and redispatch budgets count messages.
+					// AckedAt / Outcome stay too: they describe the round that was
+					// just sent back, which is what the person is looking at.
+				}
+			}
+			if cur.State == store.TaskReady && !rework {
+				cur.UpdatedAt = now
+				return
+			}
+			if rework {
+				// The round that was sent back is over: its ack time and verdict
+				// must not leak into the new one.
+				cur.AckedAt, cur.Stalled, cur.Outcome = nil, false, ""
+				appendRound(cur, ev.Actor, now)
+			}
+			cur.AwaitingCause = ""
+			cur.State = store.TaskReady
+			cur.Assignee = ""
+			cur.LeaseUntil = nil
+			cur.DispatchedAt = nil
+			cur.DispatchError = ""
+			cur.DispatchAttempts = 0
+			cur.DispatchFailures = 0
 			cur.UpdatedAt = now
+			ready = true
 		})
 		if errors.Is(err, store.ErrConflict) {
 			continue
@@ -1554,7 +1598,15 @@ func (s *Service) applyStep(ctx context.Context, orgID string, wf *store.Workflo
 		if err != nil {
 			return err
 		}
-		if becameReady {
+		switch {
+		case braked:
+			// The ledger must move with the row: Evidence compares Replay with
+			// the task table and reports a mismatch otherwise.
+			if _, err := s.emit(ctx, orgID, wf, "task.awaiting_human", t.Key, "", store.AwaitReworkLimit, t.Assignee); err != nil {
+				return err
+			}
+			return s.refreshBlocked(ctx, wf)
+		case ready:
 			if _, err := s.emit(ctx, orgID, wf, "task.ready", t.Key, "", step.Transition, "engine"); err != nil {
 				return err
 			}
@@ -1952,11 +2004,10 @@ func (s *Service) seatIsHuman(ctx context.Context, orgID string, wf *store.Workf
 	if err != nil || def == nil {
 		return false
 	}
-	kinds, err := s.roleKinds(ctx, orgID, wf.BUID)
-	if err != nil {
-		return false
-	}
-	return kinds[strings.TrimPrefix(def.Grant, "role:")] == "human"
+	// The grant may name an id the unit renamed since this instance was pinned;
+	// the alias table carries the kind, so an old instance keeps its human seat.
+	_, kind := s.resolveRole(ctx, orgID, wf.BUID, strings.TrimPrefix(def.Grant, "role:"))
+	return kind == "human"
 }
 
 // roleKinds reads a unit's role kinds, through the seam when a unit test set one.
@@ -1975,6 +2026,12 @@ func (s *Service) humanPrincipal(ctx context.Context, orgID, buID, role string) 
 	}
 	if s.DB == nil || role == "" {
 		return ""
+	}
+	// A pinned instance still names the old id; the binding lives under the new
+	// one.
+	canonical, _ := s.resolveRole(ctx, orgID, buID, role)
+	if canonical != "" {
+		role = canonical
 	}
 	cur, err := s.DB.Collection("bu_role_bindings").Find(ctx, bson.M{
 		"org_id": orgID, "bu_id": buID, "role_id": role,
@@ -2278,4 +2335,34 @@ type Approval struct {
 	Approver   string    `bson:"approver" json:"approver"`
 	Comment    string    `bson:"comment,omitempty" json:"comment,omitempty"`
 	At         time.Time `bson:"at" json:"at"`
+}
+
+// roleManual answers "how does this role do the job" from the unit's current
+// definition. A missing manual is not an error: the brief must still go out.
+// The instance's pinned version is deliberately not used: a manual is a hint, not
+// a judgement, and pinning it would make an old instance read old instructions
+// for no benefit.
+func (s *Service) roleManual(ctx context.Context, orgID, buID, role string) string {
+	if s.seams != nil && s.seams.Manual != nil {
+		m, _ := s.seams.Manual(ctx, orgID, buID, role)
+		return m
+	}
+	if s.DB == nil || role == "" {
+		return ""
+	}
+	raw, err := s.currentSpec(ctx, orgID, buID)
+	if err != nil {
+		return ""
+	}
+	doc, err := spec.Decode(raw)
+	if err != nil {
+		return ""
+	}
+	canonical, _ := s.resolveRole(ctx, orgID, buID, role)
+	for _, r := range doc.BusinessUnit.Roles {
+		if r.ID == canonical || r.ID == role {
+			return r.Prompt()
+		}
+	}
+	return ""
 }

@@ -497,6 +497,7 @@ func serve() int {
 
 	if svc != nil {
 		svc.AckLease = cfg.AckLease
+		svc.WorkLease = cfg.WorkLease
 	}
 	if cfg.AckLeaseFallback {
 		log.Warn("NANOSEC_BUSINESS_ACK_LEASE is unreadable, using the default",
@@ -505,6 +506,14 @@ func serve() int {
 	if cfg.AckLease < 30*time.Second {
 		log.Warn("a receipt window under 30s will hand tasks back in normal use",
 			"ack_lease", cfg.AckLease)
+	}
+	if cfg.WorkLeaseFallback {
+		log.Warn("NANOSEC_BUSINESS_WORK_LEASE is unreadable, using the default",
+			"work_lease", cfg.WorkLease)
+	}
+	if cfg.WorkLease < time.Minute {
+		log.Warn("a silence window under 1m will mark tasks stalled in normal use",
+			"work_lease", cfg.WorkLease)
 	}
 	if !service.GitAvailable() {
 		log.Warn("gate: git unavailable, gate reports will block")

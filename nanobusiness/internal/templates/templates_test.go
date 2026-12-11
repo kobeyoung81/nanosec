@@ -8,7 +8,7 @@ import (
 )
 
 // TestCatalog is the gate the empty state relies on: every offered template must
-// pass the fourteen checks with zero blocking problems, or one-click install
+// pass the seventeen checks with zero blocking problems, or one-click install
 // would create a unit nobody can enable.
 func TestCatalog(t *testing.T) {
 	rows, err := Catalog()

@@ -54,6 +54,13 @@ const (
 	OutcomeCancelled = "cancelled"
 )
 
+// The two reasons a task waits for a person. They are rows, not events: the
+// event type stays task.awaiting_human.
+const (
+	AwaitReworkLimit = "rework_limit"
+	AwaitAckTimeout  = "ack_timeout"
+)
+
 // BusinessUnit is the row that points at a version. The spec itself is never
 // embedded here.
 type BusinessUnit struct {
@@ -115,11 +122,29 @@ type Workflow struct {
 	// frozen here on purpose: rebinding the unit later must not move the
 	// addresses an instance already reads and writes.
 	AssetBindings map[string]spec.AssetBinding `bson:"asset_bindings,omitempty" json:"asset_bindings,omitempty"`
+	// Delivery is the unit's delivery convention, frozen at start for the same
+	// reason: a rule change must not move the gate an instance is judged by.
+	Delivery *spec.Delivery `bson:"delivery,omitempty" json:"delivery,omitempty"`
 	// RetryOf points at the instance this one re-runs. The old row is never
 	// touched, so its history stays readable.
 	RetryOf   string     `bson:"retry_of,omitempty" json:"retry_of,omitempty"`
 	StartedAt time.Time  `bson:"started_at" json:"started_at"`
 	EndedAt   *time.Time `bson:"ended_at,omitempty" json:"ended_at,omitempty"`
+}
+
+// TaskRound is one dispatch-to-delivery attempt of a task. Round 1 is the first
+// implementation; a round is appended only when a transition re-opens a task
+// that already completed. The array is never rewritten backwards, so "第几轮"
+// and "两段耗时" survive a rework.
+type TaskRound struct {
+	Round        int        `bson:"round" json:"round"`
+	Rework       bool       `bson:"rework,omitempty" json:"rework,omitempty"`
+	StartedAt    time.Time  `bson:"started_at" json:"started_at"`
+	CausedBy     string     `bson:"caused_by,omitempty" json:"caused_by,omitempty"`
+	DispatchedAt *time.Time `bson:"dispatched_at,omitempty" json:"dispatched_at,omitempty"`
+	AckedAt      *time.Time `bson:"acked_at,omitempty" json:"acked_at,omitempty"`
+	DeliveredAt  *time.Time `bson:"delivered_at,omitempty" json:"delivered_at,omitempty"`
+	Outcome      string     `bson:"outcome,omitempty" json:"outcome,omitempty"`
 }
 
 // Task is one work item. arrivals is a set of transition ids, not a count;
@@ -163,8 +188,16 @@ type Task struct {
 	// BreachedAt records that the commitment's due date passed and the event was
 	// written once; the sweep must never emit it a second time.
 	BreachedAt *time.Time `bson:"breached_at,omitempty" json:"breached_at,omitempty"`
-	Seq        int64      `bson:"seq" json:"seq"`
-	UpdatedAt  time.Time  `bson:"updated_at" json:"updated_at"`
+	// Rounds is one row per dispatch-to-delivery attempt. It is written in the
+	// same CAS as the state, so a round and the state it describes cannot
+	// disagree. A task created before this field existed has none; read paths
+	// never fabricate one.
+	Rounds []TaskRound `bson:"rounds,omitempty" json:"rounds,omitempty"`
+	// AwaitingCause names why a task waits for a person: ack_timeout or
+	// rework_limit. Empty for every other state.
+	AwaitingCause string    `bson:"awaiting_cause,omitempty" json:"awaiting_cause,omitempty"`
+	Seq           int64     `bson:"seq" json:"seq"`
+	UpdatedAt     time.Time `bson:"updated_at" json:"updated_at"`
 }
 
 // Event is the ledger row. Its id is derived from the content, so a replay of
@@ -183,4 +216,16 @@ type Event struct {
 	At         time.Time  `bson:"at" json:"at"`
 	Applied    bool       `bson:"applied" json:"applied"`
 	AppliedAt  *time.Time `bson:"applied_at,omitempty" json:"applied_at,omitempty"`
+}
+
+// RoleAlias is the old → new answer for a renamed role. It is a table and not a
+// field on the version because an instance pinned to the old version still says
+// "dev" and must keep working.
+type RoleAlias struct {
+	OrgID string    `bson:"org_id" json:"org_id"`
+	BUID  string    `bson:"bu_id" json:"bu_id"`
+	OldID string    `bson:"old_id" json:"old_id"`
+	NewID string    `bson:"new_id" json:"new_id"`
+	Kind  string    `bson:"kind" json:"kind"`
+	At    time.Time `bson:"at" json:"at"`
 }

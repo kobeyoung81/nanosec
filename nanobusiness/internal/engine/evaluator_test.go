@@ -22,6 +22,8 @@ type fakeFacts struct {
 func (f fakeFacts) AssetRevision(asset string) int        { return f.rev[asset] }
 func (f fakeFacts) ApprovalCount(task string, _ bool) int { return f.approvals[task] }
 func (f fakeFacts) HumanSignoffs(role string) int         { return f.signoffs[role] }
+func (f fakeFacts) GateKey(semantic string) string        { return semantic }
+
 func (f fakeFacts) AssetContent(asset string) (string, bool) {
 	v, ok := f.content[asset]
 	return v, ok
@@ -143,5 +145,37 @@ func TestEvaluate_RunExitCode(t *testing.T) {
 		if v, _ := Evaluate(spec.Intent{Evaluator: c.intent}, f); v != Unknown {
 			t.Fatalf("%s: %s, want unknown", c.why, v)
 		}
+	}
+}
+
+// keyedFacts renames the report key the project uses; the evaluator must read
+// through the same mapping the gate does.
+type keyedFacts struct {
+	fakeFacts
+	keys map[string]string
+}
+
+func (f keyedFacts) GateKey(semantic string) string {
+	if k := f.keys[semantic]; k != "" {
+		return k
+	}
+	return semantic
+}
+
+func TestRunExitCode_UsesTheDeclaredKey(t *testing.T) {
+	f := keyedFacts{
+		fakeFacts: fakeFacts{content: map[string]string{"gate-report": `{"code":0}`}},
+		keys:      map[string]string{"exit_code": "code"},
+	}
+	if v, why := Evaluate(spec.Intent{Evaluator: "run_exit_code", Params: map[string]any{"asset": "gate-report", "want": "0"}}, f); v != Met {
+		t.Fatalf("verdict = %s (%s)", v, why)
+	}
+	// The literal key must no longer be readable for this project.
+	g := keyedFacts{
+		fakeFacts: fakeFacts{content: map[string]string{"gate-report": `{"exit_code":0}`}},
+		keys:      map[string]string{"exit_code": "code"},
+	}
+	if v, _ := Evaluate(spec.Intent{Evaluator: "run_exit_code", Params: map[string]any{"asset": "gate-report", "want": "0"}}, g); v != Unknown {
+		t.Fatalf("a report with the wrong key was judged %s", v)
 	}
 }

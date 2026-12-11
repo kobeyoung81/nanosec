@@ -127,9 +127,16 @@ describe('buData', () => {
     expect(legacy.ackWindowSeconds).toBe(300)
   })
 
-  it('toTaskView counts the round from attempts and keeps both asset lists', () => {
+  it('toTaskView counts rounds from the round rows and keeps both asset lists', () => {
     const view = toTaskView({
-      task: { id: 'wf1:R1', workflow_id: 'wf1', task_key: 'R1', state: 'ready', attempts: 1, updated_at: NOW.toISOString() },
+      task: {
+        id: 'wf1:R1', workflow_id: 'wf1', task_key: 'R1', state: 'ready', attempts: 1, updated_at: NOW.toISOString(),
+        rounds: [
+          { round: 1, started_at: NOW.toISOString(), delivered_at: NOW.toISOString() },
+          { round: 2, rework: true, started_at: NOW.toISOString(), caused_by: 'agent:reviewer',
+            dispatched_at: NOW.toISOString(), acked_at: NOW.toISOString() },
+        ],
+      },
       workflow: { id: 'wf1', bu_id: 'product_line_a', workflow_id: 'prd', state: 'running', started_at: NOW.toISOString() },
       task_spec: {
         id: 'R1', title: '采集需求', grant: 'role:product_owner', preset: 'review', intent: '收到 ≥ 10 条反馈',
@@ -138,6 +145,10 @@ describe('buData', () => {
       },
     })
     expect(view.round).toBe(2)
+    expect(view.rework.count).toBe(1)
+    expect(view.rework.lastBy).toBe('agent:reviewer')
+    expect(view.durations.dispatchToAckSec).toBe(0)
+    expect(view.durations.ackToDeliverSec).toBeUndefined()
     expect(view.condition).toBe('收到 ≥ 10 条反馈')
     expect(view.reads[0].note).toContain('第 2 版')
     expect(view.writes[0].asset).toBe('feedback.md')

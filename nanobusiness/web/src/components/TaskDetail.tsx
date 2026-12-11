@@ -17,6 +17,19 @@ type Draft = { type: 'inline' | 'uri' | 'artifact'; text: string; uri: string; s
 
 const EMPTY: Draft = { type: 'inline', text: '', uri: '', space: '', work: '', seq: '0' }
 
+/** formatSeconds renders a wait the panel may not have measured; a missing
+ *  sample is an em dash, never "0 秒". */
+function formatSeconds(sec: number | undefined, ctx: PanelContext): string {
+  if (sec === undefined || !Number.isFinite(sec)) return ctx.t('bu.task.none')
+  if (sec < 60) return `${Math.round(sec)} 秒`
+  const minutes = Math.floor(sec / 60)
+  const seconds = Math.round(sec % 60)
+  if (minutes < 60) return seconds ? `${minutes} 分 ${seconds} 秒` : `${minutes} 分`
+  const hours = Math.floor(minutes / 60)
+  const rest = minutes % 60
+  return rest ? `${hours} 小时 ${rest} 分` : `${hours} 小时`
+}
+
 function toLocator(draft: Draft): Locator {
   if (draft.type === 'inline') return { type: 'inline', text: draft.text.trim() }
   if (draft.type === 'uri') return { type: 'uri', uri: draft.uri.trim() }
@@ -343,6 +356,25 @@ export function TaskDetail({
               )}
             </div>
           ))}
+        </section>
+        <section data-task-block="rework" className="rounded-md border p-3">
+          <h3 className="text-xs font-semibold">{ctx.t('bu.task.rework', {
+            count: t.rework.count,
+            limit: t.rework.limit === undefined ? ctx.t('bu.task.reworkLimit') : t.rework.limit,
+          })}</h3>
+          <div className="mt-1 flex flex-col gap-0.5 text-xs text-muted-foreground">
+            <span data-task-duration="dispatchToAck">
+              {ctx.t('bu.task.duration.dispatchToAck', { value: formatSeconds(t.durations.dispatchToAckSec, ctx) })}
+            </span>
+            <span data-task-duration="ackToDeliver">
+              {ctx.t('bu.task.duration.ackToDeliver', { value: formatSeconds(t.durations.ackToDeliverSec, ctx) })}
+            </span>
+            {t.rework.lastAt && (
+              <span data-task-last-rework="">
+                {ctx.t('bu.task.lastRework', { who: t.rework.lastBy ?? '—', at: t.rework.lastAt })}
+              </span>
+            )}
+          </div>
         </section>
         <section data-task-block="condition" className="rounded-md border p-3">
           <h3 className="text-xs font-semibold">{ctx.t('bu.task.condition')}</h3>

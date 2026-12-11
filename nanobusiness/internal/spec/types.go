@@ -1,5 +1,5 @@
 // Package spec is the definition side of the module: the BusinessUnit document,
-// its Go shape, and the fourteen checks the card lists.
+// its Go shape, and the seventeen checks the card lists.
 //
 // The JSON Schema is embedded (schema.json) so a build cannot drift from the
 // published appendix without a test noticing. The Go types are deliberately
@@ -11,10 +11,11 @@ package spec
 import (
 	"bytes"
 	"encoding/json"
+	"strings"
 )
 
-// BusinessUnit is one container document. The eight fields are the whole of it:
-// anything else belongs to a workflow, a task, or the runtime.
+// BusinessUnit is one container document. The eight fields are the definition's
+// own; Delivery is the optional ninth, a project's delivery convention.
 type BusinessUnit struct {
 	ID          string      `json:"id"`
 	Name        string      `json:"name"`
@@ -24,6 +25,10 @@ type BusinessUnit struct {
 	Roles       []Role      `json:"roles"`
 	Assets      []Asset     `json:"assets"`
 	Workflows   []Workflow  `json:"workflows"`
+	// Delivery is optional: a unit that declares nothing keeps the platform
+	// default, which is byte-identical to what the engine wrote before this
+	// field existed.
+	Delivery *Delivery `json:"delivery,omitempty"`
 }
 
 // Parameter is a value the importer fills per organization.
@@ -38,15 +43,30 @@ type Parameter struct {
 
 // Role says who suits a task; grant says who may do it.
 type Role struct {
-	ID            string   `json:"id"`
-	Name          string   `json:"name"`
-	Kind          string   `json:"kind"` // human | agent
-	Description   string   `json:"description"`
-	DefaultPrompt string   `json:"default_prompt"`
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Kind        string `json:"kind"` // human | agent
+	Description string `json:"description"`
+	// Manual is "how this role does the job". It used to be DefaultPrompt: the
+	// name promised something the engine never did (it was never read) and did
+	// not say what it was for.
+	Manual string `json:"manual,omitempty"`
+	// DefaultPrompt is the old key, kept readable so definitions written before
+	// the rename keep working byte for byte. Prompt is its only reader.
+	DefaultPrompt string   `json:"default_prompt,omitempty"`
 	Models        []string `json:"models,omitempty"`
 	Skills        []string `json:"skills,omitempty"`
 	Tools         []string `json:"tools,omitempty"`
 	MCP           []string `json:"mcp,omitempty"`
+}
+
+// Prompt is the one reader of the manual: the new key first, the old one as a
+// fallback. Nothing marshals through it, so a definition's bytes never move.
+func (r Role) Prompt() string {
+	if strings.TrimSpace(r.Manual) != "" {
+		return r.Manual
+	}
+	return r.DefaultPrompt
 }
 
 // Asset is something read or produced. The definition only carries semantics:
@@ -143,6 +163,18 @@ type Task struct {
 	Assets      []Asset    `json:"assets,omitempty"`
 	Join        *Join      `json:"join,omitempty"`
 	Call        *Call      `json:"call,omitempty"`
+	// ReworkLimit is how many times this task may be sent back by a
+	// transition. nil means "not declared": nothing is capped. 0 means the first
+	// bounce goes straight to a person.
+	ReworkLimit *int `json:"rework_limit,omitempty"`
+}
+
+// ReworkCap is exported because the brake lives in the service package.
+func (t Task) ReworkCap() (limit int, capped bool) {
+	if t.ReworkLimit == nil {
+		return 0, false
+	}
+	return *t.ReworkLimit, true
 }
 
 // Commit is a due date plus who to tell when it passes.

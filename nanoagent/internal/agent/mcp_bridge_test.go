@@ -3,6 +3,8 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -299,4 +301,43 @@ func TestRefreshSeesToolDeployedBehindSameURL(t *testing.T) {
 	if !names["mcp__tools__c"] {
 		t.Fatalf("tools after refresh = %v, want mcp__tools__c", names)
 	}
+}
+
+// TestSyncLogLinePinsTheDeploymentSignals: AC-4/5 are checked in a deployed
+// container by reading the log, so the level and message of each report are the
+// contract. This test is that contract without a process.
+func TestSyncLogLinePinsTheDeploymentSignals(t *testing.T) {
+	added := SyncLogLine(SyncReport{Server: "bu", Listed: true, Count: 3, Added: []string{"task_ack"}})
+	if added.Level != slog.LevelInfo || added.Msg != "mcp: tools refreshed" {
+		t.Fatalf("change = %v %q", added.Level, added.Msg)
+	}
+	removed := SyncLogLine(SyncReport{Server: "bu", Listed: true, Count: 1, Removed: []string{"old"}})
+	if removed.Level != slog.LevelInfo || removed.Msg != "mcp: tools refreshed" {
+		t.Fatalf("removal = %v %q", removed.Level, removed.Msg)
+	}
+	recovered := SyncLogLine(SyncReport{Server: "bu", Listed: true, Recovered: true,
+		PrevErr: errors.New("connection refused")})
+	if recovered.Level != slog.LevelInfo || recovered.Msg != "mcp: reconnected" {
+		t.Fatalf("recovery = %v %q", recovered.Level, recovered.Msg)
+	}
+	if !containsArg(recovered.Args, "reason") {
+		t.Fatalf("recovery line has no reason: %v", recovered.Args)
+	}
+	quiet := SyncLogLine(SyncReport{Server: "bu", Listed: true, Count: 2})
+	if quiet.Level != slog.LevelDebug || quiet.Msg != "mcp: tools unchanged" {
+		t.Fatalf("quiet = %v %q", quiet.Level, quiet.Msg)
+	}
+	failed := SyncLogLine(SyncReport{Server: "bu", Err: errors.New("boom"), Count: 2})
+	if failed.Level != slog.LevelWarn || failed.Msg != "mcp: tool refresh failed, keeping the known list" {
+		t.Fatalf("failure = %v %q", failed.Level, failed.Msg)
+	}
+}
+
+func containsArg(args []any, key string) bool {
+	for i := 0; i+1 < len(args); i += 2 {
+		if args[i] == key {
+			return true
+		}
+	}
+	return false
 }

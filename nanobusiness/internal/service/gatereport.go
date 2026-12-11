@@ -134,9 +134,13 @@ func taskBranch(wf *store.Workflow, key string) string {
 }
 
 // branchOfTask accepts the task's own branch and a suffixed form of it (a retry
-// or a scoped name), never a sibling task's branch.
+// or a scoped name), never a sibling task's branch. The comparison ignores case:
+// git is case-sensitive, but the repository's own manual and scripts/wt.sh show
+// lowercase task ids (task/prd_delivery-i1), and refusing the spelling the
+// handbook prints would be a trap, not a safeguard.
 func branchOfTask(branch, want string) bool {
-	return branch == want || strings.HasPrefix(branch, want+"-")
+	b, w := strings.ToLower(branch), strings.ToLower(want)
+	return b == w || strings.HasPrefix(b, w+"-")
 }
 
 // taskKeyOf turns a produced_by id ("wf_1:I1") into its task key.
@@ -156,7 +160,7 @@ func short(sha string) string {
 
 // gateDecision is the judgement as a pure function: fields in, verdict out.
 // Head and PR results come from the caller, so a test never needs git or Mongo.
-func gateDecision(asset string, r *gateReport, want, wantBranch string, requiresPR bool, mode gateMode,
+func gateDecision(asset string, r *gateReport, want, wantBranch string, mode gateMode,
 	head HeadResult, headErr error, prHead HeadResult, prErr error) *GateProblem {
 	if r == nil || r.ExitCode == nil {
 		if mode == gateAuthorSubmit {
@@ -220,16 +224,13 @@ func gateDecision(asset string, r *gateReport, want, wantBranch string, requires
 			fmt.Sprintf("%s 与分支头不一致：报告对应 %s，分支头 %s", asset, short(r.Commit), short(head.SHA)),
 			map[string]any{"asset": asset, "expected": short(r.Commit), "actual": short(head.SHA)})
 	}
-	if requiresPR && strings.TrimSpace(r.PR) == "" {
-		return gateProblem("gate_report_pr_missing", "这个任务交付代码，gate-report 必须带 pr", map[string]any{"asset": asset})
-	}
+	// A PR is validated when the report carries one, never demanded: the spec
+	// has no "this task declares a PR" field, and the engineer's container has
+	// no GitHub credential, so a mandatory PR would make the gate refuse every
+	// submission it can never satisfy.
 	if pr := strings.TrimSpace(r.PR); pr != "" && mode != gateCompletion {
 		number, ok := prNumber(pr)
 		if !ok {
-			if requiresPR {
-				return gateProblem("gate_report_pr_missing",
-					"gate-report 的 pr 不是 URL 也不是编号", map[string]any{"asset": asset})
-			}
 			return gateProblem("gate_report_pr_unresolved",
 				"无法解析 PR 的提交："+pr, map[string]any{"asset": asset, "pr": pr})
 		}
@@ -376,7 +377,7 @@ func (s *Service) checkAuthorGate(ctx context.Context, wf *store.Workflow, def *
 	if n, ok := prNumber(r.PR); ok {
 		prHead, prErr = s.headResolver().PRHead(ctx, repo, n)
 	}
-	problem = gateDecision(asset, r, want, taskBranch(wf, def.ID), true, gateAuthorSubmit, head, headErr, prHead, prErr)
+	problem = gateDecision(asset, r, want, taskBranch(wf, def.ID), gateAuthorSubmit, head, headErr, prHead, prErr)
 	if problem == nil {
 		return nil
 	}
@@ -408,7 +409,7 @@ func (s *Service) checkReviewGates(ctx context.Context, wf *store.Workflow, def 
 		if !gateReportHasField(body, "commit") {
 			continue
 		}
-		wantBranch := ""
+		wantBranch := "task/" + wf.WorkflowID
 		if producedBy != "" {
 			wantBranch = taskBranch(wf, taskKeyOf(producedBy))
 		}
@@ -425,7 +426,7 @@ func (s *Service) checkReviewGates(ctx context.Context, wf *store.Workflow, def 
 		if n, ok := prNumber(r.PR); ok {
 			prHead, prErr = s.headResolver().PRHead(ctx, repo, n)
 		}
-		if problem := gateDecision(asset, r, "0", wantBranch, false, gateReadSubmit, head, headErr, prHead, prErr); problem != nil {
+		if problem := gateDecision(asset, r, "0", wantBranch, gateReadSubmit, head, headErr, prHead, prErr); problem != nil {
 			s.logRejected(problem.Code, wf, def, asset)
 			return problem
 		}
@@ -472,12 +473,12 @@ func (s *Service) blockOnStaleGates(ctx context.Context, wf *store.Workflow, wfS
 		if problem != nil || r == nil {
 			continue
 		}
-		wantBranch := ""
+		wantBranch := "task/" + wf.WorkflowID
 		if producedBy != "" {
 			wantBranch = taskBranch(wf, taskKeyOf(producedBy))
 		}
 		head, headErr := s.headResolver().Head(ctx, repo, r.Branch)
-		if problem := gateDecision(asset, r, "0", wantBranch, false, gateCompletion, head, headErr, HeadResult{}, nil); problem != nil {
+		if problem := gateDecision(asset, r, "0", wantBranch, gateCompletion, head, headErr, HeadResult{}, nil); problem != nil {
 			s.logRejected(problem.Code, wf, &def, asset)
 			return problem.Text, true
 		}

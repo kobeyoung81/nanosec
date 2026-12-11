@@ -421,6 +421,22 @@ function intentText(intent: string | { desired?: string } | undefined): string {
   return intent.desired || '—'
 }
 
+/** brakeAttribution answers who sent the task back last, and when. A task waiting
+ *  for a person because of the rework cap carries its own author; without that
+ *  the newest round's author is the previous bounce (a braked bounce appends no
+ *  round, so "last round is rework" is true and the fallback never fires). */
+function brakeAttribution(
+  task: ApiTaskDetail['task'],
+  last: { rework?: boolean; caused_by?: string; started_at?: string } | undefined,
+): { lastBy?: string; lastAt?: string } {
+  if (task.awaiting_cause === 'rework_limit') {
+    return { lastBy: task.awaiting_by, lastAt: task.awaiting_at }
+  }
+  return last?.rework
+    ? { lastBy: last?.caused_by, lastAt: last?.started_at }
+    : { lastBy: undefined, lastAt: undefined }
+}
+
 /** toTaskView maps the task detail. A read counts as satisfied when the engine
  *  already has a revision for it; the detail endpoint does not say which, so the
  *  note says what the task declares instead of claiming a state. */
@@ -469,8 +485,10 @@ export function toTaskView(detail: ApiTaskDetail): TaskView {
     rework: {
       count: Math.max(rounds.length - 1, 0),
       limit: s?.rework_limit,
-      lastBy: last?.rework ? last?.caused_by : detail.task.awaiting_by,
-      lastAt: last?.rework ? last?.started_at : detail.task.awaiting_at,
+      // A brake appends no round, so "the newest round is a rework round" stays
+      // true when the cap trips and the fallback would never run. The brake's
+      // own author wins while the task waits for a person because of it.
+      ...brakeAttribution(detail.task, last),
     },
     durations: {
       dispatchToAckSec: seconds(last?.dispatched_at, last?.acked_at),

@@ -156,6 +156,43 @@ describe('buData', () => {
     expect(view.preset).toBe('review')
   })
 
+  it('shows the brake author while the cap holds a task, not the previous bounce', () => {
+    // A braked bounce appends no round, so the newest round is still a rework
+    // round and the round's author would be the previous reviewer.
+    const view = toTaskView({
+      task: {
+        id: 'wf1:R1', workflow_id: 'wf1', task_key: 'R1', state: 'awaiting_human',
+        attempts: 3, updated_at: NOW.toISOString(), awaiting_cause: 'rework_limit',
+        awaiting_by: 'u:owner', awaiting_at: '2026-12-11T16:00:00Z',
+        rounds: [
+          { round: 1, started_at: NOW.toISOString() },
+          { round: 2, rework: true, started_at: NOW.toISOString(), caused_by: 'agent:reviewer-1' },
+          { round: 3, rework: true, started_at: NOW.toISOString(), caused_by: 'agent:reviewer-2' },
+        ],
+      },
+      workflow: { id: 'wf1', bu_id: 'bu', workflow_id: 'prd', state: 'running', started_at: NOW.toISOString() },
+      task_spec: { id: 'R1', rework_limit: 2 },
+    })
+    expect(view.rework.count).toBe(2)
+    expect(view.rework.lastBy).toBe('u:owner')
+    expect(view.rework.lastAt).toBe('2026-12-11T16:00:00Z')
+
+    // Without a brake, the newest rework round still names its own author.
+    const plain = toTaskView({
+      task: {
+        id: 'wf1:R1', workflow_id: 'wf1', task_key: 'R1', state: 'completed',
+        attempts: 3, updated_at: NOW.toISOString(),
+        rounds: [
+          { round: 1, started_at: NOW.toISOString() },
+          { round: 2, rework: true, started_at: NOW.toISOString(), caused_by: 'agent:reviewer-1' },
+        ],
+      },
+      workflow: { id: 'wf1', bu_id: 'bu', workflow_id: 'prd', state: 'completed', started_at: NOW.toISOString() },
+      task_spec: { id: 'R1', rework_limit: 2 },
+    })
+    expect(plain.rework.lastBy).toBe('agent:reviewer-1')
+  })
+
   it('toTimelineRows names the engine and keeps the cause', () => {
     const rows = toTimelineRows(
       [

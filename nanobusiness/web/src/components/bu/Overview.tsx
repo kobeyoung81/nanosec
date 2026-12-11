@@ -20,6 +20,7 @@ export type OverviewKpis = {
   inRunning: number
   inBlocked: number
   ready: number
+  awaitingHuman: number
   overdue: number
   done7d: number
 }
@@ -106,6 +107,7 @@ export function Overview({ ctx, numbers, kpis, runs, editing, unit, onOpenBindin
         <Chip id="inRunning" label={ctx.t('bu.console.kpi.inRunning')} value={kpis.inRunning} onClick={onOpenTasks} />
         <Chip id="inBlocked" label={ctx.t('bu.console.kpi.inBlocked')} value={kpis.inBlocked} tone="text-danger" onClick={onOpenTasks} />
         <Chip id="ready" label={ctx.t('bu.console.kpi.ready')} value={kpis.ready} onClick={onOpenTasks} />
+        <Chip id="awaitingHuman" label={ctx.t('bu.console.kpi.awaitingHuman')} value={kpis.awaitingHuman} tone={kpis.awaitingHuman > 0 ? 'text-danger' : ''} onClick={onOpenTasks} />
         <Chip id="overdue" label={ctx.t('bu.console.kpi.overdue')} value={kpis.overdue} tone="text-danger" onClick={onOpenTasks} />
         <Chip id="done7d" label={ctx.t('bu.console.kpi.done7d')} value={kpis.done7d} onClick={onOpenTasks} />
       </div>

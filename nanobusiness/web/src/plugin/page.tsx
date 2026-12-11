@@ -190,7 +190,7 @@ export function BusinessConsolePage({ ctx }: { ctx: PageContext }) {
     [ctx.userId],
   )
   const inboxCount = (myInbox.data?.rows ?? [])
-    .filter((r) => r.state === 'ready' || r.assignee === `u:${ctx.userId}`).length
+    .filter((r) => r.state === 'ready' || r.state === 'awaiting_human' || r.assignee === `u:${ctx.userId}`).length
   const taskCount = myTasks.data?.total ?? 0
 
   const inWindow = (iso?: string): boolean => {
@@ -807,7 +807,7 @@ export function BusinessConsolePage({ ctx }: { ctx: PageContext }) {
           className="h-8 rounded-md border bg-background px-2 text-xs"
         >
           <option value="">{ctx.t('bu.console.filterAllState')}</option>
-          {['ready', 'in_progress', 'pending', 'awaiting_review', 'completed'].map((state) => (
+          {['ready', 'in_progress', 'pending', 'assigned', 'awaiting_human', 'awaiting_review', 'completed'].map((state) => (
             <option key={state} value={state}>{ctx.t(`bu.taskState.${state}`)}</option>
           ))}
         </select>
@@ -1432,6 +1432,7 @@ export function BusinessConsolePage({ ctx }: { ctx: PageContext }) {
             inRunning: stats.data?.instances_running ?? 0,
             inBlocked: stats.data?.instances_blocked ?? 0,
             ready: stats.data?.tasks_ready ?? 0,
+            awaitingHuman: stats.data?.tasks_awaiting_human ?? 0,
             overdue: stats.data?.tasks_overdue ?? 0,
             done7d: stats.data?.tasks_completed_7d ?? 0,
           }}
@@ -1496,6 +1497,7 @@ export function BusinessConsolePage({ ctx }: { ctx: PageContext }) {
             ['inRunning', stats.data?.instances_running ?? 0],
             ['inBlocked', stats.data?.instances_blocked ?? 0],
             ['ready', stats.data?.tasks_ready ?? 0],
+            ['awaitingHuman', stats.data?.tasks_awaiting_human ?? 0],
             ['overdue', stats.data?.tasks_overdue ?? 0],
             ['done7d', stats.data?.tasks_completed_7d ?? 0],
           ] as const).map(([key, value]) => (

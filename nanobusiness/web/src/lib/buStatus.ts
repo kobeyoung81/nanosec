@@ -34,6 +34,8 @@ export type BlockCode =
   | 'outputs_missing'
   | 'intent_unknown'
   | 'commitment_breached'
+  | 'awaiting_ack'
+  | 'awaiting_human'
 
 export const BLOCK_CODES: BlockCode[] = [
   'waiting_join',
@@ -41,6 +43,8 @@ export const BLOCK_CODES: BlockCode[] = [
   'outputs_missing',
   'intent_unknown',
   'commitment_breached',
+  'awaiting_ack',
+  'awaiting_human',
 ]
 
 /** Blocked reasons are sentences; the five templates live in the locales. */
@@ -56,6 +60,8 @@ const CODE_LABELS: Record<string, string> = {
   outputs_missing: '缺产出',
   intent_unknown: '无法判定',
   commitment_breached: '超期',
+  awaiting_ack: '待接手',
+  awaiting_human: '待人工',
 }
 
 export function blockLabel(code: string): string {

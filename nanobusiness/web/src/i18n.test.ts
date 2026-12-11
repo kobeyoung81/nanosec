@@ -94,6 +94,30 @@ describe('business i18n keys', () => {
     }
   })
 
+  it('carries the handoff keys and the budget sentence', () => {
+    for (const key of [
+      'bu.block.awaiting_ack',
+      'bu.block.awaiting_human',
+      'bu.taskState.assigned',
+      'bu.taskState.awaiting_human',
+      'bu.task.redispatch',
+      'bu.task.redispatchDone',
+      'bu.task.budgetOver',
+      'bu.console.kpi.awaitingHuman',
+    ]) {
+      expect(zh[key], `zh missing ${key}`).toBeTruthy()
+      expect(en[key], `en missing ${key}`).toBeTruthy()
+    }
+    for (const key of ['bu.block.awaiting_ack', 'bu.block.awaiting_human']) {
+      expect(zh[key]).toContain('{{')
+      expect(en[key]).toContain('{{')
+    }
+    // The assignee is no longer promised an automatic redispatch: it goes to a
+    // person, and the sentence has to say so.
+    expect(zh['bu.task.assignedHint']).not.toContain('重新派发')
+    expect(zh['bu.task.assignedHint']).toContain('转人工')
+  })
+
   it('carries the digest label in both locales', () => {
     expect(zh['bu.task.assetDigest.absent']).toBe('未提供摘要')
     expect(en['bu.task.assetDigest.absent']).toBe('No summary provided')

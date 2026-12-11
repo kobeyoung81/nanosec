@@ -15,7 +15,9 @@ export type RunBucket = 'running' | 'completed' | 'cancelled'
 export type RunCounts = { running: number; completed: number; cancelled: number }
 
 export function isActionable(state: string): boolean {
-  return state === 'ready' || state === 'in_progress'
+  // A delivered task is work somebody can pick up, and a handoff is work a
+  // person is standing in front of. Both belong in the panel's actionable set.
+  return state === 'ready' || state === 'in_progress' || state === 'assigned' || state === 'awaiting_human'
 }
 
 /** pickCurrent prefers an actionable task, then the first unfinished one. */
@@ -53,7 +55,7 @@ export function runBadge(run: { state?: string; taskState?: string; code?: strin
   if (run.state === 'running' || run.state === 'blocked') {
     return {
       label: { kind: 'i18n', key: `bu.taskState.${run.taskState || 'pending'}` },
-      variant: run.code === 'blocked' ? 'danger' : 'secondary',
+      variant: run.code === 'blocked' || run.code === 'awaiting_human' ? 'danger' : 'secondary',
     }
   }
   return { label: { kind: 'raw', text: run.state ?? '' }, variant: 'secondary' }
@@ -112,6 +114,6 @@ export type TaskTone = 'current' | 'done' | 'waiting' | 'off'
 export function taskTone(state: string): TaskTone {
   if (state === 'ready' || state === 'in_progress') return 'current'
   if (state === 'completed' || state === 'skipped') return 'done'
-  if (state === 'awaiting_review' || state === 'awaiting_feedback' || state === 'waiting_child') return 'waiting'
+  if (state === 'awaiting_review' || state === 'awaiting_feedback' || state === 'waiting_child' || state === 'awaiting_human') return 'waiting'
   return 'off'
 }

@@ -132,6 +132,8 @@ export function TaskDetail({
   // writable, so "submit" follows the same three states the server uses.
   const canAck = t.state === 'assigned'
   const canWork = t.state === 'in_progress' || (t.state === 'ready' && !!t.assignee)
+  // The first dispatch is not a redispatch: five more is the whole budget.
+  const canRedispatch = t.state === 'awaiting_human' && t.dispatchAttempts - 1 < 5
   const reason = reasonText(t.block, t.description)
   const reasonLine = reason
     || (t.state === 'assigned' ? ctx.t('bu.task.assignedHint')
@@ -330,6 +332,15 @@ export function TaskDetail({
                   {locatorLabel(w.locator)}
                 </div>
               )}
+              {w.budget?.over && (
+                <div data-write-budget={w.asset} className="text-xs text-danger">
+                  {ctx.t('bu.task.budgetOver', {
+                    limit: w.budget.limit_bytes ?? w.budget.limit_lines ?? 0,
+                    actual: w.budget.actual_bytes ?? w.budget.actual_lines ?? 0,
+                    unit: w.budget.unit === 'bytes' ? '字节' : '行',
+                  })}
+                </div>
+              )}
             </div>
           ))}
         </section>
@@ -347,6 +358,18 @@ export function TaskDetail({
         >
           {reasonLine}
         </div>
+      )}
+
+      {canRedispatch && (
+        <Button
+          data-task-redispatch=""
+          variant="outline"
+          size="sm"
+          disabled={busy}
+          onClick={() => void run(() => buApi.redispatch(t.taskId), ctx.t('bu.task.redispatchDone'))}
+        >
+          {ctx.t('bu.task.redispatch')}
+        </Button>
       )}
 
       {composing && (

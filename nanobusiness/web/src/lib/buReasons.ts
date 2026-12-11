@@ -50,6 +50,18 @@ export function paramsFor(reason: BlockReason): Record<string, string> | null {
       const owner = asString(p.owner) || '负责人'
       return { hours, owner }
     }
+    case 'awaiting_ack': {
+      const attempts = asString(p.attempts) || '1'
+      return { attempts }
+    }
+    case 'awaiting_human': {
+      // Exhausted means the server sentence is the only honest one: there is no
+      // number left to put in the template.
+      if (p.exhausted) return null
+      const attempts = asString(p.attempts) || '1'
+      const remaining = asString(p.remaining)
+      return remaining ? { attempts, remaining } : null
+    }
     default:
       return null
   }

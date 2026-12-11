@@ -57,6 +57,20 @@ describe('buReasons', () => {
     expect(reasonText(undefined, '', zh)).toBe('')
   })
 
+  it('renders the two handoff codes and drops the exhausted one', () => {
+    expect(reasonText({ code: 'awaiting_ack', params: { attempts: 2 } }, '', zh))
+      .toBe('已派发，等待接手（第 2 次派发，5 分钟内）')
+    expect(reasonText({ code: 'awaiting_human', params: { attempts: 2, remaining: 4 } }, '', zh))
+      .toBe('已转人工：2 次派发无人接手，最多再重派 4 次')
+    expect(paramsFor({ code: 'awaiting_ack', params: { attempts: 2 } })).toEqual({ attempts: '2' })
+    expect(paramsFor({ code: 'awaiting_human', params: { attempts: 2, remaining: 4 } }))
+      .toEqual({ attempts: '2', remaining: '4' })
+    // Exhausted has no number to put in the template: the server sentence wins.
+    expect(paramsFor({ code: 'awaiting_human', params: { attempts: 6, remaining: 0, exhausted: true } })).toBeNull()
+    expect(reasonText({ code: 'awaiting_human', text: '已重派 5 次，请改派或结束流程', params: { exhausted: true } }, '', zh))
+      .toBe('已重派 5 次，请改派或结束流程')
+  })
+
   it('paramsFor joins several upstream tasks and several missing assets', () => {
     expect(paramsFor({ code: 'waiting_join', params: { upstream: ['T1', 'T2'] } })).toEqual({ what: 'T1、T2' })
     expect(paramsFor({ code: 'outputs_missing', params: { assets: ['a', 'b'] } })).toEqual({ asset: 'a、b' })

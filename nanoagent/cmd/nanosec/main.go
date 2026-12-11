@@ -733,18 +733,10 @@ func runAgent(userID string, bindingID int64, agentID, busURL string, readyFD in
 
 		changed := false
 		for _, r := range reports {
-			switch {
-			case len(r.Added) > 0 || len(r.Removed) > 0:
+			line := agent.SyncLogLine(r)
+			slog.Log(ctx, line.Level, line.Msg, line.Args...)
+			if len(r.Added) > 0 || len(r.Removed) > 0 {
 				changed = true
-				slog.Info("mcp: tools refreshed", "server", r.Server,
-					"added", r.Added, "removed", r.Removed, "count", r.Count)
-			case r.Recovered:
-				slog.Info("mcp: reconnected", "server", r.Server, "reason", r.PrevErr)
-			case r.Listed:
-				slog.Debug("mcp: tools unchanged", "server", r.Server, "count", r.Count)
-			default:
-				slog.Warn("mcp: tool refresh failed, keeping the known list",
-					"server", r.Server, "error", r.Err)
 			}
 		}
 		return changed

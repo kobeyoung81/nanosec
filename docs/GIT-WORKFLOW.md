@@ -88,8 +88,11 @@ approved and the checks are green.
 2. Implements, runs the gates, writes `gate-report`, pushes the branch. The
    report is inline JSON and must carry `commit` (the branch head, 40 lowercase
    hex) and `branch` — this task's own `task/<workflow>-<task>`, optionally with
-   a suffix (`-r2`, `-selfhost`); a task that writes a repo-bound asset must also
-   carry `pr`. The engine refuses a submission whose branch is not the task's
+   a suffix (`-r2`, `-selfhost`); casing does not matter, matching is
+   case-insensitive. A `pr` is checked when the report carries one (it must
+   resolve to the same commit) but is not demanded: no definition field declares
+   "this task opens a PR" yet, and an engineer's container has no GitHub
+   credential. The engine refuses a submission whose branch is not the task's
    (a green build from a sibling workflow proves nothing) and whose report does
    not match that branch head; it never compares against `develop` (a squash
    merge rewrites the sha).

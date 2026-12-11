@@ -211,6 +211,36 @@ func (b *McpBridge) SyncWithReport(ctx context.Context, servers []nanoprotocol.M
 	return adapters, reports
 }
 
+// SyncLog is one refresh report as a log record.
+type SyncLog struct {
+	Level slog.Level
+	Msg   string
+	Args  []any
+}
+
+// SyncLogLine is the one place a refresh report becomes a log line. The levels
+// and messages are the contract a deployment is checked against: a tool-set
+// change at info ("mcp: tools refreshed"), a recovery at info ("mcp:
+// reconnected") with the failure it recovered from, a quiet pass at debug, and a
+// failure at warn. Living next to the report is what makes them testable
+// without starting a process.
+func SyncLogLine(r SyncReport) SyncLog {
+	switch {
+	case len(r.Added) > 0 || len(r.Removed) > 0:
+		return SyncLog{Level: slog.LevelInfo, Msg: "mcp: tools refreshed",
+			Args: []any{"server", r.Server, "added", r.Added, "removed", r.Removed, "count", r.Count}}
+	case r.Recovered:
+		return SyncLog{Level: slog.LevelInfo, Msg: "mcp: reconnected",
+			Args: []any{"server", r.Server, "reason", r.PrevErr}}
+	case r.Listed:
+		return SyncLog{Level: slog.LevelDebug, Msg: "mcp: tools unchanged",
+			Args: []any{"server", r.Server, "count", r.Count}}
+	default:
+		return SyncLog{Level: slog.LevelWarn, Msg: "mcp: tool refresh failed, keeping the known list",
+			Args: []any{"server", r.Server, "error", r.Err}}
+	}
+}
+
 // diffToolNames returns the names added and removed between two tool sets.
 // Both are nil when nothing changed, so a caller can tell "no change" from
 // "changed" without a second flag.

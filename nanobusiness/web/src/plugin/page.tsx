@@ -32,6 +32,17 @@ type Ui = Record<string, any>
 
 const TABS = ['overview', 'workflows', 'parameters', 'assets', 'roles', 'design', 'tasks'] as const
 
+/** formatSeconds renders an average wait; undefined is "no sample", which the
+ *  caller prints as an em dash instead of a zero. */
+function formatSeconds(sec: number | undefined): string | null {
+  if (sec === undefined || !Number.isFinite(sec)) return null
+  if (sec < 60) return `${Math.round(sec)} s`
+  const minutes = Math.floor(sec / 60)
+  if (minutes < 60) return `${minutes} min`
+  const hours = Math.floor(minutes / 60)
+  return `${hours} h ${minutes % 60} min`
+}
+
 function blankTask(tasks: TaskSpec[], roles: string[]): TaskSpec {
   return {
     id: uniqueID('task', tasks.map((t) => t.id)),
@@ -1457,6 +1468,9 @@ export function BusinessConsolePage({ ctx }: { ctx: PageContext }) {
           boundRoles={boundRoles}
           onOpenBindings={openBindings}
           onOpenWorkflow={(id) => go(`?bu=${encodeURIComponent(selected.id)}&view=design&wf=${encodeURIComponent(id)}`)}
+          buId={selected.id}
+          dirty={dirty}
+          onRenamed={() => draftRes.reload()}
         />
       ) : (
         <div className="p-4 text-xs text-muted-foreground">{ctx.t('bu.console.validating')}</div>
@@ -1504,6 +1518,18 @@ export function BusinessConsolePage({ ctx }: { ctx: PageContext }) {
             <div key={key} className="flex items-center justify-between border-b border-dashed py-1.5 text-xs last:border-0">
               <span>{ctx.t(`bu.console.kpi.${key}`)}</span>
               <b className="tabular-nums">{value}</b>
+            </div>
+          ))}
+          {/* Rework and the two waits: a missing sample prints an em dash, never
+              0, because "no data" and "zero seconds" are different facts. */}
+          {([
+            ['rework7d', stats.data?.tasks_reworked_7d ?? 0],
+            ['dispatchToAck', stats.data?.dispatch_to_ack_samples ? formatSeconds(stats.data.dispatch_to_ack_avg_seconds) : null],
+            ['ackToDeliver', stats.data?.ack_to_deliver_samples ? formatSeconds(stats.data.ack_to_deliver_avg_seconds) : null],
+          ] as const).map(([key, value]) => (
+            <div key={key} data-bu-kpi={key} className="flex items-center justify-between border-b border-dashed py-1.5 text-xs last:border-0">
+              <span>{ctx.t(`bu.console.kpi.${key}`)}</span>
+              <b className="tabular-nums">{value ?? ctx.t('bu.task.none')}</b>
             </div>
           ))}
         </CardContent>

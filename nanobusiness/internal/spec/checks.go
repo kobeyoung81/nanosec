@@ -6,17 +6,28 @@ import (
 	"strings"
 )
 
-// The fourteen checks. Each returns the problems it found; an empty slice means
+// The seventeen checks. Each returns the problems it found; an empty slice means
 // the check passed. They never mutate the document.
 
+// checkShape is S-1: the required eight fields must all be there, and the only
+// key allowed on top of them is the optional delivery block. Anything else is
+// still refused — a definition has one shape, not a bag of extras.
 func checkShape(top, bu []string) []problem {
 	wantTop := []string{"business_unit"}
 	if !sameSet(top, wantTop) {
 		return []problem{{id: "top", detail: "顶层只能有 business_unit，实际: " + strings.Join(sorted(top), ",")}}
 	}
-	want := []string{"id", "name", "version", "description", "parameters", "roles", "assets", "workflows"}
-	if !sameSet(bu, want) {
-		return []problem{{id: "business_unit", detail: "八个字段必须齐全且不许多写，实际: " + strings.Join(sorted(bu), ",")}}
+	required := []string{"id", "name", "version", "description", "parameters", "roles", "assets", "workflows"}
+	optional := []string{"delivery"}
+	for _, k := range required {
+		if !contains(bu, k) {
+			return []problem{{id: "business_unit", detail: "缺少字段 " + k + "，实际: " + strings.Join(sorted(bu), ",")}}
+		}
+	}
+	for _, k := range bu {
+		if !contains(required, k) && !contains(optional, k) {
+			return []problem{{id: "business_unit", detail: "不认识字段 " + k + "（可选字段只有 delivery）"}}
+		}
 	}
 	return nil
 }
@@ -41,6 +52,13 @@ func checkContainer(bu BusinessUnit) []problem {
 		roles[r.ID] = true
 		if r.Kind != "human" && r.Kind != "agent" {
 			out = append(out, problem{r.ID, "kind 只能是 human 或 agent"})
+		}
+	}
+	for _, w := range bu.Workflows {
+		for _, t := range w.Tasks {
+			if t.ReworkLimit != nil && *t.ReworkLimit < 0 {
+				out = append(out, problem{t.ID, "rework_limit 不能为负（0 表示首次打回即转人工）"})
+			}
 		}
 	}
 	assetIDs := map[string]bool{}
@@ -73,6 +91,19 @@ func checkInstanceFields(bu BusinessUnit) []problem {
 		}
 		if len(a.LegacyFormat) > 0 {
 			out = append(out, problem{a.ID, "format 已移除，表示由绑定的 media_type 决定"})
+		}
+	}
+	out = append(out, checkDelivery(bu)...)
+	return out
+}
+
+// checkRoleManuals is B-4: keeps an agent seat from being dispatched with no
+// instructions. A human role may be silent: the person knows the job.
+func checkRoleManuals(bu BusinessUnit) []problem {
+	var out []problem
+	for _, r := range bu.Roles {
+		if r.Kind == "agent" && strings.TrimSpace(r.Prompt()) == "" {
+			out = append(out, problem{r.ID, "智能体角色的手册不得为空"})
 		}
 	}
 	return out
@@ -547,4 +578,13 @@ func sorted(in []string) []string {
 	out := append([]string{}, in...)
 	sort.Strings(out)
 	return out
+}
+
+func contains(in []string, want string) bool {
+	for _, v := range in {
+		if v == want {
+			return true
+		}
+	}
+	return false
 }

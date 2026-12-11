@@ -169,15 +169,19 @@ func (s *Service) SetAssetBindings(ctx context.Context, orgID, unitID string, ro
 	return n, nil
 }
 
-// DeleteAssetBinding removes one default.
-func (s *Service) DeleteAssetBinding(ctx context.Context, orgID, unitID, asset string) error {
+// DeleteAssetBinding removes one default. Zero rows is success: a repeat delete
+// is a no-op, which is what a retried request needs.
+func (s *Service) DeleteAssetBinding(ctx context.Context, orgID, unitID, asset string) (int64, error) {
+	if strings.TrimSpace(asset) == "" {
+		return 0, fmt.Errorf("%w: asset is required", ErrBadBody)
+	}
+	if _, err := s.Get(ctx, orgID, unitID); err != nil {
+		return 0, err
+	}
 	res, err := s.DB.Collection("bu_asset_bindings").DeleteOne(ctx,
 		bson.M{"org_id": orgID, "bu_id": unitID, "asset": asset})
 	if err != nil {
-		return err
+		return 0, err
 	}
-	if res.DeletedCount == 0 {
-		return ErrNotFound
-	}
-	return nil
+	return res.DeletedCount, nil
 }

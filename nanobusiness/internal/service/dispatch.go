@@ -49,6 +49,14 @@ func (s *Service) ackLease() time.Duration {
 	return defaultAckLease
 }
 
+// workLease is the effective silence window; zero means defaultWorkLease.
+func (s *Service) workLease() time.Duration {
+	if s.WorkLease > 0 {
+		return s.WorkLease
+	}
+	return defaultWorkLease
+}
+
 // maybeDispatch sends one ready task to the first agent bound to its seat. It is
 // idempotent: a task that already reached the bus is not posted twice.
 func (s *Service) maybeDispatch(ctx context.Context, wf *store.Workflow, key string) {
@@ -76,7 +84,8 @@ func (s *Service) maybeDispatch(ctx context.Context, wf *store.Workflow, key str
 	agentID := agents[int(task.Seq)%len(agents)]
 	attempt := task.DispatchAttempts + 1
 	msg := buildTaskMessage(wf, task, def,
-		renderTaskBrief(wf, task, def, wfSpec, s.upstreamSummaries(ctx, wf, def)), attempt, s.Now())
+		renderTaskBrief(wf, task, def, wfSpec, s.upstreamSummaries(ctx, wf, def), s.roleManual(ctx, wf.OrgID, wf.BUID, role)),
+		attempt, s.Now())
 	msg.AgentID = agentID
 	now := s.Now()
 	perr := s.Bus.PostInbound(ctx, msg)
@@ -89,6 +98,9 @@ func (s *Service) maybeDispatch(ctx context.Context, wf *store.Workflow, key str
 			// seat's budget for reaching the agent.
 			cur.DispatchAttempts++
 			cur.DispatchFailures = 0
+			if r := lastRound(cur); r != nil {
+				r.DispatchedAt = &now
+			}
 			return
 		}
 		cur.DispatchError = perr.Error()

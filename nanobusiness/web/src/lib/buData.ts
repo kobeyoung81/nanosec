@@ -213,6 +213,17 @@ export type ApiTaskDetail = {
   task: {
     id: string; workflow_id: string; task_key: string; state: string; attempts: number
     updated_at: string; lease_until?: string; assignee?: string; dispatch_attempts?: number
+    // One row per dispatch-to-delivery attempt; absent on tasks created before
+    // rounds existed, which is why the panel prints "—" instead of a zero.
+    rounds?: {
+      round: number; rework?: boolean; started_at: string; caused_by?: string
+      dispatched_at?: string; acked_at?: string; delivered_at?: string; outcome?: string
+    }[]
+    awaiting_cause?: string
+    // Who sent a braked task to a person, and when. The brake does not append a
+    // round, so the newest round's author is the previous bounce.
+    awaiting_by?: string
+    awaiting_at?: string
   }
   reason?: BlockReason
   ack_window_seconds?: number
@@ -226,6 +237,7 @@ export type ApiTaskDetail = {
     intent?: string | { desired?: string }
     reads?: { asset: string; revision?: number }[]
     writes?: { asset: string }[]
+    rework_limit?: number
   }
   asset_views?: AssetView[]
   next?: Record<string, string[]>
@@ -237,6 +249,10 @@ export type TaskView = {
   bu: string
   run: string
   round: number
+  /** How many times a transition sent this task back, and the declared cap. */
+  rework: { count: number; limit?: number; lastBy?: string; lastAt?: string }
+  /** The two waits of the newest round; undefined means "no sample". */
+  durations: { dispatchToAckSec?: number; ackToDeliverSec?: number }
   state: string
   taskId: string
   assignee?: string
@@ -258,7 +274,7 @@ export type TimelineRow = { actor: string; at: string; text: string; payload: st
 export type DefinitionTask = { key: string; title: string; role: string; output: string; state: string; intent: string }
 export type DefinitionTransition = { id: string; from: string; to: string; condition: string; gate: string }
 
-/** The fourteen checks, in card order; the service sends the ids and outcome. */
+/** The seventeen checks, in card order; the service sends the ids and outcome. */
 export const CHECK_CATALOG: Record<string, { title: string; group: string }> = {
   'S-1': { title: 'schema 结构', group: '结构' },
   'B-1': { title: '流程 / 角色唯一', group: '容器' },
@@ -405,6 +421,22 @@ function intentText(intent: string | { desired?: string } | undefined): string {
   return intent.desired || '—'
 }
 
+/** brakeAttribution answers who sent the task back last, and when. A task waiting
+ *  for a person because of the rework cap carries its own author; without that
+ *  the newest round's author is the previous bounce (a braked bounce appends no
+ *  round, so "last round is rework" is true and the fallback never fires). */
+function brakeAttribution(
+  task: ApiTaskDetail['task'],
+  last: { rework?: boolean; caused_by?: string; started_at?: string } | undefined,
+): { lastBy?: string; lastAt?: string } {
+  if (task.awaiting_cause === 'rework_limit') {
+    return { lastBy: task.awaiting_by, lastAt: task.awaiting_at }
+  }
+  return last?.rework
+    ? { lastBy: last?.caused_by, lastAt: last?.started_at }
+    : { lastBy: undefined, lastAt: undefined }
+}
+
 /** toTaskView maps the task detail. A read counts as satisfied when the engine
  *  already has a revision for it; the detail endpoint does not say which, so the
  *  note says what the task declares instead of claiming a state. */
@@ -435,12 +467,33 @@ export function toTaskView(detail: ApiTaskDetail): TaskView {
       produced: Boolean(v && v.task === detail.task.id),
     }
   })
+  const rounds = detail.task.rounds ?? []
+  const last = rounds[rounds.length - 1]
+  const seconds = (from?: string, to?: string): number | undefined => {
+    if (!from || !to) return undefined
+    const d = (new Date(to).getTime() - new Date(from).getTime()) / 1000
+    return Number.isFinite(d) && d >= 0 ? d : undefined
+  }
   return {
     key: detail.task.task_key,
     title: s?.title || detail.task.task_key,
     bu: detail.workflow.bu_id,
     run: detail.workflow.id,
-    round: (detail.task.attempts ?? 0) + 1,
+    // Round 1 is the first implementation; a task with no rounds (created before
+    // the field existed) is round 1 with an unknown rework count.
+    round: rounds.length || 1,
+    rework: {
+      count: Math.max(rounds.length - 1, 0),
+      limit: s?.rework_limit,
+      // A brake appends no round, so "the newest round is a rework round" stays
+      // true when the cap trips and the fallback would never run. The brake's
+      // own author wins while the task waits for a person because of it.
+      ...brakeAttribution(detail.task, last),
+    },
+    durations: {
+      dispatchToAckSec: seconds(last?.dispatched_at, last?.acked_at),
+      ackToDeliverSec: seconds(last?.acked_at, last?.delivered_at),
+    },
     state: detail.task.state,
     taskId: detail.task.id,
     dispatchAttempts: detail.task.dispatch_attempts ?? 0,
@@ -578,7 +631,7 @@ export function toDefinition(spec: ApiSpec | undefined): {
   return { tasks, transitions }
 }
 
-/** toCheckRows turns the service's report into the fourteen rows. A check the
+/** toCheckRows turns the service's report into the seventeen rows. A check the
  *  report does not mention is left out rather than invented. */
 export function toCheckRows(checks: ApiCheck[] | undefined): {
   rows: { id: string; title: string; group: string; level: 'pass' | 'block' | 'warn'; detail: string; hint?: string }[]

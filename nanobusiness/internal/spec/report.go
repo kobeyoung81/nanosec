@@ -66,7 +66,7 @@ func (r *Report) Failed() []string {
 // constant until the evaluator registry moves into its own package (step 6).
 const EvaluatorsVersion = "2026-11-28"
 
-// Validate parses the document and runs the fourteen checks in card order.
+// Validate parses the document and runs the seventeen checks in card order.
 func Validate(raw []byte) (*Report, error) {
 	doc, topKeys, buKeys, err := parse(raw)
 	if err != nil {
@@ -86,11 +86,12 @@ func Validate(raw []byte) (*Report, error) {
 		rep.Checks = append(rep.Checks, c)
 	}
 
-	add("S-1", Block, checkShape(topKeys, buKeys), "只允许 business_unit 一个顶层键，且八个必填字段不多不少")
+	add("S-1", Block, checkShape(topKeys, buKeys), "只允许 business_unit 一个顶层键；八个必填字段齐全，可选 delivery")
 	add("S-2", Block, checkIntentPresence(doc.BusinessUnit), "每个任务都要有 intent；每条流程要有 desired 或 acceptance")
 	add("B-1", Block, checkContainer(doc.BusinessUnit), "流程 id、角色 id 唯一；scope 只能是 unit/workflow/task")
 	add("B-2", Block, checkResolve(doc.BusinessUnit), "grant 必须解析到角色；reads/writes 必须指向已声明资产")
-	add("B-3", Block, checkInstanceFields(doc.BusinessUnit), "定义只写语义：locator 与 format 属于资产绑定")
+	add("B-3", Block, checkInstanceFields(doc.BusinessUnit), "定义只写语义：locator 与 format 属于资产绑定；交付规则只声明键名与分支模式")
+	add("B-4", Block, checkRoleManuals(doc.BusinessUnit), "智能体角色要有手册（role.manual），人类角色可空")
 	add("W-1", Block, checkRefs(doc.BusinessUnit), "转换只能指向存在的任务或 $end")
 	add("W-2", Block, checkReach(doc.BusinessUnit), "每个任务都要从初始任务可达，且流程能走到 $end")
 	add("W-3", Block, checkJoin(doc.BusinessUnit), "有 revise 入向的任务必须 join:any")

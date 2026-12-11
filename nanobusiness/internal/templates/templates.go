@@ -3,7 +3,7 @@
 //
 // They live in the binary, not in the database, so a fresh organisation has
 // something to install without an upload and without a network call. Every file
-// is validated by the same fourteen checks an imported document goes through
+// is validated by the same seventeen checks an imported document goes through
 // (see templates_test.go): a template that cannot be enabled must not be
 // offered.
 package templates

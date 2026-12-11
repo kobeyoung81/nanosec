@@ -35,6 +35,8 @@ func newAckFixture(t *testing.T) *ackFixture {
 	task := &store.Task{
 		ID: "wf_1:T1", WorkflowID: "wf_1", OrgID: "u:1", BUID: "bu", Key: "T1",
 		State: store.TaskReady, UpdatedAt: now,
+		// A task created now carries its first round; Start writes exactly this.
+		Rounds: []store.TaskRound{{Round: 1, StartedAt: now}},
 	}
 	if err := st.CreateTask(task); err != nil {
 		t.Fatal(err)

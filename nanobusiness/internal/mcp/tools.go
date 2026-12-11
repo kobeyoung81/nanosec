@@ -40,7 +40,7 @@ func obj(props map[string]any, required ...string) map[string]any {
 }
 
 // PatchOpSchema is the one object shape the authoring surface repeats; keeping it
-// in one place is what stops the twelve kinds from drifting apart.
+// in one place is what stops the fourteen kinds from drifting apart.
 func patchOpSchema() map[string]any {
 	return map[string]any{
 		"type":     "object",
@@ -50,6 +50,7 @@ func patchOpSchema() map[string]any {
 				"task.upsert", "task.delete", "transition.upsert", "transition.delete",
 				"asset.upsert", "asset.delete", "role.upsert", "role.delete",
 				"parameter.upsert", "parameter.delete", "workflow.upsert", "workflow.delete",
+				"role.rename", "delivery.set",
 			}},
 			"workflow":      map[string]any{"type": "string"},
 			"scope":         map[string]any{"type": "string", "enum": []string{"unit", "workflow", "task"}},
@@ -62,6 +63,8 @@ func patchOpSchema() map[string]any {
 			"asset_id":      map[string]any{"type": "string"},
 			"role":          map[string]any{"type": "object"},
 			"role_id":       map[string]any{"type": "string"},
+			"to":            map[string]any{"type": "string"},
+			"delivery":      map[string]any{"type": "object"},
 			"parameter":     map[string]any{"type": "object"},
 			"parameter_id":  map[string]any{"type": "string"},
 		},
@@ -79,7 +82,7 @@ func bindingSchema() map[string]any {
 	}
 }
 
-// Tools is the execution server's twelve tools, ordered look → start → work →
+// Tools is the execution server's fourteen tools, ordered look → start → work →
 // deliver.
 func Tools() []Tool {
 	str := map[string]any{"type": "string"}
@@ -88,6 +91,14 @@ func Tools() []Tool {
 			InputSchema: obj(map[string]any{"state": str})},
 		{Name: "business_unit_get", Description: "Read one business unit row: state, lineage (spec_id/spec_number), org_id, current version",
 			InputSchema: obj(map[string]any{"bu_id": str}, "bu_id")},
+		{Name: "business_unit_role_bindings", Description: "List every role -> principal binding of one unit, with the role's kind",
+			InputSchema: obj(map[string]any{"bu_id": str}, "bu_id")},
+		{Name: "business_unit_asset_bindings", Description: "List every asset binding of one unit: the addresses a new instance inherits",
+			InputSchema: obj(map[string]any{"bu_id": str}, "bu_id")},
+		{Name: "business_unit_unbind_assets", Description: "Remove asset bindings; a binding that is already gone is still success",
+			InputSchema: obj(map[string]any{
+				"bu_id": str, "assets": map[string]any{"type": "array", "items": str},
+			}, "bu_id", "assets")},
 		{Name: "workflow_list", Description: "List instances with their current task and blocked reason",
 			InputSchema: obj(map[string]any{"bu_id": str, "state": str})},
 		{Name: "workflow_start", Description: "Start an instance; pass bindings for the workflow-scope inputs it reads but never writes",
@@ -130,7 +141,7 @@ func Tools() []Tool {
 	}
 }
 
-// AuthoringTools is the editing server's thirteen tools. It stays off the default
+// AuthoringTools is the editing server's fourteen tools. It stays off the default
 // surface: a definition is a shared, versioned artefact, so editing it is a
 // grant, not a default.
 func AuthoringTools() []Tool {
@@ -153,7 +164,7 @@ func AuthoringTools() []Tool {
 				"ops":               map[string]any{"type": "array", "items": patchOpSchema()},
 				"expected_checksum": str,
 			}, "bu_id", "ops")},
-		{Name: "business_unit_check", Description: "Run the sixteen checks on the draft (or the newest version when there is no draft)",
+		{Name: "business_unit_check", Description: "Run the seventeen checks on the draft (or the newest version when there is no draft)",
 			InputSchema: obj(map[string]any{"bu_id": str}, "bu_id")},
 		{Name: "business_unit_activate", Description: "Freeze the draft into a version and make the unit active; refused while a check blocks",
 			InputSchema: obj(map[string]any{"bu_id": str}, "bu_id")},

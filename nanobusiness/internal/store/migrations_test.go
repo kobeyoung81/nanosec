@@ -27,8 +27,8 @@ func loadMigrations(t *testing.T) map[string]collection {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(files) != 8 {
-		t.Fatalf("want 8 migration files, got %d", len(files))
+	if len(files) != 9 {
+		t.Fatalf("want 9 migration files, got %d", len(files))
 	}
 	all := map[string]collection{}
 	for _, f := range files {
@@ -73,6 +73,7 @@ func TestMigrations_CoverTheCard(t *testing.T) {
 		"bu_workflow_versions", "bu_workflows", "bu_tasks",
 		"bu_assets", "bu_asset_revisions", "bu_approvals",
 		"bu_events", "bu_check_reports", "bu_subscriptions", "bu_blobs",
+		"bu_role_aliases",
 	}
 	if len(all) != len(want) {
 		t.Fatalf("want %d collections, got %d", len(want), len(all))

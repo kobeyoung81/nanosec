@@ -31,13 +31,13 @@ type briefSection struct {
 // renderTaskBrief is the paragraph the agent reads. It names the task id and says
 // that task_submit is the only way to finish, because a model that answers "done"
 // in prose leaves the task untouched.
-func renderTaskBrief(wf *store.Workflow, task *store.Task, def *spec.Task, wfSpec spec.Workflow, upstream map[string]string) string {
+func renderTaskBrief(wf *store.Workflow, task *store.Task, def *spec.Task, wfSpec spec.Workflow, upstream map[string]string, manual string) string {
 	_ = wfSpec
-	return assembleBrief(briefSections(wf, task, def, upstream), briefMaxBytes)
+	return assembleBrief(briefSections(wf, task, def, upstream, manual), briefMaxBytes)
 }
 
 // briefSections is the brief's content before it is fitted to a size.
-func briefSections(wf *store.Workflow, task *store.Task, def *spec.Task, upstream map[string]string) []briefSection {
+func briefSections(wf *store.Workflow, task *store.Task, def *spec.Task, upstream map[string]string, manual string) []briefSection {
 	title := def.Title
 	if title == "" {
 		title = def.ID
@@ -72,6 +72,18 @@ func briefSections(wf *store.Workflow, task *store.Task, def *spec.Task, upstrea
 	// expects", which is exactly what a new agent has no way to know.
 	if p := strings.TrimSpace(def.Prompt); p != "" {
 		sections = append(sections, briefSection{Title: "本任务要求", Lines: strings.Split(p, "\n"), Mandatory: true, Soft: true})
+	}
+
+	// How this role does the job. Soft, not Mandatory: a long manual may be
+	// trimmed by whole lines with an "已省略 n 行" marker, and it never eats the
+	// space the mandatory sections after it need.
+	if m := strings.TrimSpace(manual); m != "" {
+		sections = append(sections, briefSection{Title: "角色手册", Lines: strings.Split(m, "\n"), Soft: true})
+	}
+
+	// How this project delivers. One line: the brief is not a second document.
+	if wf.Delivery != nil {
+		sections = append(sections, briefSection{Title: "交付要求", Mandatory: true, Lines: []string{deliveryLine(wf.Delivery)}})
 	}
 
 	// What each upstream delivery says to its consumer. Without this the agent
@@ -228,6 +240,22 @@ func renderRedispatchNote(wf *store.Workflow, task *store.Task, def *spec.Task, 
 			cut--
 		}
 		out = out[:cut] + "…"
+	}
+	return out
+}
+
+// deliveryLine renders a unit's delivery convention as the one line the brief
+// carries. The default unit never sees this section: wf.Delivery is nil.
+func deliveryLine(d *spec.Delivery) string {
+	keys := make([]string, 0, len(d.GateKeys))
+	for semantic, key := range d.GateKeys {
+		keys = append(keys, semantic+"="+key)
+	}
+	sort.Strings(keys)
+	out := fmt.Sprintf("分支 %s（可带 - 后缀，忽略大小写）；门禁报告必含 %s",
+		d.Pattern(), strings.Join(d.Required(), "/"))
+	if len(keys) > 0 {
+		out += "；键名 " + strings.Join(keys, " ")
 	}
 	return out
 }

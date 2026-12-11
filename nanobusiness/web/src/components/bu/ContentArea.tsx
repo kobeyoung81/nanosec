@@ -47,7 +47,7 @@ type Open =
   | { kind: 'workflow'; index: number; value: WorkflowSpec; isNew: boolean }
   | null
 
-export function ContentArea({ ctx, tab, doc, onDoc, editing, onStartEdit, boundRoles, onOpenBindings, onOpenWorkflow }: {
+export function ContentArea({ ctx, tab, doc, onDoc, editing, onStartEdit, boundRoles, onOpenBindings, onOpenWorkflow, buId, dirty, onRenamed }: {
   ctx: PanelContext
   tab: ContentTab
   doc: SpecDoc
@@ -57,6 +57,9 @@ export function ContentArea({ ctx, tab, doc, onDoc, editing, onStartEdit, boundR
   boundRoles: Set<string>
   onOpenBindings: () => void
   onOpenWorkflow: (id: string) => void
+  buId?: string
+  dirty?: boolean
+  onRenamed?: () => void
 }) {
   const { Button, Badge, Card, Table, TableHeader, TableBody, TableRow, TableHead, TableCell, EmptyState } = ctx.ui as Ui
   const bu: BusinessUnitSpec = doc.business_unit
@@ -309,6 +312,7 @@ export function ContentArea({ ctx, tab, doc, onDoc, editing, onStartEdit, boundR
         <RoleForm
           key={`r:${open.isNew ? 'new' : open.index}`}
           ctx={ctx} open value={open.value} isNew={open.isNew}
+          buId={buId} dirty={dirty} onRenamed={onRenamed}
           onClose={close}
           onSave={(value) => { onDoc(open.isNew ? addRole(doc, value) : updateRole(doc, open.index, value)); close() }}
           onDelete={open.isNew ? undefined : () => remove(open.value.id, () => { onDoc(removeRole(doc, open.index)); close() })}

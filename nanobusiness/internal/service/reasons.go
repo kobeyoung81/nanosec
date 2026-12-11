@@ -113,7 +113,7 @@ func ReasonFor(t *store.Task, def *spec.Task, wf spec.Workflow, facts TaskFacts,
 			Text:   fmt.Sprintf("已派发，等待接手（第 %d 次派发，%s内）", attempts, humanDuration(facts.ackWindow())),
 		}
 	case store.TaskAwaitingHuman:
-		return awaitingHumanReason(t, facts)
+		return awaitingHumanReason(t, def, facts)
 	}
 	// Everything else is pending: either the join is not complete or the reads
 	// are not there yet.
@@ -128,8 +128,21 @@ func ReasonFor(t *store.Task, def *spec.Task, wf spec.Workflow, facts TaskFacts,
 }
 
 // awaitingHumanReason is the one sentence the panel, the MCP tool and the API
-// read: how many messages were sent, and how many a person may still send.
-func awaitingHumanReason(t *store.Task, facts TaskFacts) *BlockReason {
+// read: how many messages were sent, and how many a person may still send. A
+// task braked by the rework cap says so instead: it has plenty of dispatches
+// left and no more automatic rounds.
+func awaitingHumanReason(t *store.Task, def *spec.Task, facts TaskFacts) *BlockReason {
+	if t.AwaitingCause == store.AwaitReworkLimit {
+		rework, limit := reworkCount(t), 0
+		if def != nil && def.ReworkLimit != nil {
+			limit = *def.ReworkLimit
+		}
+		return &BlockReason{
+			Code:   store.AwaitReworkLimit,
+			Params: map[string]any{"rework": rework, "limit": limit},
+			Text:   fmt.Sprintf("返工已达上限（%d/%d），请重新派发或结束流程", rework, limit),
+		}
+	}
 	attempts := t.DispatchAttempts
 	if attempts < 1 {
 		attempts = 1
@@ -284,6 +297,8 @@ func ReasonAction(code string) string {
 	case "awaiting_ack":
 		return "确认接手"
 	case "awaiting_human":
+		return "重新派发"
+	case "rework_limit":
 		return "重新派发"
 	case "gate_report_stale":
 		return "重新出报告"

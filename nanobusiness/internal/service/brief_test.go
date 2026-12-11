@@ -55,7 +55,7 @@ func TestRenderTaskBrief_CarriesTheDefinitionAndUpstream(t *testing.T) {
 	}
 	out := renderTaskBrief(wf, task, def, spec.Workflow{}, map[string]string{
 		"requirements": "五条验收标准，见需求文档第 4 节",
-	})
+	}, "")
 
 	for _, want := range []string{
 		"本任务要求：", "只写关键决策",
@@ -93,7 +93,7 @@ func TestBrief_FixedInputsAreTheReads(t *testing.T) {
 		Writes: []spec.AssetRef{{Asset: "source"}},
 		Intent: spec.Intent{Text: "实现完成"},
 	}
-	out := renderTaskBrief(wf, task, def, spec.Workflow{}, nil)
+	out := renderTaskBrief(wf, task, def, spec.Workflow{}, nil, "")
 
 	section := out[strings.Index(out, "固定输入："):]
 	section = section[:strings.Index(section, "\n完成任务的唯一方式")]
@@ -121,7 +121,7 @@ func TestBrief_FixedInputSaysWhenItIsProducedInside(t *testing.T) {
 		Writes: []spec.AssetRef{{Asset: "brief"}},
 		Intent: spec.Intent{Text: "brief 有修订"},
 	}
-	out := renderTaskBrief(wf, &store.Task{ID: "wf_1:R2"}, def, spec.Workflow{}, nil)
+	out := renderTaskBrief(wf, &store.Task{ID: "wf_1:R2"}, def, spec.Workflow{}, nil, "")
 	if !strings.Contains(out, "- requirements：本流程内产出（先 asset_get）") {
 		t.Fatalf("brief does not say the input is produced inside:\n%s", out)
 	}
@@ -136,7 +136,7 @@ func TestBrief_LimitAndMandatorySections(t *testing.T) {
 		Writes: []spec.AssetRef{{Asset: "architecture"}},
 		Intent: spec.Intent{Text: "architecture 有修订"},
 	}
-	out := renderTaskBrief(&store.Workflow{ID: "wf", BUID: "bu", WorkflowID: "flow"}, &store.Task{ID: "wf:D1"}, short, spec.Workflow{}, map[string]string{"requirements": "要点"})
+	out := renderTaskBrief(&store.Workflow{ID: "wf", BUID: "bu", WorkflowID: "flow"}, &store.Task{ID: "wf:D1"}, short, spec.Workflow{}, map[string]string{"requirements": "要点"}, "")
 	for _, want := range []string{"【业务单元任务】", "任务已派给你", "要读：", "要写：", "完成条件：", "本任务要求：", "上游要点：", "固定输入：", "完成任务的唯一方式"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("short brief is missing %q:\n%s", want, out)
@@ -153,7 +153,7 @@ func TestBrief_LimitAndMandatorySections(t *testing.T) {
 		Writes: []spec.AssetRef{{Asset: "architecture"}},
 		Intent: spec.Intent{Text: "architecture 有修订"},
 	}
-	out = renderTaskBrief(&store.Workflow{ID: "wf", BUID: "bu", WorkflowID: "flow"}, &store.Task{ID: "wf:D1"}, long, spec.Workflow{}, nil)
+	out = renderTaskBrief(&store.Workflow{ID: "wf", BUID: "bu", WorkflowID: "flow"}, &store.Task{ID: "wf:D1"}, long, spec.Workflow{}, nil, "")
 	if len(out) > briefMaxBytes {
 		t.Fatalf("long brief is %d bytes, want <= %d", len(out), briefMaxBytes)
 	}
@@ -174,7 +174,7 @@ func TestBrief_LimitAndMandatorySections(t *testing.T) {
 		Writes: []spec.AssetRef{{Asset: "architecture"}},
 		Intent: spec.Intent{Text: "architecture 有修订"},
 	}
-	out = renderTaskBrief(&store.Workflow{ID: "wf", BUID: "bu", WorkflowID: "flow"}, &store.Task{ID: "wf:D1"}, huge, spec.Workflow{}, nil)
+	out = renderTaskBrief(&store.Workflow{ID: "wf", BUID: "bu", WorkflowID: "flow"}, &store.Task{ID: "wf:D1"}, huge, spec.Workflow{}, nil, "")
 	if len(out) <= briefMaxBytes {
 		t.Fatalf("brief is %d bytes; the mandatory section should have carried it over %d", len(out), briefMaxBytes)
 	}
@@ -203,7 +203,7 @@ func TestBrief_KeepsTheHeadingWhenASectionIsDropped(t *testing.T) {
 		AssetBindings: map[string]spec.AssetBinding{
 			"baseline-x.md": {Read: &spec.Locator{Type: "artifact", Artifact: &spec.ArtifactRef{ID: "a1"}}},
 		}}
-	out := renderTaskBrief(wf, &store.Task{ID: "wf:T1"}, def, spec.Workflow{}, map[string]string{"upstream": "要点"})
+	out := renderTaskBrief(wf, &store.Task{ID: "wf:T1"}, def, spec.Workflow{}, map[string]string{"upstream": "要点"}, "")
 
 	if len(out) > briefMaxBytes {
 		t.Fatalf("brief is %d bytes, want <= %d", len(out), briefMaxBytes)
@@ -229,7 +229,7 @@ func TestBrief_CutsThePromptByLines(t *testing.T) {
 		Writes: []spec.AssetRef{{Asset: "architecture"}},
 		Intent: spec.Intent{Text: "architecture 有修订"},
 	}
-	out := renderTaskBrief(&store.Workflow{ID: "wf", BUID: "bu", WorkflowID: "flow"}, &store.Task{ID: "wf:D1"}, def, spec.Workflow{}, nil)
+	out := renderTaskBrief(&store.Workflow{ID: "wf", BUID: "bu", WorkflowID: "flow"}, &store.Task{ID: "wf:D1"}, def, spec.Workflow{}, nil, "")
 
 	i := strings.Index(out, "（已省略 ")
 	if i < 0 {

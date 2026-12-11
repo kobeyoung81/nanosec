@@ -65,6 +65,7 @@ func (s *Store) AwaitHuman(taskID string) (*Task, error) {
 	}
 	if err := s.p.CASUpdateTask(taskID, TaskAssigned, t.Seq, func(cur *Task) {
 		cur.State = TaskAwaitingHuman
+		cur.AwaitingCause = AwaitAckTimeout
 		cur.LeaseUntil = nil
 		cur.Stalled = false
 		cur.UpdatedAt = now
@@ -95,6 +96,10 @@ func (s *Store) Reassign(taskID, who string, lease time.Duration) (*Task, error)
 		cur.DispatchError = ""
 		cur.DispatchAttempts++
 		cur.Stalled = false
+		cur.AwaitingCause, cur.AwaitingBy, cur.AwaitingAt = "", "", nil
+		if r := lastRound(cur); r != nil {
+			r.DispatchedAt = &now
+		}
 		cur.UpdatedAt = now
 	}); err != nil {
 		return nil, err
@@ -125,6 +130,9 @@ func (s *Store) Ack(taskID, who string, lease time.Duration) (*Task, error) {
 		cur.AckedAt = &now
 		cur.Attempts++
 		cur.Stalled = false
+		if r := lastRound(cur); r != nil {
+			r.AckedAt = &now
+		}
 		cur.UpdatedAt = now
 	}); err != nil {
 		return nil, err

@@ -123,6 +123,13 @@ type Stats struct {
 	// LongestBlockedSeconds is "how long has the worst instance been stuck"; the
 	// overview prints it beside the blocked count.
 	LongestBlockedSeconds int64 `json:"longest_blocked_seconds"`
+	// The rework block: how often work goes back, and the two waits that say
+	// where the time goes. A nil average means "no sample", never "0 秒".
+	Rework7d            int64    `json:"tasks_reworked_7d"`
+	DispatchToAckAvgSec *float64 `json:"dispatch_to_ack_avg_seconds,omitempty"`
+	DispatchToAckN      int64    `json:"dispatch_to_ack_samples"`
+	AckToDeliverAvgSec  *float64 `json:"ack_to_deliver_avg_seconds,omitempty"`
+	AckToDeliverN       int64    `json:"ack_to_deliver_samples"`
 }
 
 // Stats answers the overview's numbers in a handful of indexed counts.
@@ -172,7 +179,58 @@ func (s *Service) Stats(ctx context.Context, orgID, buID string) (Stats, error) 
 			out.LongestBlockedSeconds = int64(d.Seconds())
 		}
 	}
+	since := s.Now().Add(-7 * 24 * time.Hour)
+	if rows, err := s.roundRows(ctx, orgID, buID, since); err == nil {
+		sum := SummarizeRounds(rows, since, s.Now())
+		out.Rework7d, out.DispatchToAckAvgSec, out.DispatchToAckN,
+			out.AckToDeliverAvgSec, out.AckToDeliverN = sum.Rework, sum.DispatchToAckAvgSec,
+			sum.DispatchToAckN, sum.AckToDeliverAvgSec, sum.AckToDeliverN
+	}
 	return out, nil
+}
+
+// roundRows reads the rounds that started inside the window. One aggregate with
+// a $match before and after $unwind: the second match drops the rounds of a task
+// that has one recent round and older ones.
+func (s *Service) roundRows(ctx context.Context, orgID, buID string, since time.Time) ([]RoundRow, error) {
+	match := bson.M{"org_id": orgID, "rounds.started_at": bson.M{"$gte": since}}
+	if buID != "" {
+		match["bu_id"] = buID
+	}
+	cur, err := s.DB.Collection("bu_tasks").Aggregate(ctx, mongo.Pipeline{
+		{{Key: "$match", Value: match}},
+		{{Key: "$unwind", Value: "$rounds"}},
+		{{Key: "$match", Value: bson.M{"rounds.started_at": bson.M{"$gte": since}}}},
+		{{Key: "$project", Value: bson.M{"bu_id": 1, "task_id": "$_id", "rounds": 1}}},
+	})
+	if err != nil {
+		return nil, err
+	}
+	defer cur.Close(ctx)
+	var out []RoundRow
+	for cur.Next(ctx) {
+		var row struct {
+			TaskID string `bson:"task_id"`
+			BUID   string `bson:"bu_id"`
+			Round  struct {
+				Round        int        `bson:"round"`
+				Rework       bool       `bson:"rework"`
+				StartedAt    time.Time  `bson:"started_at"`
+				DispatchedAt *time.Time `bson:"dispatched_at"`
+				AckedAt      *time.Time `bson:"acked_at"`
+				DeliveredAt  *time.Time `bson:"delivered_at"`
+			} `bson:"rounds"`
+		}
+		if err := cur.Decode(&row); err != nil {
+			continue
+		}
+		out = append(out, RoundRow{
+			TaskID: row.TaskID, BUID: row.BUID, Round: row.Round.Round, Rework: row.Round.Rework,
+			StartedAt: row.Round.StartedAt, DispatchedAt: row.Round.DispatchedAt,
+			AckedAt: row.Round.AckedAt, DeliveredAt: row.Round.DeliveredAt,
+		})
+	}
+	return out, cur.Err()
 }
 
 func (s *Service) Tasks(ctx context.Context, orgID string, f store.TaskFilter) ([]TaskRow, error) {
@@ -293,6 +351,11 @@ func (s *Service) SaveBusinessDraft(ctx context.Context, orgID, buID string, raw
 	if err := docIDMatches(doc.BusinessUnit.ID, bu.SpecID, buID); err != nil {
 		return nil, err
 	}
+	// An old id is a one-way edge: re-declaring one would make the alias chain
+	// ambiguous, and a pinned instance would resolve to the wrong role.
+	if err := s.guardAliasReuse(ctx, orgID, buID, raw); err != nil {
+		return nil, err
+	}
 	sum := sha256.Sum256(raw)
 	checksum := "sha256:" + hex.EncodeToString(sum[:])
 	reportID := newID("rep")
@@ -367,6 +430,10 @@ func (s *Service) CheckDraft(ctx context.Context, orgID, buID string) (*spec.Rep
 // that an edit must not break live here: a workflow with a live instance may not
 // disappear, and a binding for an element that no longer exists is removed.
 func (s *Service) PatchDraft(ctx context.Context, orgID, buID string, ops []spec.PatchOp, expectedChecksum string) (*Draft, error) {
+	// The prune is told what this very edit still needs, derived from the ops
+	// here rather than taken as a parameter: a rename cannot delete the rows its
+	// own migration is about to copy.
+	keepRoles := keepFromOps(ops)
 	if len(ops) == 0 {
 		return nil, fmt.Errorf("%w: ops are required", ErrBadBody)
 	}
@@ -388,10 +455,26 @@ func (s *Service) PatchDraft(ctx context.Context, orgID, buID string, ops []spec
 	if err != nil {
 		return nil, err
 	}
-	if err := s.pruneBindings(ctx, orgID, buID, out); err != nil {
+	if err := s.pruneBindings(ctx, orgID, buID, out, keepRoles); err != nil {
 		return nil, err
 	}
 	return d, nil
+}
+
+// keepFromOps lists the role ids an edit must not prune. A rename removes the old
+// id from the document, but its binding rows are exactly what the caller's
+// migration copies next; pruning them first would migrate an empty set and still
+// answer 200.
+func keepFromOps(ops []spec.PatchOp) []string {
+	var out []string
+	for _, op := range ops {
+		if op.Kind == "role.rename" {
+			if from := strings.TrimSpace(op.RoleID); from != "" {
+				out = append(out, from)
+			}
+		}
+	}
+	return out
 }
 
 // guardRemovedWorkflows refuses to drop a flow that an instance is still running.
@@ -425,7 +508,7 @@ func (s *Service) guardRemovedWorkflows(ctx context.Context, orgID, buID string,
 // pruneBindings drops binding rows for assets and roles the edited definition no
 // longer declares. Without it a deleted asset keeps a stale address that nothing
 // can see or clear.
-func (s *Service) pruneBindings(ctx context.Context, orgID, buID string, raw json.RawMessage) error {
+func (s *Service) pruneBindings(ctx context.Context, orgID, buID string, raw json.RawMessage, keepRoles []string) error {
 	doc, err := spec.Decode(raw)
 	if err != nil {
 		return err
@@ -436,9 +519,20 @@ func (s *Service) pruneBindings(ctx context.Context, orgID, buID string, raw jso
 			assets = append(assets, a.ID)
 		}
 	}
-	roles := make([]string, 0, len(doc.BusinessUnit.Roles))
+	roles := make([]string, 0, len(doc.BusinessUnit.Roles)+len(keepRoles))
 	for _, r := range doc.BusinessUnit.Roles {
 		roles = append(roles, r.ID)
+	}
+	roles = append(roles, keepRoles...)
+	// A role an instance can still dispatch must survive a draft edit: its grant
+	// comes from the pinned version, and deleting the binding would leave a
+	// running task that nobody can pick up.
+	if live, err := s.liveGrants(ctx, orgID, buID); err == nil {
+		roles = append(roles, live...)
+	} else {
+		// An unreadable instance table means "do not delete roles": a stale row is
+		// better than a running instance with no seat.
+		return nil
 	}
 	if _, err := s.DB.Collection("bu_asset_bindings").DeleteMany(ctx, bson.M{
 		"org_id": orgID, "bu_id": buID, "asset": bson.M{"$nin": assets},

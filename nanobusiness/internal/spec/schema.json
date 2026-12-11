@@ -67,8 +67,7 @@
         "id",
         "name",
         "kind",
-        "description",
-        "default_prompt"
+        "description"
       ],
       "properties": {
         "id": {
@@ -86,6 +85,9 @@
         "description": {
           "type": "string"
         },
+        "manual": {
+          "type": "string"
+        },
         "default_prompt": {
           "type": "string"
         },
@@ -101,7 +103,35 @@
         "mcp": {
           "$ref": "#/$defs/stringArray"
         }
-      }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "agent"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "anyOf": [
+              {
+                "required": [
+                  "manual"
+                ]
+              },
+              {
+                "required": [
+                  "default_prompt"
+                ]
+              }
+            ]
+          }
+        }
+      ]
     },
     "assetRef": {
       "type": "object",
@@ -240,6 +270,10 @@
         },
         "guard": {
           "type": "string"
+        },
+        "rework_limit": {
+          "type": "integer",
+          "minimum": 0
         },
         "intent": {
           "type": [
@@ -426,6 +460,27 @@
           "items": {
             "$ref": "#/$defs/workflowSpec"
           }
+        },
+        "delivery": {
+          "$ref": "#/$defs/deliverySpec"
+        }
+      }
+    },
+    "deliverySpec": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "branch_pattern": {
+          "type": "string"
+        },
+        "gate_keys": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "gate_required": {
+          "$ref": "#/$defs/stringArray"
         }
       }
     },

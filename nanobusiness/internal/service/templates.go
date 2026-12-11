@@ -135,7 +135,10 @@ func (s *Service) Bindings(ctx context.Context, orgID, buID string) ([]Binding, 
 		return nil, err
 	}
 	defer cur.Close(ctx)
-	kinds, _ := s.RoleKinds(ctx, orgID, buID)
+	// The kind is read from the editable definition: after a rename the new id
+	// is not in the current version yet, and an empty kind would make the panel
+	// say "人/机" for a row that has one.
+	kinds, _ := s.roleKindsForEdit(ctx, orgID, buID)
 	out := []Binding{}
 	for cur.Next(ctx) {
 		var row Binding
@@ -171,7 +174,7 @@ func (s *Service) SetBindings(ctx context.Context, orgID, buID string, in []Bind
 	if len(in) == 0 {
 		return 0, fmt.Errorf("%w: no bindings", ErrBadBody)
 	}
-	kinds, err := s.RoleKinds(ctx, orgID, buID)
+	kinds, err := s.roleKindsForEdit(ctx, orgID, buID)
 	if err != nil {
 		return 0, err
 	}

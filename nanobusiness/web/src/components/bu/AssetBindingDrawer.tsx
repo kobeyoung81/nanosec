@@ -125,6 +125,25 @@ export function AssetBindingDrawer({
   const patch = (id: string, next: Partial<Draft>) =>
     setDrafts((prev) => ({ ...prev, [id]: { ...(prev[id] ?? EMPTY), ...next } }))
 
+  // Removing one binding is its own call, not "save with both sides empty": the
+  // save path rejects an empty row, and an explicit button is what makes the
+  // difference visible.
+  const remove = async (asset: string) => {
+    setBusy(true)
+    setNotice('')
+    try {
+      const res = await buApi.deleteAssetBinding(unitId, asset)
+      setDrafts((prev) => ({ ...prev, [asset]: { ...EMPTY } }))
+      setNotice(ctx.t('bu.binding.removed', { asset }))
+      onSaved?.()
+      void res
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : String(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const save = async () => {
     const rows: AssetBinding[] = []
     const missing: string[] = []
@@ -173,6 +192,15 @@ export function AssetBindingDrawer({
                     <div className="truncate text-xs text-muted-foreground">{a.description || a.id}</div>
                   </div>
                   {a.required && <Badge variant="danger">{ctx.t('bu.binding.required')}</Badge>}
+                  <button
+                    type="button"
+                    data-binding-remove={a.id}
+                    disabled={busy}
+                    onClick={() => void remove(a.id)}
+                    className="rounded-md border px-2 py-1 text-xs text-muted-foreground hover:text-danger disabled:opacity-50"
+                  >
+                    {ctx.t('bu.binding.remove')}
+                  </button>
                 </div>
 
                 <label className="flex items-center gap-2 text-xs">

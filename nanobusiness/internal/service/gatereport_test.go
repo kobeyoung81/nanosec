@@ -678,25 +678,24 @@ func TestBranchOwnershipIgnoresCase(t *testing.T) {
 	}
 }
 
-// A revision with no produced_by_task cannot name a task, but it still has to
-// name this workflow: the fallback is the workflow prefix, never "no check"
-// (T3 F9).
-func TestUnknownProducerUsesTheWorkflowBranch(t *testing.T) {
-	foreign := &Service{Now: time.Now, Heads: &fakeHeads{head: map[string]HeadResult{}}}
-	foreign.bodyFn = func(context.Context, string, string) (string, string, bool) {
-		return `{"exit_code":0,"commit":"` + shaA + `","branch":"task/wt-workflow"}`, "", true
-	}
-	def := &spec.Task{ID: "I2", Preset: "review", Reads: []spec.AssetRef{{Asset: "gate-report"}}}
-	if err := foreign.checkReviewGates(context.Background(), repoWorkflow(), def); gateCode(err) != "gate_report_invalid" {
-		t.Fatalf("unknown producer + foreign branch gave %v, want gate_report_invalid", err)
-	}
-
-	same := &Service{Now: time.Now, Heads: &fakeHeads{head: map[string]HeadResult{"task/flow-other": {Exists: false}}}}
-	same.bodyFn = foreign.bodyFn
-	same.bodyFn = func(context.Context, string, string) (string, string, bool) {
+// A revision with no produced_by_task cannot name a task, so it cannot prove
+// one: both readers refuse it. Accepting "any task of this workflow" would let a
+// sibling task's branch prove this seat's delivery.
+func TestUnknownProducerIsRefused(t *testing.T) {
+	svc := &Service{Now: time.Now, Heads: &fakeHeads{head: map[string]HeadResult{"task/flow-other": {Exists: true, SHA: shaA}}}}
+	svc.bodyFn = func(context.Context, string, string) (string, string, bool) {
 		return `{"exit_code":0,"commit":"` + shaA + `","branch":"task/flow-other"}`, "", true
 	}
-	if err := same.checkReviewGates(context.Background(), repoWorkflow(), def); err != nil {
-		t.Fatalf("same-workflow branch was refused: %v", err)
+	def := &spec.Task{ID: "I2", Preset: "review", Reads: []spec.AssetRef{{Asset: "gate-report"}}}
+	if err := svc.checkReviewGates(context.Background(), repoWorkflow(), def); gateCode(err) != "gate_report_invalid" {
+		t.Fatalf("review of a report with no producer gave %v, want gate_report_invalid", err)
+	}
+
+	// The same rule holds at completion time: an unprovable report blocks the end.
+	wf := repoWorkflow()
+	if _, stale := svc.blockOnStaleGates(context.Background(), wf, spec.Workflow{Tasks: []spec.Task{{
+		ID: "I1", Intent: spec.Intent{Evaluator: "run_exit_code:gate-report:0"},
+	}}}); !stale {
+		t.Fatal("completion accepted a report with no producer")
 	}
 }

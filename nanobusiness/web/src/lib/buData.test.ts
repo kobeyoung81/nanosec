@@ -127,9 +127,16 @@ describe('buData', () => {
     expect(legacy.ackWindowSeconds).toBe(300)
   })
 
-  it('toTaskView counts the round from attempts and keeps both asset lists', () => {
+  it('toTaskView counts rounds from the round rows and keeps both asset lists', () => {
     const view = toTaskView({
-      task: { id: 'wf1:R1', workflow_id: 'wf1', task_key: 'R1', state: 'ready', attempts: 1, updated_at: NOW.toISOString() },
+      task: {
+        id: 'wf1:R1', workflow_id: 'wf1', task_key: 'R1', state: 'ready', attempts: 1, updated_at: NOW.toISOString(),
+        rounds: [
+          { round: 1, started_at: NOW.toISOString(), delivered_at: NOW.toISOString() },
+          { round: 2, rework: true, started_at: NOW.toISOString(), caused_by: 'agent:reviewer',
+            dispatched_at: NOW.toISOString(), acked_at: NOW.toISOString() },
+        ],
+      },
       workflow: { id: 'wf1', bu_id: 'product_line_a', workflow_id: 'prd', state: 'running', started_at: NOW.toISOString() },
       task_spec: {
         id: 'R1', title: '采集需求', grant: 'role:product_owner', preset: 'review', intent: '收到 ≥ 10 条反馈',
@@ -138,11 +145,52 @@ describe('buData', () => {
       },
     })
     expect(view.round).toBe(2)
+    expect(view.rework.count).toBe(1)
+    expect(view.rework.lastBy).toBe('agent:reviewer')
+    expect(view.durations.dispatchToAckSec).toBe(0)
+    expect(view.durations.ackToDeliverSec).toBeUndefined()
     expect(view.condition).toBe('收到 ≥ 10 条反馈')
     expect(view.reads[0].note).toContain('第 2 版')
     expect(view.writes[0].asset).toBe('feedback.md')
     expect(view.agentView).toContain('role:product_owner')
     expect(view.preset).toBe('review')
+  })
+
+  it('shows the brake author while the cap holds a task, not the previous bounce', () => {
+    // A braked bounce appends no round, so the newest round is still a rework
+    // round and the round's author would be the previous reviewer.
+    const view = toTaskView({
+      task: {
+        id: 'wf1:R1', workflow_id: 'wf1', task_key: 'R1', state: 'awaiting_human',
+        attempts: 3, updated_at: NOW.toISOString(), awaiting_cause: 'rework_limit',
+        awaiting_by: 'u:owner', awaiting_at: '2026-12-11T16:00:00Z',
+        rounds: [
+          { round: 1, started_at: NOW.toISOString() },
+          { round: 2, rework: true, started_at: NOW.toISOString(), caused_by: 'agent:reviewer-1' },
+          { round: 3, rework: true, started_at: NOW.toISOString(), caused_by: 'agent:reviewer-2' },
+        ],
+      },
+      workflow: { id: 'wf1', bu_id: 'bu', workflow_id: 'prd', state: 'running', started_at: NOW.toISOString() },
+      task_spec: { id: 'R1', rework_limit: 2 },
+    })
+    expect(view.rework.count).toBe(2)
+    expect(view.rework.lastBy).toBe('u:owner')
+    expect(view.rework.lastAt).toBe('2026-12-11T16:00:00Z')
+
+    // Without a brake, the newest rework round still names its own author.
+    const plain = toTaskView({
+      task: {
+        id: 'wf1:R1', workflow_id: 'wf1', task_key: 'R1', state: 'completed',
+        attempts: 3, updated_at: NOW.toISOString(),
+        rounds: [
+          { round: 1, started_at: NOW.toISOString() },
+          { round: 2, rework: true, started_at: NOW.toISOString(), caused_by: 'agent:reviewer-1' },
+        ],
+      },
+      workflow: { id: 'wf1', bu_id: 'bu', workflow_id: 'prd', state: 'completed', started_at: NOW.toISOString() },
+      task_spec: { id: 'R1', rework_limit: 2 },
+    })
+    expect(plain.rework.lastBy).toBe('agent:reviewer-1')
   })
 
   it('toTimelineRows names the engine and keeps the cause', () => {

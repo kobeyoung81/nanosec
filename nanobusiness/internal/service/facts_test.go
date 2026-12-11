@@ -18,6 +18,7 @@ func (zeroFacts) HumanSignoffs(string) int                             { return 
 func (zeroFacts) EventCount(string, time.Duration, string, string) int { return 0 }
 func (zeroFacts) TaskDoneBeforeDue(string) (bool, bool)                { return false, false }
 func (zeroFacts) AssetContent(string) (string, bool)                   { return "", false }
+func (zeroFacts) GateKey(semantic string) string                       { return semantic }
 
 // TestGoalVerdict_NoEvaluatorEnds pins the compatibility rule: every shipped
 // template uses a text intent, so those instances must keep completing exactly

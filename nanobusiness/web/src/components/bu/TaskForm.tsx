@@ -94,6 +94,17 @@ export function TaskForm({ ctx, open, value, isNew, assets, roles, onClose, onSa
         </div>
         <TextArea ctx={ctx} label={ctx.t('bu.console.form.description')} value={draft.description ?? ''} onChange={(description) => patch({ description })} rows={2} />
         <TextArea ctx={ctx} label={ctx.t('bu.console.form.prompt')} value={draft.prompt ?? ''} onChange={(prompt) => patch({ prompt })} rows={2} />
+        <TextInput
+          ctx={ctx}
+          label={ctx.t('bu.console.form.reworkLimit')}
+          value={draft.rework_limit === undefined ? '' : String(draft.rework_limit)}
+          placeholder={ctx.t('bu.console.form.reworkLimitHint')}
+          mono
+          onChange={(v) => {
+            const n = Number.parseInt(v, 10)
+            patch({ rework_limit: Number.isFinite(n) && n >= 0 ? n : undefined })
+          }}
+        />
 
         <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
           {ctx.t('bu.console.form.intent')}

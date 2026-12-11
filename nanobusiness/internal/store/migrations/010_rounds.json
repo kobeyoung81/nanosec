@@ -1,0 +1,14 @@
+{
+  "collections": {
+    "bu_tasks": {
+      "indexes": [
+        {"name": "org_bu_round_started", "keys": [["org_id", 1], ["bu_id", 1], ["rounds.started_at", -1]]}
+      ]
+    },
+    "bu_role_aliases": {
+      "indexes": [
+        {"name": "org_bu_old", "keys": [["org_id", 1], ["bu_id", 1], ["old_id", 1]], "unique": true}
+      ]
+    }
+  }
+}

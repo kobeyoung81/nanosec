@@ -245,5 +245,24 @@ func cloneTask(t *Task) *Task {
 			cp.ReadsPinned[k] = v
 		}
 	}
+	if t.Rounds != nil {
+		cp.Rounds = make([]TaskRound, len(t.Rounds))
+		for i, r := range t.Rounds {
+			cp.Rounds[i] = r
+			cp.Rounds[i].DispatchedAt = cloneTime(r.DispatchedAt)
+			cp.Rounds[i].AckedAt = cloneTime(r.AckedAt)
+			cp.Rounds[i].DeliveredAt = cloneTime(r.DeliveredAt)
+		}
+	}
 	return &cp
+}
+
+// cloneTime copies the value a round's timestamp points at: the slice element is
+// a value, so a shared pointer would let a test mutate the stored row.
+func cloneTime(in *time.Time) *time.Time {
+	if in == nil {
+		return nil
+	}
+	out := *in
+	return &out
 }

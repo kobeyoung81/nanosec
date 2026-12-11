@@ -38,6 +38,9 @@ type Facts interface {
 	// bytes, not only the counter. ok is false when the newest revision has no
 	// inline body, which makes the verdict unknown rather than a pass.
 	AssetContent(asset string) (string, bool)
+	// GateKey answers the report key a semantic name maps to, so an evaluator
+	// never carries a project's key name.
+	GateKey(semantic string) string
 }
 
 // Evaluator is one registered evaluator: an id and a function over facts.
@@ -177,16 +180,20 @@ func Registry() map[string]Evaluator {
 				if !ok {
 					return Unknown, "asset " + asset + " has no inline body"
 				}
-				var body struct {
-					ExitCode *int `json:"exit_code"`
+				var body map[string]json.RawMessage
+				if err := json.Unmarshal([]byte(content), &body); err != nil {
+					return Unknown, "asset " + asset + " is not a gate report"
 				}
-				if err := json.Unmarshal([]byte(content), &body); err != nil || body.ExitCode == nil {
-					return Unknown, "asset " + asset + " is not a gate report with exit_code"
+				key := f.GateKey("exit_code")
+				raw, present := body[key]
+				var code int
+				if !present || json.Unmarshal(raw, &code) != nil {
+					return Unknown, "asset " + asset + " is not a gate report with " + key
 				}
-				if strconv.Itoa(*body.ExitCode) == want {
+				if strconv.Itoa(code) == want {
 					return Met, ""
 				}
-				return NotMet, fmt.Sprintf("exit_code is %d, want %s", *body.ExitCode, want)
+				return NotMet, fmt.Sprintf("%s is %d, want %s", key, code, want)
 			},
 		},
 	}

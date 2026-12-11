@@ -72,6 +72,12 @@ func TestExtraGateKeys_OnlyDeclaredExtras(t *testing.T) {
 	if missing := extraGateKeys(present, spec.DefaultGateRequired()); len(missing) != 0 {
 		t.Fatalf("the default three were reported missing: %v", missing)
 	}
+	// A report that lacks a built-in key is refused by its own dedicated code
+	// before this runs; the exclusion is what keeps that code set unchanged.
+	partial := presentKeys(`{"exit_code":0}`)
+	if missing := extraGateKeys(partial, spec.DefaultGateRequired()); len(missing) != 0 {
+		t.Fatalf("a built-in key was reported as a missing extra: %v", missing)
+	}
 	req := append(spec.DefaultGateRequired(), "mutants")
 	missing := extraGateKeys(present, req)
 	if len(missing) != 1 || missing[0] != "mutants" {

@@ -146,3 +146,157 @@ func TestMcpBridgeRelistsToolsOnReconcile(t *testing.T) {
 		t.Fatalf("second sync returned %d tools, want 2 (the list was not refreshed)", len(tools))
 	}
 }
+
+// fakeToolsServer serves an MCP handshake whose tool list can change while the
+// server keeps the same URL: exactly the deployment case the refresh exists for.
+type fakeToolsServer struct {
+	mu       sync.Mutex
+	tools    []string
+	failList bool
+}
+
+func (f *fakeToolsServer) setTools(tools ...string) {
+	f.mu.Lock()
+	f.tools = append([]string(nil), tools...)
+	f.mu.Unlock()
+}
+
+func (f *fakeToolsServer) setFail(fail bool) {
+	f.mu.Lock()
+	f.failList = fail
+	f.mu.Unlock()
+}
+
+func (f *fakeToolsServer) handler() http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			ID     json.RawMessage `json:"id"`
+			Method string          `json:"method"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		if len(req.ID) == 0 {
+			w.WriteHeader(http.StatusAccepted)
+			return
+		}
+		f.mu.Lock()
+		tools, fail := f.tools, f.failList
+		f.mu.Unlock()
+		if req.Method == "tools/list" && fail {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		result := any(map[string]any{})
+		switch req.Method {
+		case "initialize":
+			result = map[string]any{
+				"protocolVersion": "2025-03-26",
+				"capabilities":    map[string]any{"tools": map[string]any{}},
+				"serverInfo":      map[string]any{"name": "fake", "version": "1"},
+			}
+		case "tools/list":
+			list := make([]map[string]any, 0, len(tools))
+			for _, name := range tools {
+				list = append(list, map[string]any{"name": name})
+			}
+			result = map[string]any{"tools": list}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": req.ID, "result": result})
+	}
+}
+
+func (f *fakeToolsServer) defs(url string) []nanoprotocol.McpServerDef {
+	return []nanoprotocol.McpServerDef{{ID: "tools", Transport: "http", URL: url}}
+}
+
+// TestSyncReportsToolChanges: a second pass that sees one more tool says so,
+// and says "no change" as nil rather than an empty slice.
+func TestSyncReportsToolChanges(t *testing.T) {
+	fake := &fakeToolsServer{tools: []string{"a", "b"}}
+	srv := httptest.NewServer(fake.handler())
+	defer srv.Close()
+
+	bridge := NewMcpBridge("", "", "")
+	if _, reports := bridge.SyncWithReport(context.Background(), fake.defs(srv.URL)); len(reports) != 1 {
+		t.Fatalf("got %d reports, want 1", len(reports))
+	} else if !reports[0].Listed || reports[0].Count != 2 || len(reports[0].Added) != 2 {
+		t.Fatalf("first pass report = %+v", reports[0])
+	}
+
+	fake.setTools("a", "b", "c")
+	tools, reports := bridge.SyncWithReport(context.Background(), fake.defs(srv.URL))
+	if len(tools) != 3 {
+		t.Fatalf("got %d tools, want 3", len(tools))
+	}
+	if len(reports) != 1 {
+		t.Fatalf("got %d reports, want 1", len(reports))
+	}
+	r := reports[0]
+	if !r.Listed || r.Count != 3 {
+		t.Fatalf("report = %+v", r)
+	}
+	if len(r.Added) != 1 || r.Added[0] != "c" {
+		t.Fatalf("added = %v, want [c]", r.Added)
+	}
+	if r.Removed != nil {
+		t.Fatalf("removed = %v, want nil", r.Removed)
+	}
+
+	// Nothing changed: both lists stay nil so a caller can tell the difference.
+	_, reports = bridge.SyncWithReport(context.Background(), fake.defs(srv.URL))
+	if r := reports[0]; r.Added != nil || r.Removed != nil {
+		t.Fatalf("unchanged pass reported added=%v removed=%v", r.Added, r.Removed)
+	}
+}
+
+// TestSyncKeepsOldToolsOnListFailure: a listing failure keeps the known tools
+// and reports the error; the next success reports the recovery.
+func TestSyncKeepsOldToolsOnListFailure(t *testing.T) {
+	fake := &fakeToolsServer{tools: []string{"a", "b"}}
+	srv := httptest.NewServer(fake.handler())
+	defer srv.Close()
+
+	bridge := NewMcpBridge("", "", "")
+	bridge.Sync(context.Background(), fake.defs(srv.URL))
+
+	fake.setFail(true)
+	tools, reports := bridge.SyncWithReport(context.Background(), fake.defs(srv.URL))
+	if len(tools) != 2 {
+		t.Fatalf("got %d tools, want the 2 known ones", len(tools))
+	}
+	r := reports[0]
+	if r.Listed || r.Err == nil || r.Count != 2 || r.Recovered {
+		t.Fatalf("failed pass report = %+v", r)
+	}
+
+	fake.setFail(false)
+	_, reports = bridge.SyncWithReport(context.Background(), fake.defs(srv.URL))
+	r = reports[0]
+	if !r.Listed || !r.Recovered || r.PrevErr == nil {
+		t.Fatalf("recovered pass report = %+v", r)
+	}
+}
+
+// TestRefreshSeesToolDeployedBehindSameURL is the AC-1 minimum: the URL does
+// not change, the tool appears, one pass is enough.
+func TestRefreshSeesToolDeployedBehindSameURL(t *testing.T) {
+	fake := &fakeToolsServer{tools: []string{"a", "b"}}
+	srv := httptest.NewServer(fake.handler())
+	defer srv.Close()
+
+	bridge := NewMcpBridge("", "", "")
+	bridge.Sync(context.Background(), fake.defs(srv.URL))
+
+	fake.setTools("a", "b", "c")
+	tools, _ := bridge.SyncWithReport(context.Background(), fake.defs(srv.URL))
+	names := map[string]bool{}
+	for _, tl := range tools {
+		names[tl.Name()] = true
+	}
+	if !names["mcp__tools__c"] {
+		t.Fatalf("tools after refresh = %v, want mcp__tools__c", names)
+	}
+}

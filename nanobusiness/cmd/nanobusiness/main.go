@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/kobeyoung81/nanosec/nanobusiness/internal/api"
+	"github.com/kobeyoung81/nanosec/nanobusiness/internal/buildinfo"
 	"github.com/kobeyoung81/nanosec/nanobusiness/internal/config"
 	"github.com/kobeyoung81/nanosec/nanobusiness/internal/dispatch"
 	"github.com/kobeyoung81/nanosec/nanobusiness/internal/engine"
@@ -80,7 +81,7 @@ func run(args []string) int {
 		fmt.Fprintf(os.Stderr, "%s: not implemented yet (step 5 onwards)\n", cmd)
 		return exitUsage
 	case "version":
-		fmt.Println("nanobusiness 0.1.0")
+		fmt.Println("nanobusiness " + buildinfo.ID())
 		return exitOK
 	default:
 		fmt.Fprintf(os.Stderr, "unknown subcommand %q\n", cmd)
@@ -478,10 +479,25 @@ func serve() int {
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
+	if svc != nil {
+		svc.AckLease = cfg.AckLease
+	}
+	if cfg.AckLeaseFallback {
+		log.Warn("NANOSEC_BUSINESS_ACK_LEASE is unreadable, using the default",
+			"ack_lease", cfg.AckLease)
+	}
+	if cfg.AckLease < 30*time.Second {
+		log.Warn("a receipt window under 30s will hand tasks back in normal use",
+			"ack_lease", cfg.AckLease)
+	}
+	if !service.GitAvailable() {
+		log.Warn("gate: git unavailable, gate reports will block")
+	}
+
 	log.Info("business module starting",
 		"addr", cfg.Addr, "enabled", cfg.Enabled,
 		"tick", cfg.Tick, "workers", cfg.Workers,
-		"lease", cfg.Lease, "max_spec_bytes", cfg.MaxSpecBytes,
+		"ack_lease", cfg.AckLease, "max_spec_bytes", cfg.MaxSpecBytes,
 		"mongo_configured", cfg.MongoURI != "")
 
 	errCh := make(chan error, 1)

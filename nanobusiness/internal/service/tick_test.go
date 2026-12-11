@@ -41,7 +41,7 @@ func expireReceipt(t *testing.T, f *ackFixture) {
 // message delivered, receipt clock running.
 func dispatchedOnce(t *testing.T, f *ackFixture) {
 	t.Helper()
-	if _, err := f.st.Assign("wf_1:T1", "agent:a", ackLease); err != nil {
+	if _, err := f.st.Assign("wf_1:T1", "agent:a", defaultAckLease); err != nil {
 		t.Fatal(err)
 	}
 	task, _ := f.st.LoadTask("wf_1:T1")

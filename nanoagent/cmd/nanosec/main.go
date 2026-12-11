@@ -13,7 +13,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/kobeyoung81/nanosec/nanoprotocol"
 	"github.com/kobeyoung81/nanosec/nanoagent/internal/agent"
 	"github.com/kobeyoung81/nanosec/nanoagent/internal/agentadmin"
 	"github.com/kobeyoung81/nanosec/nanoagent/internal/capability"
@@ -28,6 +27,7 @@ import (
 	"github.com/kobeyoung81/nanosec/nanoagent/internal/skill"
 	"github.com/kobeyoung81/nanosec/nanoagent/internal/tool"
 	"github.com/kobeyoung81/nanosec/nanoagent/internal/workspace"
+	"github.com/kobeyoung81/nanosec/nanoprotocol"
 	"github.com/spf13/cobra"
 )
 
@@ -698,6 +698,62 @@ func runAgent(userID string, bindingID int64, agentID, busURL string, readyFD in
 	// MCP bridge owns stdio/http server connections for this agent.
 	mcpBridge := agent.NewMcpBridge(record.ID, agentHome, sharedWS)
 
+	// unionDefs is the MCP server set the last capability rebuild resolved. The
+	// tool refresh re-lists exactly these: a deployment changes tools, not
+	// bindings, so the set is stable between rebuilds.
+	var unionDefs []nanoprotocol.McpServerDef
+
+	// applyMcpTools re-lists the given servers, rebuilds the registry and
+	// republishes the tool set. It is the only place that swaps tools, so the
+	// rebuild path and the refresh path cannot drift. Returns whether the tool
+	// set changed.
+	applyMcpTools := func(ctx context.Context, defs []nanoprotocol.McpServerDef) bool {
+		adapters, reports := mcpBridge.SyncWithReport(ctx, defs)
+		nextMcpTools := map[string][]tool.Tool{}
+		for _, mcpTool := range adapters {
+			if mt, ok := mcpTool.(*tool.McpTool); ok {
+				nextMcpTools[mt.ServerID] = append(nextMcpTools[mt.ServerID], mcpTool)
+			}
+		}
+		mcpToolsByServer = nextMcpTools
+
+		// Register every builtin tool; per-definition enablement filters what
+		// each definition may use (builtin allowlist + MCP server set).
+		reg := buildTools(agentHome, sharedWS, nil)
+		builtinNames := reg.Names()
+		mcpServerByTool := map[string]string{}
+		for srv, srvTools := range mcpToolsByServer {
+			for _, t := range srvTools {
+				mcpServerByTool[t.Name()] = srv
+				reg.Register(t)
+			}
+		}
+		ag.ApplyTools(reg.Snapshot())
+		ag.SetToolProvenance(builtinNames, mcpServerByTool)
+
+		changed := false
+		for _, r := range reports {
+			switch {
+			case len(r.Added) > 0 || len(r.Removed) > 0:
+				changed = true
+				slog.Info("mcp: tools refreshed", "server", r.Server,
+					"added", r.Added, "removed", r.Removed, "count", r.Count)
+			case r.Recovered:
+				slog.Info("mcp: reconnected", "server", r.Server, "reason", r.PrevErr)
+			case r.Listed:
+				slog.Debug("mcp: tools unchanged", "server", r.Server, "count", r.Count)
+			default:
+				slog.Warn("mcp: tool refresh failed, keeping the known list",
+					"server", r.Server, "error", r.Err)
+			}
+		}
+		// Surface per-server MCP connection state to the portal.
+		if st, merr := json.Marshal(mcpBridge.Status()); merr == nil {
+			ag.EmitStatus("mcp_status", string(st))
+		}
+		return changed
+	}
+
 	// rebuildCapabilities fetches a consolidated snapshot (agent record +
 	// config + capability catalog + model catalog) in one round trip and
 	// atomically applies it: model/provider swap, settings, registry swap + MCP
@@ -747,38 +803,13 @@ func runAgent(userID string, bindingID int64, agentID, busURL string, readyFD in
 				union[srv] = true
 			}
 		}
-		unionDefs := make([]nanoprotocol.McpServerDef, 0, len(union))
+		unionDefs = make([]nanoprotocol.McpServerDef, 0, len(union))
 		for _, m := range snap.Capabilities.McpServers {
 			if union[m.ID] {
 				unionDefs = append(unionDefs, m)
 			}
 		}
-		nextMcpTools := map[string][]tool.Tool{}
-		for _, mcpTool := range mcpBridge.Sync(ctx, unionDefs) {
-			if mt, ok := mcpTool.(*tool.McpTool); ok {
-				nextMcpTools[mt.ServerID] = append(nextMcpTools[mt.ServerID], mcpTool)
-			}
-		}
-		mcpToolsByServer = nextMcpTools
-
-		// Register every builtin tool; per-definition enablement filters what
-		// each definition may use (builtin allowlist + MCP server set).
-		reg := buildTools(agentHome, sharedWS, nil)
-		builtinNames := reg.Names()
-		mcpServerByTool := map[string]string{}
-		for srv, srvTools := range mcpToolsByServer {
-			for _, t := range srvTools {
-				mcpServerByTool[t.Name()] = srv
-				reg.Register(t)
-			}
-		}
-		ag.ApplyTools(reg.Snapshot())
-		ag.SetToolProvenance(builtinNames, mcpServerByTool)
-
-		// Surface per-server MCP connection state to the portal.
-		if st, merr := json.Marshal(mcpBridge.Status()); merr == nil {
-			ag.EmitStatus("mcp_status", string(st))
-		}
+		applyMcpTools(ctx, unionDefs)
 		mcpToolCount := 0
 		for _, tools := range mcpToolsByServer {
 			mcpToolCount += len(tools)
@@ -794,6 +825,19 @@ func runAgent(userID string, bindingID int64, agentID, busURL string, readyFD in
 		return nil
 	}
 	ag.SetCapabilityRebuilder(rebuildCapabilities)
+
+	// The narrow refresh: re-list the same servers and swap the tool table.
+	// Nothing else (model, prompt, skills) is touched, so it is safe at any
+	// idle point; ApplyTools only ever runs between turns.
+	refreshMcpTools := func(ctx context.Context) error {
+		if len(unionDefs) == 0 {
+			return nil
+		}
+		applyMcpTools(ctx, unionDefs)
+		return nil
+	}
+	ag.SetToolRefresher(refreshMcpTools)
+	ag.SetMcpRefreshInterval(config.ResolveMcpRefresh(""))
 
 	// Apply initial capability state before the loop starts.
 	{

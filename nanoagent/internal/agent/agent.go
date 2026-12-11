@@ -13,14 +13,14 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/kobeyoung81/nanosec/nanoprotocol"
+	"github.com/google/uuid"
 	"github.com/kobeyoung81/nanosec/nanoagent/internal/config"
 	"github.com/kobeyoung81/nanosec/nanoagent/internal/messageid"
 	"github.com/kobeyoung81/nanosec/nanoagent/internal/provider"
 	"github.com/kobeyoung81/nanosec/nanoagent/internal/question"
 	"github.com/kobeyoung81/nanosec/nanoagent/internal/session"
 	"github.com/kobeyoung81/nanosec/nanoagent/internal/tool"
-	"github.com/google/uuid"
+	"github.com/kobeyoung81/nanosec/nanoprotocol"
 )
 
 // Polling cadence. The socket turns the poll into a safety net for a notice
@@ -198,6 +198,16 @@ type Agent struct {
 	inFlight      atomic.Int64
 	reloadMu      sync.Mutex
 	pendingChange *nanoprotocol.ConfigChange
+
+	// MCP tool refresh: a deployment can add tools without changing any binding,
+	// so nothing triggers a capability rebuild. refreshEvery is the interval in
+	// nanoseconds (0 = off); lastRefresh is unixnano of the last completed pass;
+	// pendingTools records a tick that found the agent busy.
+	refreshEvery atomic.Int64
+	lastRefresh  atomic.Int64
+	pendingTools atomic.Bool
+	toolRefresh  func(ctx context.Context) error // guarded by mu
+	nowFn        func() time.Time                // nil = time.Now; tests set it
 
 	// permMu guards permissions, the resolved allow/ask/deny rules from the
 	// agent type + per-agent overrides.
@@ -1083,6 +1093,15 @@ func (a *Agent) Run(ctx context.Context) error {
 	// only way to learn about work and keeps the old cadence.
 	ticker := time.NewTicker(a.pollInterval())
 	defer ticker.Stop()
+
+	// The tool refresh runs on its own cadence: a deployment adds MCP tools
+	// without touching any binding, so the capability-change path never fires.
+	var refreshC <-chan time.Time
+	if d := a.refreshInterval(); d > 0 {
+		rt := time.NewTicker(d)
+		defer rt.Stop()
+		refreshC = rt.C
+	}
 	ready := a.inboundReady()
 
 	changeCh := a.busClient.ConfigChanges()
@@ -1095,6 +1114,12 @@ func (a *Agent) Run(ctx context.Context) error {
 			// A push says a message is waiting: claim it now instead of at the
 			// next tick. The tick keeps its period, so this cannot starve it.
 			ticker.Reset(time.Millisecond)
+		case <-refreshC:
+			if a.inFlight.Load() > 0 {
+				a.pendingTools.Store(true)
+				continue
+			}
+			_ = a.RefreshMcpTools(ctx)
 		case change, ok := <-changeCh:
 			if !ok {
 				changeCh = nil
@@ -1212,6 +1237,7 @@ func (a *Agent) processMessageSerialized(ctx context.Context, msg *nanoprotocol.
 		slog.Error("process message failed", "session", msg.SessionID, "error", err)
 	}
 	a.tryApplyPending(ctx)
+	a.tryApplyToolRefresh(ctx)
 	// A stopped turn must not start the messages that were waiting for it: the
 	// reader asked for silence, and each one would have become a fresh turn.
 	if turnCtx.Err() != nil {
@@ -1314,6 +1340,80 @@ func (a *Agent) tryApplyPending(ctx context.Context) {
 	a.pendingChange = nil
 	a.reloadMu.Unlock()
 	a.applyChange(ctx, *c)
+}
+
+// toolRefreshTimeout bounds one refresh pass: re-listing is a small call, and a
+// hung server must not hold the idle window.
+const toolRefreshTimeout = 5 * time.Second
+
+// SetToolRefresher installs the narrow refresh: re-list MCP tools and swap the
+// registry, nothing else. Installed once at startup.
+func (a *Agent) SetToolRefresher(fn func(ctx context.Context) error) {
+	a.mu.Lock()
+	a.toolRefresh = fn
+	a.mu.Unlock()
+}
+
+// SetMcpRefreshInterval sets how often an idle agent re-lists MCP tools.
+// Zero (or negative) disables the ticker; a refresh already pending still runs.
+func (a *Agent) SetMcpRefreshInterval(d time.Duration) {
+	if d < 0 {
+		d = 0
+	}
+	a.refreshEvery.Store(int64(d))
+}
+
+// RefreshMcpTools runs the installed refresher now. The caller guarantees the
+// agent is idle; the exported form is for tests and the startup path.
+func (a *Agent) RefreshMcpTools(ctx context.Context) error {
+	a.mu.Lock()
+	fn := a.toolRefresh
+	a.mu.Unlock()
+	if fn == nil {
+		return nil
+	}
+	if a.inFlight.Load() > 0 {
+		a.pendingTools.Store(true)
+		return nil
+	}
+	a.pendingTools.Store(false)
+	rctx, cancel := context.WithTimeout(ctx, toolRefreshTimeout)
+	defer cancel()
+	err := fn(rctx)
+	a.lastRefresh.Store(a.now().UnixNano())
+	if err != nil {
+		slog.Warn("mcp: tool refresh pass failed", "error", err)
+	}
+	return err
+}
+
+// tryApplyToolRefresh runs at the turn end: a tick that found the agent busy is
+// pending, and an interval may have elapsed during a long turn.
+func (a *Agent) tryApplyToolRefresh(ctx context.Context) {
+	d := a.refreshInterval()
+	if d <= 0 && !a.pendingTools.Load() { // 0 disables unless a tick already deferred
+		return
+	}
+	if a.inFlight.Load() > 0 {
+		return
+	}
+	if !a.pendingTools.Load() {
+		if last := a.lastRefresh.Load(); last != 0 &&
+			a.now().Sub(time.Unix(0, last)) < d {
+			return
+		}
+	}
+	_ = a.RefreshMcpTools(ctx)
+}
+
+func (a *Agent) refreshInterval() time.Duration { return time.Duration(a.refreshEvery.Load()) }
+
+// now is the clock the interval is measured against; tests replace it.
+func (a *Agent) now() time.Time {
+	if a.nowFn != nil {
+		return a.nowFn()
+	}
+	return time.Now()
 }
 
 func (a *Agent) applyChange(ctx context.Context, change nanoprotocol.ConfigChange) {

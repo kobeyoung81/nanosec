@@ -1914,8 +1914,10 @@
       "outputs_missing": "还差 {{asset}} 未提交",
       "intent_unknown": "无法判定：缺少 {{evidence}}",
       "commitment_breached": "已超期 {{hours}} 小时，已通知 {{owner}}",
-      "awaiting_ack": "已派发，等待接手（第 {{attempts}} 次派发，5 分钟内）",
-      "awaiting_human": "已转人工：{{attempts}} 次派发无人接手，最多再重派 {{remaining}} 次"
+      "awaiting_ack": "已派发，等待接手（第 {{attempts}} 次派发，{{window}}内）",
+      "awaiting_human": "已转人工：{{window}}内无人接手（第 {{attempts}} 次派发），最多再重派 {{remaining}} 次",
+      "gate_report_stale": "{{asset}} 与分支头不一致：报告对应 {{expected}}，分支头 {{actual}}",
+      "gate_report_invalid": "{{asset}} 不是合格的门禁报告（缺 commit 或格式不对）"
     },
     "console": {
       "publishMissing": "先绑定这些角色：{{roles}}",
@@ -2266,7 +2268,7 @@
       "writes": "要写",
       "noWrites": "这一步不要求产出",
       "condition": "完成条件",
-      "assignedHint": "已派发，等待接手 · 5 分钟内未接手将转人工",
+      "assignedHint": "已派发，等待接手 · {{window}}内未接手将转人工",
       "redispatch": "重新派发",
       "redispatchDone": "已重新派发，等待接手",
       "budgetOver": "超出预算：{{actual}} / {{limit}} {{unit}}",
@@ -2364,9 +2366,9 @@
       "pickType": "选择类型"
     },
     "unit": {
-      "rename": "重命名",
-      "renameSave": "保存",
-      "nameHint": "这是定义名称；单元的显示名在单元头部重命名"
+      "second": "秒",
+      "minute": "分钟",
+      "hour": "小时"
     }
   }
 }

@@ -75,7 +75,7 @@ func (s *Service) Redispatch(ctx context.Context, orgID, taskID, actor string) (
 		s.noteDispatchFailure(ctx, taskID, t.Seq, perr)
 		return nil, ErrDispatchFailed
 	}
-	if _, err := s.Store.Reassign(taskID, PrincipalAgent+next, ackLease); err != nil {
+	if _, err := s.Store.Reassign(taskID, PrincipalAgent+next, s.ackLease()); err != nil {
 		slog.Warn("redispatch raced", "task", taskID)
 		return nil, fmt.Errorf("%w: %v", ErrConflict, err)
 	}

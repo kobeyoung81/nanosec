@@ -658,6 +658,12 @@ tool calls and loop (bounded by `agent.maxIterations`) → stream `chunk` events
 `complete` → save the session. A snapshot is written every 2 s *during* the turn, so a
 crash loses at most a couple of seconds of text.
 
+MCP tools are re-listed on an idle cadence (`NANOSEC_AGENT_MCP_REFRESH`, 60s; `0`
+disables it) so a deployment that adds a tool behind an unchanged URL becomes
+usable without restarting the container. A tick that finds a turn in flight leaves
+a pending mark, and the refresh runs at the turn's end; the refresh only swaps the
+tool registry, never a model or a prompt.
+
 Long conversations are compacted: when the estimated prompt size crosses
 `summarize_token_percent` of the model's window, the agent summarises the oldest turns,
 writes the summary into the session head and records a floor so the next request starts
@@ -998,7 +1004,7 @@ point of use. The important ones:
 |---|---|
 | `nanobus` | `NANOSEC_BUS_DATABASE_URI`, `NANOSEC_BUS_INTERNAL_TOKEN`, `NANOSEC_BUS_SERVER_{HOST,PORT}`, `NANOSEC_BUS_NANOAUTH_BASE_URL`, `NANOSEC_BUS_ADMIN_BASE_URL`, `NANOSEC_BUS_PORTAL_BASE_URL`, `NANOSEC_BUS_PROVISIONER_BASE_URL` |
 | `nanogateway` | `NANOSEC_GATEWAY_BUS_URL`, `NANOSEC_BUS_INTERNAL_TOKEN`, `NANOSEC_ADMIN_URL`, `NANOSEC_PORTAL_URL` |
-| `nanoagent` | `NANOSEC_AGENT_BUS_URL` (or `--bus-url`), `NANOSEC_BUS_INTERNAL_TOKEN`, `NANOSEC_ADMIN_URL`, `NANOSEC_PORTAL_URL` |
+| `nanoagent` | `NANOSEC_AGENT_BUS_URL` (or `--bus-url`), `NANOSEC_AGENT_MCP_REFRESH` (60s; `0` off), `NANOSEC_BUS_INTERNAL_TOKEN`, `NANOSEC_ADMIN_URL`, `NANOSEC_PORTAL_URL` |
 | `nanoprovisioner` | `NANOSEC_RUNNER_BUS_URL`, `NANOSEC_BUS_INTERNAL_TOKEN`, `NANOSEC_ADMIN_URL`, `NANOSEC_PROVISIONER_{MONGO_URI,ADDR}`, `NANOSEC_RUNNER_{BACKEND,AGENT_IMAGE,NETWORK,AGENT_TIMEZONE,STORAGE_*}` |
 | `nanoauth` | `NANOAUTH_{MONGO_URI,ADDR,TOKEN_TTL,REFRESH_TTL,WECHAT_APP_ID,WECHAT_APP_SECRET,JWT_KEY_ID}`, `NANOSEC_ADMIN_URL`, `NANOSEC_BUS_INTERNAL_TOKEN` |
 | `nanoportal` | `NANOPORTAL_MONGO_URI` (falls back to `NANOSEC_BUS_DATABASE_URI`), `NANO_PORTAL_BUS_URL`, `NANOSEC_ADMIN_URL`, `NANOSEC_BUS_INTERNAL_TOKEN`, `NANO_PORTAL_JWKS_URL` |
@@ -1170,6 +1176,20 @@ Blocked reasons are computed from the definition and the asset ledger
 `commitment_breached`); panels render them from `bu.block.*` with the service's
 sentence as fallback. A five-second sweep returns expired leases, writes
 `commitment.breached` once per task, and retries failed dispatches.
+
+The dispatch receipt window is `NANOSEC_BUSINESS_ACK_LEASE` (default `5m`; the
+value reaches both dispatch and redispatch, and the reason sentences quote it).
+`NANOSEC_BUSINESS_LEASE` was never read by anything and is gone.
+
+A `gate-report` is judged as evidence, not as a file: the body is inline JSON with
+`exit_code`, `commit` (40 lowercase hex) and `branch`; a task that writes a
+repo-bound asset must also carry `pr`. Submission and workflow completion ask the
+repository for the branch head with `git ls-remote` (3s timeout, 30s cache); a head
+that moved refuses the submission (`gate_report_commit_mismatch`) or blocks the
+ending (`gate_report_stale`), and a branch that is gone is accepted on the review
+side because the squash merge deleted it. The image therefore ships `git`, and
+`/healthz`, MCP `initialize` and `nanobusiness version` all print the same build id
+from `internal/buildinfo`.
 
 ## 9. Revision History
 

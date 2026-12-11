@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/kobeyoung81/nanosec/nanobusiness/internal/buildinfo"
 	"github.com/kobeyoung81/nanosec/nanobusiness/internal/config"
 	"github.com/kobeyoung81/nanosec/nanobusiness/internal/metrics"
 	"github.com/kobeyoung81/nanosec/nanobusiness/internal/service"
@@ -87,6 +88,7 @@ func (s *server) healthz(w http.ResponseWriter, _ *http.Request) {
 		"ok":      true,
 		"service": serviceName,
 		"enabled": s.cfg.Enabled,
+		"build":   buildinfo.ID(),
 	})
 }
 

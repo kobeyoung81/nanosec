@@ -16,6 +16,13 @@ import (
 // writeServiceError maps the service's sentinels to the settled status codes.
 // The codes matter more than the text: the UI switches on them.
 func writeServiceError(w http.ResponseWriter, err error) {
+	var gp *service.GateProblem
+	if errors.As(err, &gp) {
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{
+			"code": gp.Code, "error": gp.Text, "params": gp.Params,
+		})
+		return
+	}
 	switch {
 	case errors.Is(err, service.ErrNotFound):
 		writeJSON(w, http.StatusNotFound, map[string]any{"code": "not_found"})

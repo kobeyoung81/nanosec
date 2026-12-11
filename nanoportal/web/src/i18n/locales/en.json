@@ -1914,8 +1914,10 @@
       "outputs_missing": "{{asset}} has not been submitted",
       "intent_unknown": "Cannot decide: {{evidence}} is missing",
       "commitment_breached": "Overdue by {{hours}}h; {{owner}} has been told",
-      "awaiting_ack": "Assigned, waiting for acknowledgement (dispatch {{attempts}}, within 5 minutes)",
-      "awaiting_human": "Waiting for a person: {{attempts}} dispatch(es) unanswered, {{remaining}} redispatch(es) left"
+      "awaiting_ack": "Assigned, waiting for acknowledgement (dispatch {{attempts}}, within {{window}})",
+      "awaiting_human": "Handed to a person: nobody took it within {{window}} (dispatch {{attempts}}); up to {{remaining}} more redispatches",
+      "gate_report_stale": "{{asset}} does not match the branch head: report {{expected}}, head {{actual}}",
+      "gate_report_invalid": "{{asset}} is not a qualifying gate report (commit missing or malformed)"
     },
     "console": {
       "publishMissing": "Bind these roles first: {{roles}}",
@@ -2266,7 +2268,7 @@
       "writes": "Write",
       "noWrites": "This step declares no output",
       "condition": "Done when",
-      "assignedHint": "Assigned, waiting for your acknowledgement · a person takes over in 5 minutes",
+      "assignedHint": "Assigned, waiting for acknowledgement · a person takes over if nobody accepts within {{window}}",
       "redispatch": "Send again",
       "redispatchDone": "Sent again; waiting for acknowledgement",
       "budgetOver": "Over budget: {{actual}} / {{limit}} {{unit}}",
@@ -2364,9 +2366,9 @@
       "pickType": "Pick a type"
     },
     "unit": {
-      "rename": "Rename",
-      "renameSave": "Save",
-      "nameHint": "This is the definition name; rename the unit from its header"
+      "second": "seconds",
+      "minute": "minutes",
+      "hour": "hours"
     }
   }
 }

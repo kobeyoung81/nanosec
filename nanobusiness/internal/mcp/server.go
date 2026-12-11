@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 
+	"github.com/kobeyoung81/nanosec/nanobusiness/internal/buildinfo"
 	"github.com/kobeyoung81/nanosec/nanobusiness/internal/service"
 )
 
@@ -64,7 +65,7 @@ func (s *rpcServer) serve(w http.ResponseWriter, r *http.Request, authoring bool
 		writeRPC(w, rpcResponse{JSONRPC: "2.0", ID: req.ID, Result: map[string]any{
 			"protocolVersion": ProtocolVersion,
 			"capabilities":    map[string]any{"tools": map[string]any{}},
-			"serverInfo":      map[string]any{"name": serverName, "version": "0.1.0"},
+			"serverInfo":      map[string]any{"name": serverName, "version": buildinfo.ID()},
 		}})
 	case "tools/list":
 		writeRPC(w, rpcResponse{JSONRPC: "2.0", ID: req.ID, Result: map[string]any{"tools": tools}})

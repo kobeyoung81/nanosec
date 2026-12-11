@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { paramsFor, reasonText, type Translator } from './buReasons'
+import { formatWindow, paramsFor, reasonText, type Translator } from './buReasons'
 
 const LOCALES = '../../../../nanoportal/web/src/i18n/locales'
 
@@ -58,10 +58,15 @@ describe('buReasons', () => {
   })
 
   it('renders the two handoff codes and drops the exhausted one', () => {
-    expect(reasonText({ code: 'awaiting_ack', params: { attempts: 2 } }, '', zh))
+    expect(reasonText({ code: 'awaiting_ack', params: { attempts: 2, window_seconds: 300 } }, '', zh))
       .toBe('已派发，等待接手（第 2 次派发，5 分钟内）')
-    expect(reasonText({ code: 'awaiting_human', params: { attempts: 2, remaining: 4 } }, '', zh))
-      .toBe('已转人工：2 次派发无人接手，最多再重派 4 次')
+    expect(reasonText({ code: 'awaiting_human', params: { attempts: 2, remaining: 4, window_seconds: 300 } }, '', zh))
+      .toBe('已转人工：5 分钟内无人接手（第 2 次派发），最多再重派 4 次')
+    expect(reasonText({ code: 'awaiting_ack', params: { attempts: 2, window_seconds: 5 } }, '', en))
+      .toBe('Assigned, waiting for acknowledgement (dispatch 2, within 5 seconds)')
+    // An older server sends no window: its own sentence wins over an empty slot.
+    expect(reasonText({ code: 'awaiting_ack', text: '已派发，5 分钟内', params: { attempts: 2 } }, '', zh))
+      .toBe('已派发，5 分钟内')
     expect(paramsFor({ code: 'awaiting_ack', params: { attempts: 2 } })).toEqual({ attempts: '2' })
     expect(paramsFor({ code: 'awaiting_human', params: { attempts: 2, remaining: 4 } }))
       .toEqual({ attempts: '2', remaining: '4' })
@@ -69,6 +74,26 @@ describe('buReasons', () => {
     expect(paramsFor({ code: 'awaiting_human', params: { attempts: 6, remaining: 0, exhausted: true } })).toBeNull()
     expect(reasonText({ code: 'awaiting_human', text: '已重派 5 次，请改派或结束流程', params: { exhausted: true } }, '', zh))
       .toBe('已重派 5 次，请改派或结束流程')
+  })
+
+  it('formatWindow follows the server humanDuration and the locale units', () => {
+    expect(formatWindow(5, zh)).toBe('5 秒')
+    expect(formatWindow(300, zh)).toBe('5 分钟')
+    expect(formatWindow(90, zh)).toBe('1 分 30 秒')
+    expect(formatWindow(7200, zh)).toBe('2 小时')
+    expect(formatWindow(5, en)).toBe('5 seconds')
+    expect(formatWindow(300, en)).toBe('5 minutes')
+    expect(formatWindow(90, en)).toBe('1 minute 30 seconds')
+    expect(formatWindow(7200, en)).toBe('2 hours')
+  })
+
+  it('renders the two gate codes with their parameters', () => {
+    expect(reasonText({
+      code: 'gate_report_stale',
+      params: { asset: 'gate-report', expected: 'aaaaaaaaaaaa', actual: 'bbbbbbbbbbbb' },
+    }, '', zh)).toBe('gate-report 与分支头不一致：报告对应 aaaaaaaaaaaa，分支头 bbbbbbbbbbbb')
+    expect(reasonText({ code: 'gate_report_invalid', params: { asset: 'gate-report' } }, '', zh))
+      .toBe('gate-report 不是合格的门禁报告（缺 commit 或格式不对）')
   })
 
   it('paramsFor joins several upstream tasks and several missing assets', () => {

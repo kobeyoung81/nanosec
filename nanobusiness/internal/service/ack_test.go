@@ -83,8 +83,8 @@ func TestDispatch_AssignsOnDelivery(t *testing.T) {
 	if got.Assignee != "agent:a" {
 		t.Fatalf("assignee = %q, want agent:a", got.Assignee)
 	}
-	if got.LeaseUntil == nil || got.LeaseUntil.Sub(f.now) != ackLease {
-		t.Fatalf("receipt lease = %v, want %v", got.LeaseUntil, ackLease)
+	if got.LeaseUntil == nil || got.LeaseUntil.Sub(f.now) != defaultAckLease {
+		t.Fatalf("receipt lease = %v, want %v", got.LeaseUntil, defaultAckLease)
 	}
 }
 
@@ -92,7 +92,7 @@ func TestDispatch_AssignsOnDelivery(t *testing.T) {
 // opens the long lease, and it is the only way a task becomes writable.
 func TestAck_MovesToInProgress(t *testing.T) {
 	f := newAckFixture(t)
-	if _, err := f.st.Assign("wf_1:T1", "agent:a", ackLease); err != nil {
+	if _, err := f.st.Assign("wf_1:T1", "agent:a", defaultAckLease); err != nil {
 		t.Fatal(err)
 	}
 
@@ -103,14 +103,14 @@ func TestAck_MovesToInProgress(t *testing.T) {
 	if got.State != store.TaskInProgress || got.AckedAt == nil {
 		t.Fatalf("after ack: %+v", got)
 	}
-	if got.LeaseUntil == nil || got.LeaseUntil.Sub(f.now) != workLease {
-		t.Fatalf("work lease = %v, want %v", got.LeaseUntil, workLease)
+	if got.LeaseUntil == nil || got.LeaseUntil.Sub(f.now) != defaultWorkLease {
+		t.Fatalf("work lease = %v, want %v", got.LeaseUntil, defaultWorkLease)
 	}
 }
 
 func TestAck_OnlyTheAssignee(t *testing.T) {
 	f := newAckFixture(t)
-	if _, err := f.st.Assign("wf_1:T1", "agent:a", ackLease); err != nil {
+	if _, err := f.st.Assign("wf_1:T1", "agent:a", defaultAckLease); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.svc.Ack(context.Background(), "u:1", "wf_1:T1", "agent:b"); err == nil {
@@ -126,7 +126,7 @@ func TestAck_OnlyTheAssignee(t *testing.T) {
 // "in progress" must mean somebody is actually working.
 func TestSubmit_RequiresTheAcknowledgement(t *testing.T) {
 	f := newAckFixture(t)
-	if _, err := f.st.Assign("wf_1:T1", "agent:a", ackLease); err != nil {
+	if _, err := f.st.Assign("wf_1:T1", "agent:a", defaultAckLease); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.svc.SubmitTask(context.Background(), "u:1", "wf_1:T1", "agent:a", store.OutcomeDone, nil, "", ""); err == nil {
@@ -138,10 +138,10 @@ func TestSubmit_RequiresTheAcknowledgement(t *testing.T) {
 // stalled; the sweep must not take it back and lose the work.
 func TestReleaseExpired_MarksAcknowledgedTasksStalled(t *testing.T) {
 	f := newAckFixture(t)
-	if _, err := f.st.Assign("wf_1:T1", "agent:a", ackLease); err != nil {
+	if _, err := f.st.Assign("wf_1:T1", "agent:a", defaultAckLease); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.st.Ack("wf_1:T1", "agent:a", workLease); err != nil {
+	if _, err := f.st.Ack("wf_1:T1", "agent:a", defaultWorkLease); err != nil {
 		t.Fatal(err)
 	}
 	// Rewind the lease to simulate silence.

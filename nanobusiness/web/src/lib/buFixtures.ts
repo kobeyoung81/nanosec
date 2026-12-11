@@ -106,6 +106,7 @@ export const TASK_DETAIL = {
   run: '#1024',
   round: 1,
   dispatchAttempts: 1,
+  ackWindowSeconds: 300,
   state: 'blocked',
   reads: [
     { asset: 'brief.md', state: 'missing', note: '缺失 · 需要 ≥ 第 1 版', latest: 1 },

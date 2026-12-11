@@ -36,6 +36,10 @@ const (
 
 	DefaultShellTimeout = 60 * time.Second
 
+	// DefaultMcpRefreshInterval is how often an idle agent re-lists MCP tools,
+	// so a deployment that adds a tool becomes usable without a restart.
+	DefaultMcpRefreshInterval = 60 * time.Second
+
 	// LLM resilience defaults: a stream that produces no event within
 	// DefaultLLMTtfbTimeout (first token) is treated as a failed turn;
 	// after the first token, a stream that produces no event within

@@ -14,33 +14,38 @@ import (
 
 // Config is the whole of the module's runtime configuration.
 type Config struct {
-	Addr            string
-	Enabled         bool
-	Tick            time.Duration
-	Workers         int
-	Lease           time.Duration
-	MaxSpecBytes    int64
-	StreamTicketTTL time.Duration
-	SSEKeepalive    time.Duration
-	MongoURI        string
-	BusURL          string
-	PortalURL       string
-	AdminURL        string
-	InternalToken   string
+	Addr    string
+	Enabled bool
+	Tick    time.Duration
+	Workers int
+	// AckLease bounds the dispatch -> acknowledgement wait. Zero means the
+	// default (5m); FromEnv never produces zero.
+	AckLease time.Duration
+	// AckLeaseFallback records that NANOSEC_BUSINESS_ACK_LEASE was set but
+	// unusable, so serve can say so once at startup.
+	AckLeaseFallback bool
+	MaxSpecBytes     int64
+	StreamTicketTTL  time.Duration
+	SSEKeepalive     time.Duration
+	MongoURI         string
+	BusURL           string
+	PortalURL        string
+	AdminURL         string
+	InternalToken    string
 	// UIDir is the built front end this module contributes to the portal
 	// (served at /plugins/business/). Empty disables it: the API still works.
 	UIDir string
 }
 
-// Defaults returns the values the plan pins: 1s tick, 8 workers, 30m lease, 4MB
-// spec, 30s stream ticket, 15s keepalive.
+// Defaults returns the values the plan pins: 1s tick, 8 workers, 5m receipt
+// window, 4MB spec, 30s stream ticket, 15s keepalive.
 func Defaults() Config {
 	return Config{
 		Addr:            ":8080",
 		Enabled:         true,
 		Tick:            time.Second,
 		Workers:         8,
-		Lease:           30 * time.Minute,
+		AckLease:        5 * time.Minute,
 		MaxSpecBytes:    4 << 20,
 		StreamTicketTTL: 30 * time.Second,
 		SSEKeepalive:    15 * time.Second,
@@ -61,7 +66,7 @@ func FromEnv(get func(string) string) Config {
 		}
 	}
 	c.Tick = duration(get, "NANOSEC_BUSINESS_TICK", c.Tick)
-	c.Lease = duration(get, "NANOSEC_BUSINESS_LEASE", c.Lease)
+	c.AckLease, c.AckLeaseFallback = durationReport(get, "NANOSEC_BUSINESS_ACK_LEASE", c.AckLease)
 	c.StreamTicketTTL = duration(get, "NANOSEC_BUSINESS_STREAM_TICKET_TTL", c.StreamTicketTTL)
 	c.SSEKeepalive = duration(get, "NANOSEC_BUSINESS_SSE_KEEPALIVE", c.SSEKeepalive)
 	if v := get("NANOSEC_BUSINESS_WORKERS"); v != "" {
@@ -87,6 +92,20 @@ func FromEnv(get func(string) string) Config {
 
 // Load is FromEnv wired to the process environment.
 func Load() Config { return FromEnv(os.Getenv) }
+
+// durationReport is duration plus "did it fall back": a key the operator set
+// and we had to ignore deserves a line at startup, the rest stay silent.
+func durationReport(get func(string) string, key string, def time.Duration) (time.Duration, bool) {
+	v := get(key)
+	if v == "" {
+		return def, false
+	}
+	d, err := time.ParseDuration(v)
+	if err != nil || d <= 0 {
+		return def, true
+	}
+	return d, false
+}
 
 func duration(get func(string) string, key string, def time.Duration) time.Duration {
 	v := get(key)

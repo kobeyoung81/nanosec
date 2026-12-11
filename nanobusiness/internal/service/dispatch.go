@@ -31,14 +31,23 @@ const dispatchRetry = 30 * time.Second
 // dispatchMaxAttempts stops re-posting a task whose agent never comes online.
 const dispatchMaxAttempts = 5
 
-// ackLease is how long a dispatched task waits for its assignee to acknowledge.
-// It only bounds the receipt: an agent that never picks the message up hands the
+// defaultAckLease is the receipt window when the deployment configures none. It
+// only bounds the receipt: an agent that never picks the message up hands the
 // task back, and the seat stays exactly as the definition bound it.
-const ackLease = 5 * time.Minute
+const defaultAckLease = 5 * time.Minute
 
-// workLease bounds a task that was acknowledged. Every asset write renews it, so
-// it measures silence, not effort: a long job stays alive by working.
-const workLease = 2 * time.Hour
+// defaultWorkLease bounds a task that was acknowledged. Every asset write renews
+// it, so it measures silence, not effort: a long job stays alive by working.
+const defaultWorkLease = 2 * time.Hour
+
+// ackLease is the effective receipt window. One accessor, so no caller can read
+// the zero field and wait five microseconds.
+func (s *Service) ackLease() time.Duration {
+	if s.AckLease > 0 {
+		return s.AckLease
+	}
+	return defaultAckLease
+}
 
 // maybeDispatch sends one ready task to the first agent bound to its seat. It is
 // idempotent: a task that already reached the bus is not posted twice.
@@ -100,7 +109,7 @@ func (s *Service) maybeDispatch(ctx context.Context, wf *store.Workflow, key str
 	// Delivery is assignment: the seat already decided who works this task, so
 	// the engine writes the owner and starts the receipt clock. The assignee
 	// acknowledges next; nobody has to compete for it.
-	assigned, aerr := s.Store.Assign(task.ID, PrincipalAgent+agentID, ackLease)
+	assigned, aerr := s.Store.Assign(task.ID, PrincipalAgent+agentID, s.ackLease())
 	if aerr != nil {
 		// Somebody moved the task between the post and the assignment; the next
 		// sweep sees the new state and does the right thing.

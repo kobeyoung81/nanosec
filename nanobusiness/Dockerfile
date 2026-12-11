@@ -25,7 +25,7 @@ COPY . .
 ARG VERSION=dev
 ARG COMMIT=none
 ARG BUILD_DATE=unknown
-ARG LDFLAGS="-s -w -X main.version=${VERSION} -X main.commit=${COMMIT} -X main.date=${BUILD_DATE}"
+ARG LDFLAGS="-s -w -X github.com/kobeyoung81/nanosec/nanobusiness/internal/buildinfo.Version=${VERSION} -X github.com/kobeyoung81/nanosec/nanobusiness/internal/buildinfo.Commit=${COMMIT} -X main.date=${BUILD_DATE}"
 
 RUN --mount=type=cache,id=nanosec-gomod,target=/root/go/pkg/mod \
     --mount=type=cache,id=nanosec-gocache,target=/root/.cache/go-build \
@@ -36,6 +36,7 @@ FROM kobeyoung81/base-runtime:alpine3.24.4-r3
 ARG VERSION=dev
 ARG COMMIT=none
 ARG BUILD_DATE=unknown
+RUN apk add --no-cache git
 LABEL org.opencontainers.image.title="nanobusiness" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.revision="${COMMIT}" \

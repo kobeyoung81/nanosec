@@ -215,6 +215,7 @@ export type ApiTaskDetail = {
     updated_at: string; lease_until?: string; assignee?: string; dispatch_attempts?: number
   }
   reason?: BlockReason
+  ack_window_seconds?: number
   workflow: { id: string; bu_id: string; workflow_id: string; state: string; started_at: string }
   task_spec?: {
     id: string
@@ -244,6 +245,9 @@ export type TaskView = {
   reads: { asset: string; state: string; note: string; revision?: number; latest?: number; locator?: Locator }[]
   writes: { asset: string; state: string; note: string; revision?: number; locator?: Locator; produced?: boolean; budget?: AssetBudget }[]
   dispatchAttempts: number
+  /** The deployment's receipt window, seconds; the server sends it with the
+   *  detail so the hint never hard-codes five minutes again. */
+  ackWindowSeconds: number
   condition: string
   description: string
   preset?: string
@@ -440,6 +444,7 @@ export function toTaskView(detail: ApiTaskDetail): TaskView {
     state: detail.task.state,
     taskId: detail.task.id,
     dispatchAttempts: detail.task.dispatch_attempts ?? 0,
+    ackWindowSeconds: detail.ack_window_seconds ?? 300,
     assignee: detail.task.assignee,
     leaseUntil: detail.task.lease_until,
     block: detail.reason,

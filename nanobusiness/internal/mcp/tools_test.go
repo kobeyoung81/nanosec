@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/kobeyoung81/nanosec/nanobusiness/internal/buildinfo"
 	"github.com/kobeyoung81/nanosec/nanobusiness/internal/spec"
 )
 
@@ -233,5 +234,31 @@ func TestTools_ImportIsTheEntryPoint(t *testing.T) {
 		if tool.Name == "business_unit_import" {
 			t.Fatal("import must not be on the execution surface")
 		}
+	}
+}
+
+// The build id is the deployment's self-proof: the console reads /healthz and an
+// agent reads initialize, and the two must agree with `nanobusiness version`.
+func TestInitializeCarriesTheBuildID(t *testing.T) {
+	h := Handler(nil)
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(
+		`{"jsonrpc":"2.0","id":1,"method":"initialize"}`))
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("initialize: %d %s", rec.Code, rec.Body.String())
+	}
+	var body struct {
+		Result struct {
+			ServerInfo struct {
+				Version string `json:"version"`
+			} `json:"serverInfo"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if body.Result.ServerInfo.Version != buildinfo.ID() {
+		t.Fatalf("initialize version = %q, want %q", body.Result.ServerInfo.Version, buildinfo.ID())
 	}
 }

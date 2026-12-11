@@ -107,9 +107,24 @@ describe('buData', () => {
       }],
     })
     expect(view.dispatchAttempts).toBe(2)
+    expect(view.ackWindowSeconds).toBe(300)
     expect(view.writes[0].budget).toEqual({
       unit: 'bytes', limit_bytes: 3072, actual_bytes: 4000, over: true, source: 'workflow',
     })
+  })
+
+  it('toTaskView maps the receipt window and defaults it to five minutes', () => {
+    const withWindow = toTaskView({
+      task: { id: 'wf1:R1', workflow_id: 'wf1', task_key: 'R1', state: 'assigned', attempts: 1, updated_at: NOW.toISOString() },
+      workflow: { id: 'wf1', bu_id: 'product_line_a', workflow_id: 'prd', state: 'running', started_at: NOW.toISOString() },
+      ack_window_seconds: 5,
+    })
+    expect(withWindow.ackWindowSeconds).toBe(5)
+    const legacy = toTaskView({
+      task: { id: 'wf1:R2', workflow_id: 'wf1', task_key: 'R2', state: 'assigned', attempts: 1, updated_at: NOW.toISOString() },
+      workflow: { id: 'wf1', bu_id: 'product_line_a', workflow_id: 'prd', state: 'running', started_at: NOW.toISOString() },
+    })
+    expect(legacy.ackWindowSeconds).toBe(300)
   })
 
   it('toTaskView counts the round from attempts and keeps both asset lists', () => {

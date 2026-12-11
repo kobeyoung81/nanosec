@@ -5,13 +5,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"sort"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/kobeyoung81/nanosec/nanoprotocol"
 	"github.com/kobeyoung81/nanosec/nanoagent/internal/mcp"
 	"github.com/kobeyoung81/nanosec/nanoagent/internal/tool"
+	"github.com/kobeyoung81/nanosec/nanoprotocol"
 )
 
 // McpServerStatus is the per-server connection state surfaced to the portal.
@@ -46,8 +47,28 @@ type McpBridge struct {
 }
 
 type mcpspec struct {
-	server mcp.Server
-	tools  map[string]mcp.Tool
+	server  mcp.Server
+	tools   map[string]mcp.Tool
+	lastErr error
+}
+
+// SyncReport is what one reconcile pass learned about one server.
+//
+//	Listed    this pass got a fresh tools/list
+//	Recovered Listed && the previous pass failed
+//	Err       why this pass did not list (Listed == false)
+//	PrevErr   the failure this pass recovered from (Recovered == true)
+//	Added / Removed  tool names, sorted; nil when the set did not change
+//	Count     tools known for the server after this pass
+type SyncReport struct {
+	Server    string
+	Listed    bool
+	Recovered bool
+	Err       error
+	PrevErr   error
+	Added     []string
+	Removed   []string
+	Count     int
 }
 
 // NewMcpBridge creates an empty bridge for one agent.
@@ -67,6 +88,13 @@ func NewMcpBridge(agentID, workspace, shared string) *McpBridge {
 // the agent keeps working with the healthy subset. An empty set culls
 // everything (used when the per-agent MCP master toggle is off).
 func (b *McpBridge) Sync(ctx context.Context, servers []nanoprotocol.McpServerDef) []tool.Tool {
+	tools, _ := b.SyncWithReport(ctx, servers)
+	return tools
+}
+
+// SyncWithReport is Sync plus a per-server report. Callers that only need the
+// adapters keep using Sync.
+func (b *McpBridge) SyncWithReport(ctx context.Context, servers []nanoprotocol.McpServerDef) ([]tool.Tool, []SyncReport) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
@@ -102,8 +130,10 @@ func (b *McpBridge) Sync(ctx context.Context, servers []nanoprotocol.McpServerDe
 	defer cancel()
 
 	adapters := []tool.Tool{}
+	reports := make([]SyncReport, 0, len(target))
 	for id, server := range target {
 		spec, ok := b.specs[id]
+		report := SyncReport{Server: id}
 		if !ok || b.clients[id] == nil {
 			// New server (or a prior connect was culled): connect + discover.
 			client := mcp.NewClient(server)
@@ -111,14 +141,21 @@ func (b *McpBridge) Sync(ctx context.Context, servers []nanoprotocol.McpServerDe
 			if err != nil {
 				slog.Warn("mcp: server connection failed, skipping", "server", id, "error", err)
 				_ = client.Close()
+				report.Err = err
+				reports = append(reports, report)
 				continue
 			}
 			b.clients[id] = client
 			spec = mcpspec{server: server, tools: map[string]mcp.Tool{}}
+			report.Added = make([]string, 0, len(tools))
 			for _, t := range tools {
 				spec.tools[t.Name] = t
+				report.Added = append(report.Added, t.Name)
 			}
+			sort.Strings(report.Added)
 			b.specs[id] = spec
+			report.Listed = true
+			report.Count = len(spec.tools)
 		} else {
 			// A server can add or remove tools without changing its spec: the spec
 			// hash covers connection parameters, not the tool list. Re-list on every
@@ -126,13 +163,24 @@ func (b *McpBridge) Sync(ctx context.Context, servers []nanoprotocol.McpServerDe
 			// without restarting the agent (a degraded client reconnects inside
 			// ListTools).
 			if tools, err := withListTimeout(listCtx, b.clients[id]); err == nil {
-				spec.tools = map[string]mcp.Tool{}
+				next := make(map[string]mcp.Tool, len(tools))
 				for _, t := range tools {
-					spec.tools[t.Name] = t
+					next[t.Name] = t
 				}
+				report.Added, report.Removed = diffToolNames(spec.tools, next)
+				report.Listed = true
+				report.Recovered = spec.lastErr != nil
+				report.PrevErr = spec.lastErr
+				spec.tools = next
+				spec.lastErr = nil
 				b.specs[id] = spec
+				report.Count = len(spec.tools)
 			} else {
 				slog.Debug("mcp: tool refresh failed, keeping the known list", "server", id, "error", err)
+				report.Err = err
+				spec.lastErr = err
+				b.specs[id] = spec
+				report.Count = len(spec.tools)
 			}
 		}
 		for toolName, t := range spec.tools {
@@ -151,6 +199,7 @@ func (b *McpBridge) Sync(ctx context.Context, servers []nanoprotocol.McpServerDe
 				ToolName:         toolName,
 			})
 		}
+		reports = append(reports, report)
 	}
 
 	for id := range b.specs {
@@ -158,7 +207,27 @@ func (b *McpBridge) Sync(ctx context.Context, servers []nanoprotocol.McpServerDe
 			b.closeLocked(id)
 		}
 	}
-	return adapters
+	sort.Slice(reports, func(i, j int) bool { return reports[i].Server < reports[j].Server })
+	return adapters, reports
+}
+
+// diffToolNames returns the names added and removed between two tool sets.
+// Both are nil when nothing changed, so a caller can tell "no change" from
+// "changed" without a second flag.
+func diffToolNames(old, next map[string]mcp.Tool) (added, removed []string) {
+	for name := range next {
+		if _, ok := old[name]; !ok {
+			added = append(added, name)
+		}
+	}
+	for name := range old {
+		if _, ok := next[name]; !ok {
+			removed = append(removed, name)
+		}
+	}
+	sort.Strings(added)
+	sort.Strings(removed)
+	return added, removed
 }
 
 func withListTimeout(ctx context.Context, client mcp.Client) ([]mcp.Tool, error) {

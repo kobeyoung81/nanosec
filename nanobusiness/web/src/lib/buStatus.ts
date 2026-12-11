@@ -36,6 +36,8 @@ export type BlockCode =
   | 'commitment_breached'
   | 'awaiting_ack'
   | 'awaiting_human'
+  | 'gate_report_stale'
+  | 'gate_report_invalid'
 
 export const BLOCK_CODES: BlockCode[] = [
   'waiting_join',
@@ -45,6 +47,8 @@ export const BLOCK_CODES: BlockCode[] = [
   'commitment_breached',
   'awaiting_ack',
   'awaiting_human',
+  'gate_report_stale',
+  'gate_report_invalid',
 ]
 
 /** Blocked reasons are sentences; the five templates live in the locales. */
@@ -62,6 +66,8 @@ const CODE_LABELS: Record<string, string> = {
   commitment_breached: '超期',
   awaiting_ack: '待接手',
   awaiting_human: '待人工',
+  gate_report_stale: '报告失效',
+  gate_report_invalid: '报告不合格',
 }
 
 export function blockLabel(code: string): string {

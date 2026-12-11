@@ -152,3 +152,28 @@ describe('i18n language files', () => {
     expect(mismatched).toEqual([])
   })
 })
+
+// `bu.unit` is the definition-rename widgets' namespace in the business plugin,
+// not a bag of duration words. A locale edit that replaces the whole object
+// keeps both languages "in parity" (both lose the same keys) and the source
+// scan above cannot see plugin keys, so the screens then print `bu.unit.rename`.
+// The two objects are pinned by value, and the duration words live on their own.
+describe('reserved plugin namespaces', () => {
+  it('keeps bu.unit for the unit rename widgets', () => {
+    expect(zhCN.bu.unit).toEqual({
+      rename: '重命名',
+      renameSave: '保存',
+      nameHint: '这是定义名称；单元的显示名在单元头部重命名',
+    })
+    expect(en.bu.unit).toEqual({
+      rename: 'Rename',
+      renameSave: 'Save',
+      nameHint: 'This is the definition name; rename the unit from its header',
+    })
+  })
+
+  it('keeps the duration units in their own namespace', () => {
+    expect(Object.keys(zhCN.bu.duration).sort()).toEqual(['hour', 'minute', 'second'])
+    expect(Object.keys(en.bu.duration).sort()).toEqual(['hour', 'minute', 'second'])
+  })
+})

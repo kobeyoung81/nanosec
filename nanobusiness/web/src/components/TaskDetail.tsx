@@ -4,7 +4,7 @@ import {
   verdictState, verdictText, verdictVariant, type Verdict,
 } from '../lib/assetVerdict'
 import { digestStore, digestView, assetViewsKey, type DigestStore } from '../lib/assetDigest'
-import { reasonText } from '../lib/buReasons'
+import { formatWindow, reasonText } from '../lib/buReasons'
 import { TaskProcess } from './TaskProcess'
 import { useBuResource } from '../hooks/useBuResource'
 import { bodyText, reviewNeedsComment } from '../lib/taskBody'
@@ -136,7 +136,7 @@ export function TaskDetail({
   const canRedispatch = t.state === 'awaiting_human' && t.dispatchAttempts - 1 < 5
   const reason = reasonText(t.block, t.description)
   const reasonLine = reason
-    || (t.state === 'assigned' ? ctx.t('bu.task.assignedHint')
+    || (t.state === 'assigned' ? ctx.t('bu.task.assignedHint', { window: formatWindow(t.ackWindowSeconds, ctx.t) })
       : t.state === 'ready' ? ctx.t('bu.task.readyHint')
         : t.state === 'in_progress' ? ctx.t('bu.task.inProgress')
           : t.state === 'completed' ? ctx.t('bu.task.completed') : '')

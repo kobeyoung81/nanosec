@@ -78,6 +78,7 @@ an existing tag — it names a set of contents.
 | `NANOSEC_PORTAL_URL` | Where this agent's row and settings live |
 | `NANOSEC_ADMIN_URL` | Configuration and the catalogue |
 | `NANOSEC_BUS_INTERNAL_TOKEN` | Shared secret for every internal surface |
+| `NANOSEC_AGENT_MCP_REFRESH` | How often an idle agent re-lists MCP tools (60s; `0` disables) |
 
 Keys, models, tool belts and quotas are configuration, not environment variables:
 they arrive from the admin module and are edited in the console.

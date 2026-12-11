@@ -88,6 +88,9 @@ type TaskResult struct {
 	Assets     []string            `json:"assets,omitempty"`
 	AssetViews []AssetView         `json:"asset_views,omitempty"`
 	Reason     *BlockReason        `json:"reason,omitempty"`
+	// AckWindowSeconds is the effective receipt window, for the console hint
+	// that used to hard-code "5 minutes".
+	AckWindowSeconds int `json:"ack_window_seconds"`
 }
 
 // RunRow is the run list's row: the instance, its current task and why it is
@@ -874,7 +877,7 @@ func (s *Service) TaskDetail(ctx context.Context, orgID, taskID string) (*TaskRe
 	if !ok || wf.OrgID != orgID {
 		return nil, ErrNotFound
 	}
-	res := &TaskResult{Task: t, Workflow: wf}
+	res := &TaskResult{Task: t, Workflow: wf, AckWindowSeconds: int(s.ackLease() / time.Second)}
 	if revs, err := s.revisions(ctx, wf.ID); err == nil {
 		latest := map[string]AssetView{}
 		for _, r := range revs {
@@ -895,6 +898,7 @@ func (s *Service) TaskDetail(ctx context.Context, orgID, taskID string) (*TaskRe
 		res.TaskSpec = def
 		res.Next = nextOutcomes(wfSpec, t.Key)
 		if facts, ferr := s.factsFor(ctx, wf); ferr == nil {
+			facts.Gate = s.gateFindings(ctx, wf, wfSpec)
 			res.Reason = ReasonFor(t, def, wfSpec, facts, s.Now())
 		}
 	}
@@ -922,7 +926,7 @@ func (s *Service) Ack(ctx context.Context, orgID, taskID, actor string) (*TaskRe
 	if err := s.authorized(ctx, orgID, wf.BUID, strings.TrimPrefix(def.Grant, "role:"), actor, def.Preset, false); err != nil {
 		return nil, err
 	}
-	got, err := s.Store.Ack(taskID, actor, workLease)
+	got, err := s.Store.Ack(taskID, actor, defaultWorkLease)
 	switch {
 	case errors.Is(err, store.ErrConflict):
 		return nil, fmt.Errorf("%w: task is not awaiting acknowledgement", ErrConflict)
@@ -982,6 +986,11 @@ func (s *Service) SubmitTask(ctx context.Context, orgID, taskID, actor, outcome 
 		return nil, fmt.Errorf("%w: %s", ErrBadOutcome, outcome)
 	}
 	if err := s.checkWrites(wf, def, assets); err != nil {
+		return nil, err
+	}
+	// A gate report is judged here, before the fallback below writes a revision
+	// for an asset nobody delivered: a rejected report must not bump the number.
+	if err := s.checkGates(ctx, wf, def); err != nil {
 		return nil, err
 	}
 	for _, asset := range assets {
@@ -1054,7 +1063,7 @@ func (s *Service) PutAsset(ctx context.Context, orgID, taskID, asset, text strin
 	}
 	// Writing is working: renew the lease so a long task is not reported stalled
 	// while its agent is producing.
-	defer func() { _ = s.Store.Touch(taskID, workLease) }()
+	defer func() { _ = s.Store.Touch(taskID, defaultWorkLease) }()
 	def, _, derr := s.taskDefinition(ctx, wf, t.Key)
 	if derr != nil || def == nil {
 		return nil, ErrForbidden
@@ -1578,6 +1587,14 @@ func (s *Service) completeWorkflow(ctx context.Context, orgID string, wf *store.
 	// ledger still shows why it did not finish. A definition with no evaluator
 	// leaves the judgement to a person and keeps its old behaviour.
 	if wfSpec, err := s.workflowSpec(ctx, cur); err == nil {
+		// A stale gate report blocks the ending before the workflow intent is
+		// even asked: an approval count cannot make a wrong commit right.
+		if reason, stale := s.blockOnStaleGates(ctx, cur, wfSpec); stale {
+			if _, err := s.emit(ctx, orgID, cur, "intent.not_met", "", "", reason, "engine"); err != nil {
+				return err
+			}
+			return s.refreshBlocked(ctx, cur)
+		}
 		verdict, reason := goalVerdict(wfSpec, newDBFacts(s, ctx, orgID, cur, wfSpec))
 		if verdict != engine.Met {
 			if _, err := s.emit(ctx, orgID, cur, "intent."+string(verdict), "", "", reason, "engine"); err != nil {

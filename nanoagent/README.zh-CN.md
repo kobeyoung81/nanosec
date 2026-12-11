@@ -46,6 +46,7 @@ nanosec agent --user <id> --agent <agent-id> --bus-url http://nanobus:9000
 | `NANOSEC_PORTAL_URL` | 这个智能体的行与设置 |
 | `NANOSEC_ADMIN_URL` | 配置与目录 |
 | `NANOSEC_BUS_INTERNAL_TOKEN` | 所有内部面共用的密钥 |
+| `NANOSEC_AGENT_MCP_REFRESH` | 空闲时重列 MCP 工具的间隔（60s；`0` 关闭） |
 
 密钥、模型、工具体、配额都是配置而不是环境变量：它们来自管理模块，在控制台编辑。
 

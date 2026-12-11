@@ -265,6 +265,24 @@ func ResolveBusURL(flagValue string) string {
 	return DefaultBusURL
 }
 
+// ResolveMcpRefresh returns the idle MCP tool refresh interval: the flag, then
+// NANOSEC_AGENT_MCP_REFRESH, then the default. "0" disables it; anything
+// unparsable or negative falls back to the default (the agent must still start).
+func ResolveMcpRefresh(flagValue string) time.Duration {
+	raw := flagValue
+	if raw == "" {
+		raw = os.Getenv("NANOSEC_AGENT_MCP_REFRESH")
+	}
+	if raw == "" {
+		return DefaultMcpRefreshInterval
+	}
+	d, err := time.ParseDuration(strings.TrimSpace(raw))
+	if err != nil || d < 0 {
+		return DefaultMcpRefreshInterval
+	}
+	return d
+}
+
 // ResolveTunnelURL returns where the hypervisor tunnel dials. A deployment can
 // point it at the provisioner (which now owns tunnels) while the agent keeps
 // talking to the bus for messages; an empty flag and env fall back to the bus

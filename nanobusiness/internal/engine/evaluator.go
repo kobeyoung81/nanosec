@@ -192,27 +192,26 @@ func Registry() map[string]Evaluator {
 	}
 }
 
-// Evaluate runs the evaluator an intent names. A reference to an unregistered
-// evaluator is unknown, which blocks rather than passes.
-func Evaluate(in spec.Intent, f Facts) (Verdict, string) {
+// IntentParams is Evaluate's reference parsing, extracted so the service can
+// read the same asset/want a run_exit_code intent names. params beat positional
+// arguments, exactly as Evaluate has always resolved them.
+func IntentParams(in spec.Intent) (id string, params map[string]any) {
+	params = map[string]any{}
 	if in.Evaluator == "" {
-		return Unknown, "intent has no evaluator"
+		return "", params
 	}
-	// The reference is `id` or `id:arg:arg`; the args fill the evaluator's
-	// declared parameter list in order, and an explicit params map wins.
-	id := in.Evaluator
+	id = in.Evaluator
 	var args []string
 	if i := strings.Index(id, ":"); i >= 0 {
 		args = strings.Split(id[i+1:], ":")
 		id = id[:i]
 	}
-	ev, ok := Registry()[id]
-	if !ok {
-		return Unknown, "evaluator " + id + " is not registered"
-	}
-	params := map[string]any{}
 	for k, v := range in.Params {
 		params[k] = v
+	}
+	ev, ok := Registry()[id]
+	if !ok {
+		return id, params
 	}
 	for i, name := range ev.Params {
 		if i < len(args) {
@@ -220,6 +219,20 @@ func Evaluate(in spec.Intent, f Facts) (Verdict, string) {
 				params[name] = args[i]
 			}
 		}
+	}
+	return id, params
+}
+
+// Evaluate runs the evaluator an intent names. A reference to an unregistered
+// evaluator is unknown, which blocks rather than passes.
+func Evaluate(in spec.Intent, f Facts) (Verdict, string) {
+	if in.Evaluator == "" {
+		return Unknown, "intent has no evaluator"
+	}
+	id, params := IntentParams(in)
+	ev, ok := Registry()[id]
+	if !ok {
+		return Unknown, "evaluator " + id + " is not registered"
 	}
 	return ev.Eval(f, params)
 }

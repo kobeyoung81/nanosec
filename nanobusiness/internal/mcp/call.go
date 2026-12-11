@@ -28,6 +28,10 @@ type toolCall struct {
 // serviceError renders a service error as "code: detail". JSON-RPC has no status
 // code, so the code travels in the message where a model can branch on it.
 func serviceError(err error) string {
+	var gp *service.GateProblem
+	if errors.As(err, &gp) {
+		return gp.Code + ": " + gp.Text
+	}
 	code := ""
 	switch {
 	case errors.Is(err, service.ErrStaleDraft):

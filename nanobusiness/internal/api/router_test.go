@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/kobeyoung81/nanosec/nanobusiness/internal/buildinfo"
 	"github.com/kobeyoung81/nanosec/nanobusiness/internal/config"
 	"github.com/kobeyoung81/nanosec/nanobusiness/internal/metrics"
 )
@@ -26,6 +27,9 @@ func TestHealthz(t *testing.T) {
 	var body map[string]any
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 		t.Fatal(err)
+	}
+	if body["build"] != buildinfo.ID() {
+		t.Fatalf("healthz build = %v, want %q", body["build"], buildinfo.ID())
 	}
 	if body["status"] != "ok" || body["ok"] != true || body["service"] != "nanobusiness" {
 		t.Fatalf("body %v", body)

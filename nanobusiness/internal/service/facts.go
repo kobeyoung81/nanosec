@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"strings"
 	"time"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
@@ -166,18 +165,7 @@ func (f dbFacts) TaskDoneBeforeDue(taskKey string) (bool, bool) {
 // (workflow, asset): two runs of the same workflow each start at 1, and reading
 // the collection by asset id alone would mix them.
 func (f dbFacts) AssetContent(asset string) (string, bool) {
-	var row struct {
-		Content string `bson:"content"`
-	}
-	if err := f.s.DB.Collection("bu_asset_revisions").FindOne(f.ctx,
-		bson.M{"workflow_id": f.wf.ID, "asset_id": asset},
-		options.FindOne().SetSort(bson.D{{Key: "revision", Value: -1}})).Decode(&row); err != nil {
-		return "", false
-	}
-	if strings.TrimSpace(row.Content) == "" {
-		return "", false
-	}
-	return row.Content, true
+	return f.s.latestAssetBody(f.ctx, f.wf.ID, asset)
 }
 
 // newDBFacts builds the evaluator's view of one instance.

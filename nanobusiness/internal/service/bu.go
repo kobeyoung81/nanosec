@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
@@ -43,6 +44,16 @@ type Service struct {
 	PortalURL     string
 	InternalToken string
 
+	// AckLease is the effective receipt window; zero means defaultAckLease.
+	AckLease time.Duration
+
+	// Heads resolves a branch head for gate reports; nil means git ls-remote.
+	Heads     HeadResolver
+	headsOnce sync.Once
+	// bodyFn replaces the revision lookup in unit tests; nil reads the database.
+	bodyFn func(ctx context.Context, workflowID, asset string) (string, bool)
+	heads  HeadResolver
+
 	// seams let a unit test drive the three lookups that otherwise need the
 	// database (published definition, role kinds, agent bindings). They are nil
 	// in production, where every one of those is read from the published version.
@@ -55,6 +66,19 @@ type seams struct {
 	Agents func(ctx context.Context, orgID, buID, role string) ([]string, error)
 	Human  func(ctx context.Context, orgID, buID, role string) string
 	Bound  func(ctx context.Context, orgID, buID, role, principal string) (bool, error)
+}
+
+// headResolver returns the configured resolver or the git one, built once.
+func (s *Service) headResolver() HeadResolver {
+	if s.Heads != nil {
+		return s.Heads
+	}
+	s.headsOnce.Do(func() {
+		if s.heads == nil {
+			s.heads = NewGitHeads()
+		}
+	})
+	return s.heads
 }
 
 // New builds a service over a database.

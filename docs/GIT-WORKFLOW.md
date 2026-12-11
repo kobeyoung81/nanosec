@@ -85,7 +85,12 @@ approved and the checks are green.
 ### 5.1 A task (engine: I1 → I2 → dev)
 
 1. **engineer** branches `task/<workflow>-<task>` from `develop`.
-2. Implements, runs the gates, writes `gate-report`, pushes the branch.
+2. Implements, runs the gates, writes `gate-report`, pushes the branch. The
+   report is inline JSON and must carry `commit` (the branch head, 40 lowercase
+   hex) and `branch` (`task/<workflow>-<task>`); a task that writes a repo-bound
+   asset must also carry `pr`. The engine refuses a submission whose report does
+   not match the branch head — and it only ever compares against the task
+   branch, never `develop` (a squash merge rewrites the sha).
 3. Opens a pull request into `develop` and puts the gate result in the description.
 4. **review_bot** reviews the diff against `detailed-design`, checks that the
    gate report is real, and approves or asks for changes.

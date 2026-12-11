@@ -1,6 +1,7 @@
 package config
 
 import (
+	"reflect"
 	"testing"
 	"time"
 )
@@ -10,7 +11,7 @@ func TestDefaultsMatchTheCard(t *testing.T) {
 	if c.Addr != ":8080" || !c.Enabled || c.Tick != time.Second || c.Workers != 8 {
 		t.Fatalf("defaults drifted: %+v", c)
 	}
-	if c.Lease != 30*time.Minute || c.MaxSpecBytes != 4<<20 {
+	if c.AckLease != 5*time.Minute || c.AckLeaseFallback || c.MaxSpecBytes != 4<<20 {
 		t.Fatalf("lease/spec defaults drifted: %+v", c)
 	}
 	if c.StreamTicketTTL != 30*time.Second || c.SSEKeepalive != 15*time.Second {
@@ -24,7 +25,7 @@ func TestFromEnvOverrides(t *testing.T) {
 		"NANOSEC_BUSINESS_ENABLED":           "false",
 		"NANOSEC_BUSINESS_TICK":              "2s",
 		"NANOSEC_BUSINESS_WORKERS":           "3",
-		"NANOSEC_BUSINESS_LEASE":             "10m",
+		"NANOSEC_BUSINESS_ACK_LEASE":         "10m",
 		"NANOSEC_BUSINESS_MAX_SPEC":          "1024",
 		"NANOSEC_BUSINESS_MONGO_URI":         "mongodb://x",
 		"NANOSEC_BUSINESS_STREAM_TICKET_TTL": "5s",
@@ -33,7 +34,7 @@ func TestFromEnvOverrides(t *testing.T) {
 	if c.Addr != ":9999" || c.Enabled || c.Tick != 2*time.Second || c.Workers != 3 {
 		t.Fatalf("overrides ignored: %+v", c)
 	}
-	if c.Lease != 10*time.Minute || c.MaxSpecBytes != 1024 || c.StreamTicketTTL != 5*time.Second {
+	if c.AckLease != 10*time.Minute || c.MaxSpecBytes != 1024 || c.StreamTicketTTL != 5*time.Second {
 		t.Fatalf("numeric overrides ignored: %+v", c)
 	}
 	if c.MongoURI != "mongodb://x" {
@@ -56,5 +57,51 @@ func TestFromEnvFallsBackOnGarbage(t *testing.T) {
 	d := Defaults()
 	if c.Tick != d.Tick || c.Workers != d.Workers || c.MaxSpecBytes != d.MaxSpecBytes {
 		t.Fatalf("garbage should keep defaults, got %+v", c)
+	}
+}
+
+// ackLease is the receipt window; "unusable" means fall back, loudly, and never
+// wait five microseconds because someone wrote 0.
+func TestConfigAckLease(t *testing.T) {
+	cases := []struct {
+		name     string
+		value    string
+		want     time.Duration
+		fallback bool
+	}{
+		{"unset", "", 5 * time.Minute, false},
+		{"five seconds", "5s", 5 * time.Second, false},
+		{"unparsable", "abc", 5 * time.Minute, true},
+		{"zero", "0", 5 * time.Minute, true},
+		{"negative", "-1s", 5 * time.Minute, true},
+	}
+	for _, c := range cases {
+		cfg := FromEnv(func(k string) string {
+			if k == "NANOSEC_BUSINESS_ACK_LEASE" {
+				return c.value
+			}
+			return ""
+		})
+		if cfg.AckLease != c.want || cfg.AckLeaseFallback != c.fallback {
+			t.Fatalf("%s: ack_lease=%v fallback=%v, want %v/%v",
+				c.name, cfg.AckLease, cfg.AckLeaseFallback, c.want, c.fallback)
+		}
+	}
+}
+
+// NANOSEC_BUSINESS_LEASE never reached a lease: the field it wrote was read by
+// nobody. It is gone, and a test that compiles proves it.
+func TestNoDeadLeaseKey(t *testing.T) {
+	if _, ok := reflect.TypeOf(Config{}).FieldByName("Lease"); ok {
+		t.Fatal("Config still carries the dead Lease field")
+	}
+	cfg := FromEnv(func(k string) string {
+		if k == "NANOSEC_BUSINESS_LEASE" {
+			return "10m"
+		}
+		return ""
+	})
+	if cfg.AckLease != 5*time.Minute {
+		t.Fatalf("NANOSEC_BUSINESS_LEASE changed the receipt window: %v", cfg.AckLease)
 	}
 }

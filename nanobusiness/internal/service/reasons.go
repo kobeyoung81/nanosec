@@ -35,6 +35,37 @@ type TaskFacts struct {
 	// which is what keeps a "read the existing PRD" task from being blocked.
 	Bound     map[string]bool
 	StartedAt time.Time
+	// AckLease is the deployment's receipt window; zero falls back to the
+	// default so a TaskFacts{} built by an old test keeps today's text.
+	AckLease time.Duration
+	// Gate carries post-completion gate findings, computed by the caller:
+	// ReasonFor stays pure and never touches the network.
+	Gate map[string]BlockReason
+}
+
+// ackWindow is the receipt window this reason should quote.
+func (f TaskFacts) ackWindow() time.Duration {
+	if f.AckLease > 0 {
+		return f.AckLease
+	}
+	return defaultAckLease
+}
+
+// humanDuration renders a lease for a sentence: 5s -> "5 秒", 5m -> "5 分钟",
+// 90s -> "1 分 30 秒", 2h -> "2 小时". Both reason sentences use it.
+func humanDuration(d time.Duration) string {
+	if d < time.Minute {
+		return fmt.Sprintf("%d 秒", int(d/time.Second))
+	}
+	if d%time.Hour == 0 {
+		return fmt.Sprintf("%d 小时", int(d/time.Hour))
+	}
+	if d%time.Minute == 0 {
+		return fmt.Sprintf("%d 分钟", int(d/time.Minute))
+	}
+	minutes := int(d / time.Minute)
+	seconds := int((d % time.Minute) / time.Second)
+	return fmt.Sprintf("%d 分 %d 秒", minutes, seconds)
 }
 
 // ReasonFor answers why a task is where it is. It returns nil when the task is
@@ -44,6 +75,12 @@ func ReasonFor(t *store.Task, def *spec.Task, wf spec.Workflow, facts TaskFacts,
 		return nil
 	}
 	if t.State == store.TaskCompleted || t.State == store.TaskFailed || t.State == store.TaskSkipped {
+		// The caller may have looked at the report and the branch head; a finding
+		// wins over "no reason", because a completed task whose evidence moved is
+		// exactly what a person must see.
+		if r, ok := facts.Gate[t.Key]; ok {
+			return &r
+		}
 		// A finished task can still be unknown: its evaluator is not registered,
 		// so "done" was never judged. That is the one post-completion reason.
 		if t.State == store.TaskCompleted && def.Intent.Evaluator != "" {
@@ -72,11 +109,11 @@ func ReasonFor(t *store.Task, def *spec.Task, wf spec.Workflow, facts TaskFacts,
 		}
 		return &BlockReason{
 			Code:   "awaiting_ack",
-			Params: map[string]any{"attempts": attempts},
-			Text:   fmt.Sprintf("已派发，等待接手（第 %d 次派发，5 分钟内）", attempts),
+			Params: map[string]any{"attempts": attempts, "window_seconds": int(facts.ackWindow() / time.Second)},
+			Text:   fmt.Sprintf("已派发，等待接手（第 %d 次派发，%s内）", attempts, humanDuration(facts.ackWindow())),
 		}
 	case store.TaskAwaitingHuman:
-		return awaitingHumanReason(t)
+		return awaitingHumanReason(t, facts)
 	}
 	// Everything else is pending: either the join is not complete or the reads
 	// are not there yet.
@@ -92,7 +129,7 @@ func ReasonFor(t *store.Task, def *spec.Task, wf spec.Workflow, facts TaskFacts,
 
 // awaitingHumanReason is the one sentence the panel, the MCP tool and the API
 // read: how many messages were sent, and how many a person may still send.
-func awaitingHumanReason(t *store.Task) *BlockReason {
+func awaitingHumanReason(t *store.Task, facts TaskFacts) *BlockReason {
 	attempts := t.DispatchAttempts
 	if attempts < 1 {
 		attempts = 1
@@ -106,9 +143,11 @@ func awaitingHumanReason(t *store.Task) *BlockReason {
 		}
 	}
 	return &BlockReason{
-		Code:   "awaiting_human",
-		Params: map[string]any{"attempts": attempts, "remaining": remaining},
-		Text:   fmt.Sprintf("已转人工：5 分钟内无人接手（第 %d 次派发），最多再重派 %d 次", attempts, remaining),
+		Code: "awaiting_human",
+		Params: map[string]any{"attempts": attempts, "remaining": remaining,
+			"window_seconds": int(facts.ackWindow() / time.Second)},
+		Text: fmt.Sprintf("已转人工：%s内无人接手（第 %d 次派发），最多再重派 %d 次",
+			humanDuration(facts.ackWindow()), attempts, remaining),
 	}
 }
 
@@ -246,6 +285,10 @@ func ReasonAction(code string) string {
 		return "确认接手"
 	case "awaiting_human":
 		return "重新派发"
+	case "gate_report_stale":
+		return "重新出报告"
+	case "gate_report_invalid":
+		return "补充报告"
 	}
 	return "去处理"
 }
@@ -317,6 +360,7 @@ func (s *Service) factsFor(ctx context.Context, wf *store.Workflow) (TaskFacts, 
 	out := TaskFacts{
 		Revision: map[string]int{}, Produced: map[string]map[string]bool{},
 		Bound: map[string]bool{}, StartedAt: wf.StartedAt,
+		AckLease: s.ackLease(),
 	}
 	for asset, b := range wf.AssetBindings {
 		if b.Read != nil {

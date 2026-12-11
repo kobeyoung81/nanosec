@@ -49,7 +49,7 @@ nanobusiness publish --fixture join-all-revise      # refuses: W-3, exit 4
 
 Environment: `NANOSEC_BUSINESS_ADDR`, `NANOSEC_BUSINESS_ENABLED`,
 `NANOSEC_BUSINESS_TICK` (1s), `NANOSEC_BUSINESS_WORKERS` (8),
-`NANOSEC_BUSINESS_LEASE` (30m), `NANOSEC_BUSINESS_MAX_SPEC` (4 MiB),
+`NANOSEC_BUSINESS_ACK_LEASE` (5m), `NANOSEC_BUSINESS_MAX_SPEC` (4 MiB),
 `NANOSEC_BUSINESS_MONGO_URI`.
 
 ## Layout
@@ -66,3 +66,14 @@ internal/mcp          JSON-RPC tools for agents
 Design rules worth keeping: events are the only truth (append, then CAS, then
 mark applied); `unknown` never counts as met; writes always produce a new
 revision; a task with a `revise` inbound must use `join: any`.
+
+### Gate reports
+
+A `gate-report` body is inline JSON: `exit_code`, `commit` (40 lowercase hex),
+`branch` (`task/<workflow>-<task>`), and `pr` when the task writes a repo-bound
+asset. The service asks the repository for the branch head (`git ls-remote`, 3s
+timeout, 30s cache, image ships `git`) and refuses a submission whose report does
+not match it; a review task and the workflow ending read the same claim, where a
+deleted branch means "merged" and a moved head means `gate_report_stale`. The
+receipt window is `NANOSEC_BUSINESS_ACK_LEASE` (default `5m`). `/healthz`, MCP
+`initialize` and `nanobusiness version` print one build id from `internal/buildinfo`.

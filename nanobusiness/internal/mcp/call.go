@@ -230,6 +230,48 @@ func (s *rpcServer) callExecution(ctx context.Context, agent, org string, raw js
 		}
 		return toolResult(res)
 
+	case "business_unit_role_bindings":
+		var args struct {
+			BUID string `json:"bu_id"`
+		}
+		_ = json.Unmarshal(call.Arguments, &args)
+		rows, err := s.svc.Bindings(ctx, org, args.BUID)
+		if err != nil {
+			return toolError(serviceError(err))
+		}
+		return toolResult(map[string]any{"bindings": rows})
+
+	case "business_unit_asset_bindings":
+		var args struct {
+			BUID string `json:"bu_id"`
+		}
+		_ = json.Unmarshal(call.Arguments, &args)
+		rows, err := s.svc.AssetBindings(ctx, org, args.BUID)
+		if err != nil {
+			return toolError(serviceError(err))
+		}
+		return toolResult(map[string]any{"bindings": rows})
+
+	case "business_unit_unbind_assets":
+		var args struct {
+			BUID   string   `json:"bu_id"`
+			Assets []string `json:"assets"`
+		}
+		_ = json.Unmarshal(call.Arguments, &args)
+		removed := int64(0)
+		for _, asset := range args.Assets {
+			n, err := s.svc.DeleteAssetBinding(ctx, org, args.BUID, asset)
+			if err != nil {
+				return toolError(serviceError(err))
+			}
+			removed += n
+		}
+		rows, err := s.svc.AssetBindings(ctx, org, args.BUID)
+		if err != nil {
+			return toolError(serviceError(err))
+		}
+		return toolResult(map[string]any{"removed": removed, "bindings": rows})
+
 	default:
 		return toolError(call.Name + ": unknown tool on this endpoint")
 	}
@@ -440,48 +482,6 @@ func (s *rpcServer) callAuthoring(ctx context.Context, agent, org string, raw js
 			return toolError(serviceError(err))
 		}
 		return toolResult(map[string]any{"stored": stored, "bindings": rows})
-
-	case "business_unit_role_bindings":
-		var args struct {
-			BUID string `json:"bu_id"`
-		}
-		_ = json.Unmarshal(call.Arguments, &args)
-		rows, err := s.svc.Bindings(ctx, org, args.BUID)
-		if err != nil {
-			return toolError(serviceError(err))
-		}
-		return toolResult(map[string]any{"bindings": rows})
-
-	case "business_unit_asset_bindings":
-		var args struct {
-			BUID string `json:"bu_id"`
-		}
-		_ = json.Unmarshal(call.Arguments, &args)
-		rows, err := s.svc.AssetBindings(ctx, org, args.BUID)
-		if err != nil {
-			return toolError(serviceError(err))
-		}
-		return toolResult(map[string]any{"bindings": rows})
-
-	case "business_unit_unbind_assets":
-		var args struct {
-			BUID   string   `json:"bu_id"`
-			Assets []string `json:"assets"`
-		}
-		_ = json.Unmarshal(call.Arguments, &args)
-		removed := int64(0)
-		for _, asset := range args.Assets {
-			n, err := s.svc.DeleteAssetBinding(ctx, org, args.BUID, asset)
-			if err != nil {
-				return toolError(serviceError(err))
-			}
-			removed += n
-		}
-		rows, err := s.svc.AssetBindings(ctx, org, args.BUID)
-		if err != nil {
-			return toolError(serviceError(err))
-		}
-		return toolResult(map[string]any{"removed": removed, "bindings": rows})
 
 	default:
 		return toolError(call.Name + ": unknown tool on this endpoint")

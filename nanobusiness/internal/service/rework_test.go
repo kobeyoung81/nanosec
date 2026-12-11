@@ -386,3 +386,79 @@ func TestRework_UnreadableDefinitionDoesNotCap(t *testing.T) {
 }
 
 func intPtr(n int) *int { return &n }
+
+// AC-1 through the real submit path: the event the state machine is driven with
+// must carry the actor. The first version emitted a correct ledger row and then
+// handed a bare event to applyEvent, so rounds[].caused_by and the brake's
+// awaiting_by were empty in production while every hand-built fixture was green.
+func TestRework_SubmitPathRecordsWhoSentItBack(t *testing.T) {
+	f := newAckFixture(t)
+	f.svc.seams.Spec = func(context.Context, *store.Workflow) (spec.Workflow, error) {
+		return spec.Workflow{
+			ID: "flow",
+			Tasks: []spec.Task{{
+				ID: "T1", Grant: "role:worker", Preset: "review", Intent: spec.Intent{Text: "done"},
+			}},
+			Transitions: []spec.Transition{{
+				ID: "t9", On: spec.EventPattern{Type: "task.completed", Node: "T1", Outcome: "revise"},
+				Activate: "T1",
+			}},
+		}, nil
+	}
+	if _, err := f.st.Assign("wf_1:T1", "agent:a", defaultAckLease); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.Ack(context.Background(), "u:1", "wf_1:T1", "agent:a"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.SubmitTask(context.Background(), "u:1", "wf_1:T1", "agent:a",
+		store.OutcomeRevise, nil, "one more round", ""); err != nil {
+		t.Fatalf("submit: %v", err)
+	}
+	got := stateOf(t, f)
+	if len(got.Rounds) != 2 || !got.Rounds[1].Rework {
+		t.Fatalf("rounds = %+v", got.Rounds)
+	}
+	if got.Rounds[1].CausedBy != "agent:a" {
+		t.Fatalf("caused_by = %q, want agent:a", got.Rounds[1].CausedBy)
+	}
+}
+
+// The same path with a cap of zero: the brake must name its author too.
+func TestRework_SubmitPathBrakeNamesItsAuthor(t *testing.T) {
+	f := newAckFixture(t)
+	zero := 0
+	f.svc.seams.Spec = func(context.Context, *store.Workflow) (spec.Workflow, error) {
+		return spec.Workflow{
+			ID: "flow",
+			Tasks: []spec.Task{{
+				ID: "T1", Grant: "role:worker", Preset: "review", Intent: spec.Intent{Text: "done"},
+				ReworkLimit: &zero,
+			}},
+			Transitions: []spec.Transition{{
+				ID: "t9", On: spec.EventPattern{Type: "task.completed", Node: "T1", Outcome: "revise"},
+				Activate: "T1",
+			}},
+		}, nil
+	}
+	if _, err := f.st.Assign("wf_1:T1", "agent:a", defaultAckLease); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.Ack(context.Background(), "u:1", "wf_1:T1", "agent:a"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.SubmitTask(context.Background(), "u:1", "wf_1:T1", "agent:a",
+		store.OutcomeRevise, nil, "", ""); err != nil {
+		t.Fatalf("submit: %v", err)
+	}
+	got := stateOf(t, f)
+	if got.State != store.TaskAwaitingHuman || got.AwaitingCause != store.AwaitReworkLimit {
+		t.Fatalf("state=%s cause=%q", got.State, got.AwaitingCause)
+	}
+	if got.AwaitingBy != "agent:a" {
+		t.Fatalf("awaiting_by = %q, want agent:a", got.AwaitingBy)
+	}
+	if got.AwaitingAt == nil {
+		t.Fatal("awaiting_at is empty")
+	}
+}

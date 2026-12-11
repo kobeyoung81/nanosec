@@ -118,6 +118,47 @@ describe('business i18n keys', () => {
     expect(zh['bu.task.assignedHint']).toContain('转人工')
   })
 
+  it('carries the rework, KPI and rename keys under the console namespace', () => {
+    // These five landed under bu.kpi.* / bu.role.* once, which no code reads:
+    // the panel built bu.console.kpi.* and the role form read bu.console.role.*.
+    for (const key of [
+      'bu.console.kpi.rework7d',
+      'bu.console.kpi.dispatchToAck',
+      'bu.console.kpi.ackToDeliver',
+      'bu.console.role.rename',
+      'bu.console.role.renameHint',
+    ]) {
+      expect(zh[key], `zh missing ${key}`).toBeTruthy()
+      expect(en[key], `en missing ${key}`).toBeTruthy()
+    }
+    // The old parents must be gone, not left as dead blocks.
+    expect(Object.keys(zh).some((k) => k === 'bu.kpi.rework7d' || k === 'bu.role.rename')).toBe(false)
+  })
+
+  // The shell's placeholders.test.ts only scans nanoportal's own src, so a key
+  // this package reads could be missing from the locales without anyone saying
+  // so. This walks the plugin's source instead.
+  it('only reads keys that exist in both locales', () => {
+    const sources = import.meta.glob('./**/*.{ts,tsx}', {
+      query: '?raw', import: 'default', eager: true,
+    }) as Record<string, string>
+    const missing: string[] = []
+    for (const [file, text] of Object.entries(sources)) {
+      if (file.endsWith('.test.ts') || file.endsWith('.test.tsx')) continue
+      for (const match of text.matchAll(/\bt\(\s*'([a-zA-Z0-9_.]+)'/g)) {
+        const key = match[1]
+        if (!key.includes('.')) continue
+        if (!zh[key] || !en[key]) missing.push(`${file}: ${key}`)
+      }
+    }
+    expect(missing).toEqual([])
+    // The three KPI labels are built by template, so a literal scan cannot see
+    // them; name the pieces here.
+    for (const kpi of ['rework7d', 'dispatchToAck', 'ackToDeliver']) {
+      expect(zh[`bu.console.kpi.${kpi}`]).toBeTruthy()
+    }
+  })
+
   it('carries the digest label in both locales', () => {
     expect(zh['bu.task.assetDigest.absent']).toBe('未提供摘要')
     expect(en['bu.task.assetDigest.absent']).toBe('No summary provided')

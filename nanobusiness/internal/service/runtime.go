@@ -1025,7 +1025,11 @@ func (s *Service) SubmitTask(ctx context.Context, orgID, taskID, actor, outcome 
 		}
 		return nil, err
 	}
-	if _, err := s.emit(ctx, orgID, wf, "task.completed", t.Key, outcome, taskID, actor); err != nil {
+	// The ledger row is what the state machine is driven with, actor included:
+	// a re-opened task records who sent it back, and that answer only exists on
+	// this event.
+	done, err := s.emit(ctx, orgID, wf, "task.completed", t.Key, outcome, taskID, actor)
+	if err != nil {
 		return nil, err
 	}
 	// A review approval is a ticket, not just a status: evaluation counts
@@ -1036,7 +1040,7 @@ func (s *Service) SubmitTask(ctx context.Context, orgID, taskID, actor, outcome 
 			return nil, err
 		}
 	}
-	if err := s.applyEvent(ctx, orgID, wf, wfSpec, store.Event{Type: "task.completed", Node: t.Key, Outcome: outcome}); err != nil {
+	if err := s.applyEvent(ctx, orgID, wf, wfSpec, *done); err != nil {
 		return nil, err
 	}
 	if err := s.refreshBlocked(ctx, wf); err != nil {

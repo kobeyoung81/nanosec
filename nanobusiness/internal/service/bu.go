@@ -66,13 +66,16 @@ type Service struct {
 }
 
 type seams struct {
-	Spec    func(ctx context.Context, wf *store.Workflow) (spec.Workflow, error)
-	Roles   func(ctx context.Context, orgID, buID string) (map[string]string, error)
-	Agents  func(ctx context.Context, orgID, buID, role string) ([]string, error)
-	Human   func(ctx context.Context, orgID, buID, role string) string
-	Bound   func(ctx context.Context, orgID, buID, role, principal string) (bool, error)
-	Manual  func(ctx context.Context, orgID, buID, role string) (string, error)
-	Aliases func(ctx context.Context, orgID, buID string) (map[string]store.RoleAlias, error)
+	Spec   func(ctx context.Context, wf *store.Workflow) (spec.Workflow, error)
+	Roles  func(ctx context.Context, orgID, buID string) (map[string]string, error)
+	Agents func(ctx context.Context, orgID, buID, role string) ([]string, error)
+	Human  func(ctx context.Context, orgID, buID, role string) string
+	Bound  func(ctx context.Context, orgID, buID, role, principal string) (bool, error)
+	Manual func(ctx context.Context, orgID, buID, role string) (string, error)
+	// AssetBindings lets a unit test answer the binding list without a database;
+	// the MCP tools project it, and that projection is what AC-12 pins.
+	AssetBindings func(ctx context.Context, orgID, buID string) ([]spec.AssetBinding, error)
+	Aliases       func(ctx context.Context, orgID, buID string) (map[string]store.RoleAlias, error)
 }
 
 // headResolver returns the configured resolver or the git one, built once.

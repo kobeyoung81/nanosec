@@ -2017,7 +2017,10 @@
         "ready": "可领取",
         "overdue": "已超期",
         "done7d": "本周完成",
-        "awaitingHuman": "待人工"
+        "awaitingHuman": "待人工",
+        "rework7d": "返工（7 天）",
+        "dispatchToAck": "派发→接手",
+        "ackToDeliver": "接手→交付"
       },
       "collapseRail": "收起检查栏",
       "expandRail": "展开检查栏",
@@ -2159,7 +2162,10 @@
       },
       "role": {
         "add": "新增角色",
-        "edit": "编辑角色"
+        "edit": "编辑角色",
+        "rename": "改角色 id",
+        "renameTitle": "新的角色 id",
+        "renameHint": "绑定随 id 一起迁移；旧 id 不能再被声明"
       },
       "workflow": {
         "add": "新增流程",
@@ -2228,7 +2234,9 @@
         "enumHint": "回车添加",
         "reworkLimit": "返工上限",
         "reworkLimitHint": "空 = 不限制"
-      }
+      },
+      "action": "操作",
+      "loading": "加载中…"
     },
     "import": {
       "membersHint": "人角色只能选人；暂不支持指派其他成员。",
@@ -2329,7 +2337,19 @@
       "duration": {
         "dispatchToAck": "派发 → 接手 {{value}}",
         "ackToDeliver": "接手 → 交付 {{value}}"
-      }
+      },
+      "process": {
+        "button": "过程",
+        "title": "工作过程（只读）",
+        "close": "关闭",
+        "empty": "还没有记录",
+        "thought": "思考",
+        "toolUse": "工具调用",
+        "toolResult": "工具结果",
+        "system": "系统",
+        "answer": "回复"
+      },
+      "noWritesHint": "这一步不要求产出，直接提交即可"
     },
     "spec": {
       "title": "定义库",
@@ -2389,11 +2409,6 @@
       "minute": "分钟",
       "hour": "小时"
     },
-    "kpi": {
-      "rework7d": "返工（7 天）",
-      "dispatchToAck": "派发→接手",
-      "ackToDeliver": "接手→交付"
-    },
     "delivery": {
       "title": "交付规则",
       "branchPattern": "分支模式",
@@ -2405,10 +2420,8 @@
       "keyBranch": "分支",
       "keyPr": "PR"
     },
-    "role": {
-      "rename": "改角色 id",
-      "renameTitle": "新的角色 id",
-      "renameHint": "绑定随 id 一起迁移；旧 id 不能再被声明"
+    "asset": {
+      "descriptionHint": "说明这个资产是什么、给谁看"
     }
   }
 }

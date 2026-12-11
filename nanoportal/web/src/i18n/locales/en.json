@@ -2017,7 +2017,10 @@
         "ready": "Claimable",
         "overdue": "Overdue",
         "done7d": "Done this week",
-        "awaitingHuman": "Waiting for a person"
+        "awaitingHuman": "Waiting for a person",
+        "rework7d": "Rework (7d)",
+        "dispatchToAck": "Dispatch→ack",
+        "ackToDeliver": "Ack→delivery"
       },
       "collapseRail": "Collapse checks",
       "expandRail": "Expand checks",
@@ -2159,7 +2162,10 @@
       },
       "role": {
         "add": "Add role",
-        "edit": "Edit role"
+        "edit": "Edit role",
+        "rename": "Rename role id",
+        "renameTitle": "New role id",
+        "renameHint": "Bindings move with the id; the old id cannot be declared again"
       },
       "workflow": {
         "add": "Add workflow",
@@ -2228,7 +2234,9 @@
         "enumHint": "Press Enter to add",
         "reworkLimit": "Rework limit",
         "reworkLimitHint": "Empty = no limit"
-      }
+      },
+      "action": "Action",
+      "loading": "Loading…"
     },
     "import": {
       "membersHint": "A human role only takes people; assigning other members is not supported yet.",
@@ -2329,7 +2337,19 @@
       "duration": {
         "dispatchToAck": "Dispatch → ack {{value}}",
         "ackToDeliver": "Ack → delivery {{value}}"
-      }
+      },
+      "process": {
+        "button": "Process",
+        "title": "Work log (read-only)",
+        "close": "Close",
+        "empty": "Nothing yet",
+        "thought": "Thinking",
+        "toolUse": "Tool call",
+        "toolResult": "Tool result",
+        "system": "System",
+        "answer": "Reply"
+      },
+      "noWritesHint": "This step produces nothing; submit to finish"
     },
     "spec": {
       "title": "Definitions",
@@ -2389,11 +2409,6 @@
       "minute": "minutes",
       "hour": "hours"
     },
-    "kpi": {
-      "rework7d": "Rework (7d)",
-      "dispatchToAck": "Dispatch→ack",
-      "ackToDeliver": "Ack→delivery"
-    },
     "delivery": {
       "title": "Delivery rules",
       "branchPattern": "Branch pattern",
@@ -2405,10 +2420,8 @@
       "keyBranch": "Branch",
       "keyPr": "PR"
     },
-    "role": {
-      "rename": "Rename role id",
-      "renameTitle": "New role id",
-      "renameHint": "Bindings move with the id; the old id cannot be declared again"
+    "asset": {
+      "descriptionHint": "What this asset is, and who reads it"
     }
   }
 }

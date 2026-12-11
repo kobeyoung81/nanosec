@@ -98,6 +98,9 @@ func MissingForStart(needs []spec.BindingNeed, defaults, overrides map[string]sp
 // AssetBindings lists one unit's stored defaults. It returns a slice so the API
 // can round-trip the exact rows the operator entered.
 func (s *Service) AssetBindings(ctx context.Context, orgID, unitID string) ([]spec.AssetBinding, error) {
+	if s.seams != nil && s.seams.AssetBindings != nil {
+		return s.seams.AssetBindings(ctx, orgID, unitID)
+	}
 	cur, err := s.DB.Collection("bu_asset_bindings").Find(ctx,
 		bson.M{"org_id": orgID, "bu_id": unitID},
 		options.Find().SetSort(bson.M{"asset": 1}))

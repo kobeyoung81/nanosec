@@ -250,7 +250,7 @@ func (s *rpcServer) callExecution(ctx context.Context, agent, org string, raw js
 		if err != nil {
 			return toolError(serviceError(err))
 		}
-		return toolResult(map[string]any{"bindings": rows})
+		return toolResult(map[string]any{"bindings": bindingRows(rows)})
 
 	case "business_unit_unbind_assets":
 		var args struct {
@@ -270,7 +270,7 @@ func (s *rpcServer) callExecution(ctx context.Context, agent, org string, raw js
 		if err != nil {
 			return toolError(serviceError(err))
 		}
-		return toolResult(map[string]any{"removed": removed, "bindings": rows})
+		return toolResult(map[string]any{"removed": removed, "bindings": bindingRows(rows)})
 
 	default:
 		return toolError(call.Name + ": unknown tool on this endpoint")
@@ -481,11 +481,31 @@ func (s *rpcServer) callAuthoring(ctx context.Context, agent, org string, raw js
 		if err != nil {
 			return toolError(serviceError(err))
 		}
-		return toolResult(map[string]any{"stored": stored, "bindings": rows})
+		return toolResult(map[string]any{"stored": stored, "bindings": bindingRows(rows)})
 
 	default:
 		return toolError(call.Name + ": unknown tool on this endpoint")
 	}
+}
+
+// bindingRow is the tool-facing shape of one asset binding. Both sides are always
+// present, a missing one as null: AC-12 asks for "the missing side is explicitly
+// empty", and the stored struct's omitempty would drop the key instead. The
+// projection lives here so the stored document and the tool answer can differ
+// without changing the definition or the rows already written.
+type bindingRow struct {
+	Asset      string        `json:"asset"`
+	Read       *spec.Locator `json:"read"`
+	Write      *spec.Locator `json:"write"`
+	Connection string        `json:"connection,omitempty"`
+}
+
+func bindingRows(in []spec.AssetBinding) []bindingRow {
+	out := make([]bindingRow, 0, len(in))
+	for _, b := range in {
+		out = append(out, bindingRow{Asset: b.Asset, Read: b.Read, Write: b.Write, Connection: b.Connection})
+	}
+	return out
 }
 
 func toolResult(v any) map[string]any {

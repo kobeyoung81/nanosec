@@ -325,3 +325,39 @@ func switchCasesIn(t *testing.T, src, fn string) map[string]bool {
 	}
 	return out
 }
+
+// AC-12: the tool answer carries both sides, the missing one as null. The stored
+// row uses omitempty, so returning it verbatim drops the key; bindingRows is the
+// projection the tools marshal, and this pins its JSON.
+func TestAssetBindingRows_AlwaysCarryBothSides(t *testing.T) {
+	read := &spec.Locator{Type: "uri", URI: "https://example.test/prd.md"}
+	write := &spec.Locator{Type: "uri", URI: "https://example.test/out.md", MediaType: "text/markdown"}
+	out := bindingRows([]spec.AssetBinding{
+		{Asset: "read-only", Read: read},
+		{Asset: "write-only", Write: write},
+		{Asset: "both", Read: read, Write: write},
+	})
+	body, err := json.Marshal(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rows []map[string]json.RawMessage
+	if err := json.Unmarshal(body, &rows); err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 3 {
+		t.Fatalf("rows = %d", len(rows))
+	}
+	if _, ok := rows[0]["write"]; !ok {
+		t.Fatalf("read-only binding dropped the write key: %s", body)
+	}
+	if string(rows[0]["write"]) != "null" {
+		t.Fatalf("read-only binding's write = %s, want null", rows[0]["write"])
+	}
+	if _, ok := rows[1]["read"]; !ok || string(rows[1]["read"]) != "null" {
+		t.Fatalf("write-only binding's read = %s, want null", rows[1]["read"])
+	}
+	if string(rows[2]["read"]) == "null" || string(rows[2]["write"]) == "null" {
+		t.Fatalf("both sides were nulled: %s", body)
+	}
+}

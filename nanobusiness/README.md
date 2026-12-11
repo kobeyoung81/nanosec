@@ -8,7 +8,8 @@ This module is the ninth first-level service. It owns the `bu_` collection
 prefix and serves:
 
 - `/healthz`, `/metrics` — process health and the seven `business_*` families;
-- `/api/v1/bu/…` — 48 routes (import, publish, start, tasks, task assets, projections, SSE);
+- `/api/v1/bu/…` — 46 routes (`Routes()`) plus 2 SSE endpoints (`Streams()`): import, publish,
+  start, tasks, task assets, projections, stream;
 - `/mcp` — 11 execution tools for agents (`mcp__bu__task_get`, …), plus 14 authoring
   tools on `/mcp/authoring` (`mcp__bu-authoring__…`).
 - task states: `pending` → `ready` → `assigned` → `in_progress` → `completed`; an

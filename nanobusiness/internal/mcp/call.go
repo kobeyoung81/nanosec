@@ -46,6 +46,14 @@ func serviceError(err error) string {
 		code = "unit_exists"
 	case errors.Is(err, service.ErrNotFound):
 		code = "not_found"
+	case errors.Is(err, service.ErrNotAcknowledged):
+		code = "not_acknowledged"
+	case errors.Is(err, service.ErrRedispatchExhausted):
+		code = "redispatch_exhausted"
+	case errors.Is(err, service.ErrNoAssignee):
+		code = "no_assignee"
+	case errors.Is(err, service.ErrDispatchFailed):
+		code = "dispatch_failed"
 	case errors.Is(err, service.ErrBadBody):
 		code = "bad_request"
 	case errors.Is(err, service.ErrConflict):

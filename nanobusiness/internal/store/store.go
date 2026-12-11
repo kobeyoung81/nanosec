@@ -47,6 +47,62 @@ func (s *Store) Assign(taskID, who string, lease time.Duration) (*Task, error) {
 	return got, nil
 }
 
+// AwaitHuman is the receipt timeout's end state: an assigned task nobody
+// acknowledged stops waiting for that agent and waits for a person instead. It
+// keeps the assignee and the dispatch count — the panel has to say who did not
+// pick it up, and how many messages were already sent.
+func (s *Store) AwaitHuman(taskID string) (*Task, error) {
+	t, ok := s.p.LoadTask(taskID)
+	if !ok {
+		return nil, ErrNotFound
+	}
+	if t.State != TaskAssigned {
+		return nil, ErrConflict
+	}
+	now := s.now()
+	if t.LeaseUntil == nil || t.LeaseUntil.After(now) {
+		return nil, ErrConflict
+	}
+	if err := s.p.CASUpdateTask(taskID, TaskAssigned, t.Seq, func(cur *Task) {
+		cur.State = TaskAwaitingHuman
+		cur.LeaseUntil = nil
+		cur.Stalled = false
+		cur.UpdatedAt = now
+	}); err != nil {
+		return nil, err
+	}
+	got, _ := s.p.LoadTask(taskID)
+	return got, nil
+}
+
+// Reassign hands an awaiting_human task back to an agent of its seat. The only
+// differences from Assign are the state it accepts and the attempt it counts.
+func (s *Store) Reassign(taskID, who string, lease time.Duration) (*Task, error) {
+	t, ok := s.p.LoadTask(taskID)
+	if !ok {
+		return nil, ErrNotFound
+	}
+	if t.State != TaskAwaitingHuman {
+		return nil, ErrConflict
+	}
+	now := s.now()
+	until := now.Add(lease)
+	if err := s.p.CASUpdateTask(taskID, TaskAwaitingHuman, t.Seq, func(cur *Task) {
+		cur.State = TaskAssigned
+		cur.Assignee = who
+		cur.LeaseUntil = &until
+		cur.DispatchedAt = &now
+		cur.DispatchError = ""
+		cur.DispatchAttempts++
+		cur.Stalled = false
+		cur.UpdatedAt = now
+	}); err != nil {
+		return nil, err
+	}
+	got, _ := s.p.LoadTask(taskID)
+	return got, nil
+}
+
 // Ack is the assignee confirming it took the task: assigned -> in_progress. Only
 // the assignee may acknowledge (ErrForbidden otherwise), which is what keeps the
 // seat meaningful now that nobody chooses a task.
@@ -94,32 +150,6 @@ func (s *Store) Touch(taskID string, lease time.Duration) error {
 		cur.Stalled = false
 		cur.UpdatedAt = now
 	})
-}
-
-// ReleaseExpired returns tasks whose receipt timed out to ready. Only assigned
-// tasks expire: a task that was acknowledged keeps its owner and is reported as
-// stalled instead, because a slow agent must not lose the work it already did.
-func (s *Store) ReleaseExpired(now time.Time) (int, error) {
-	released := 0
-	for _, t := range s.p.ListTasks(func(t *Task) bool {
-		return t.State == TaskAssigned && t.LeaseUntil != nil && !t.LeaseUntil.After(now)
-	}) {
-		err := s.p.CASUpdateTask(t.ID, TaskAssigned, t.Seq, func(cur *Task) {
-			cur.State = TaskReady
-			cur.Assignee = ""
-			cur.LeaseUntil = nil
-			cur.UpdatedAt = now
-		})
-		switch err {
-		case nil:
-			released++
-		case ErrConflict, ErrNotFound:
-			// somebody else moved it; the next sweep will see the new state
-		default:
-			return released, err
-		}
-	}
-	return released, nil
 }
 
 // AppendEvent writes one event. The id is derived from the content when absent,

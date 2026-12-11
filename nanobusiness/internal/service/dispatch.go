@@ -3,7 +3,6 @@ package service
 import (
 	"context"
 	"fmt"
-	"sort"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -60,46 +59,31 @@ func (s *Service) maybeDispatch(ctx context.Context, wf *store.Workflow, key str
 	if !ok || task.State != store.TaskReady || task.DispatchedAt != nil {
 		return
 	}
-	if task.DispatchAttempts >= dispatchMaxAttempts {
+	if task.DispatchFailures >= dispatchMaxAttempts {
 		return
 	}
 	// Round-robin over the seat's agents instead of always the first one: with two
 	// agents bound to a role, the second never received anything.
 	agentID := agents[int(task.Seq)%len(agents)]
-	msg := dispatch.Message{
-		UserID:    strings.TrimPrefix(wf.OrgID, PrincipalUser),
-		AgentID:   agentID,
-		Channel:   "bu",
-		ChatID:    task.ID,
-		SessionID: "bu:" + wf.ID + ":" + task.ID,
-		SenderID:  "bu:" + wf.BUID,
-		MessageID: "bu:" + task.ID + ":" + fmt.Sprint(task.Seq),
-		Content:   renderTaskBrief(wf, task, def, wfSpec, s.upstreamSummaries(ctx, wf, def)),
-		Metadata: map[string]any{
-			"source":     "bu",
-			"agent_mode": "build",
-			"bu": map[string]any{
-				"bu_id":        wf.BUID,
-				"workflow_id":  wf.ID,
-				"workflow":     wf.WorkflowID,
-				"task_id":      task.ID,
-				"task_key":     task.Key,
-				"ack_required": true,
-			},
-		},
-		Timestamp: s.Now(),
-	}
+	attempt := task.DispatchAttempts + 1
+	msg := buildTaskMessage(wf, task, def,
+		renderTaskBrief(wf, task, def, wfSpec, s.upstreamSummaries(ctx, wf, def)), attempt, s.Now())
+	msg.AgentID = agentID
 	now := s.Now()
 	perr := s.Bus.PostInbound(ctx, msg)
 	err = s.Store.UpdateTask(task.ID, store.TaskReady, task.Seq, func(cur *store.Task) {
-		cur.DispatchAttempts++
 		cur.UpdatedAt = now
 		if perr == nil {
 			cur.DispatchedAt = &now
 			cur.DispatchError = ""
+			// Only a delivery counts as a dispatch: a bus outage must not eat the
+			// seat's budget for reaching the agent.
+			cur.DispatchAttempts++
+			cur.DispatchFailures = 0
 			return
 		}
 		cur.DispatchError = perr.Error()
+		cur.DispatchFailures++
 	})
 	if err != nil {
 		return
@@ -127,93 +111,33 @@ func (s *Service) maybeDispatch(ctx context.Context, wf *store.Workflow, key str
 	}
 }
 
-// renderTaskBrief is the paragraph the agent reads. It names the task id and says
-// that task_submit is the only way to finish, because a model that answers "done"
-// in prose leaves the task untouched.
-func renderTaskBrief(wf *store.Workflow, task *store.Task, def *spec.Task, wfSpec spec.Workflow, upstream map[string]string) string {
-	var b strings.Builder
-	title := def.Title
-	if title == "" {
-		title = def.ID
+// buildTaskMessage is the one place a bu message is shaped: the first brief and
+// the redispatch note differ in content and id, nothing else.
+func buildTaskMessage(wf *store.Workflow, task *store.Task, def *spec.Task, content string, attempt int, now time.Time) dispatch.Message {
+	return dispatch.Message{
+		UserID:    strings.TrimPrefix(wf.OrgID, PrincipalUser),
+		Channel:   "bu",
+		ChatID:    task.ID,
+		SessionID: "bu:" + wf.ID + ":" + task.ID,
+		SenderID:  "bu:" + wf.BUID,
+		MessageID: fmt.Sprintf("bu:%s:%d:a%d", task.ID, task.Seq, attempt),
+		Content:   content,
+		Metadata: map[string]any{
+			"source":           "bu",
+			"agent_mode":       "build",
+			"dispatch_attempt": attempt,
+			"bu": map[string]any{
+				"bu_id":        wf.BUID,
+				"workflow_id":  wf.ID,
+				"workflow":     wf.WorkflowID,
+				"task_id":      task.ID,
+				"task_key":     task.Key,
+				"ack_required": true,
+			},
+		},
+		Timestamp: now,
 	}
-	fmt.Fprintf(&b, "【业务单元任务】%s · %s · %s %s\n", wf.BUID, wf.WorkflowID, def.ID, title)
-	b.WriteString("任务已派给你（task_id=" + task.ID + "）。先调用 task_ack 确认接手，再开始；完成后用 task_submit 提交。\n")
-	if len(def.Reads) > 0 {
-		var names []string
-		for _, r := range def.Reads {
-			names = append(names, r.Asset)
-		}
-		b.WriteString("要读：" + strings.Join(names, "、") + "\n")
-	}
-	if len(def.Writes) > 0 {
-		var names []string
-		for _, w := range def.Writes {
-			names = append(names, w.Asset)
-		}
-		b.WriteString("要写：" + strings.Join(names, "、") + "（先 asset_put，再 task_submit）\n")
-	}
-	if text := intentText(def.Intent); text != "" {
-		b.WriteString("完成条件：" + text + "\n")
-	}
-
-	// What this task is for, in the definition's own words. An empty prompt is
-	// the difference between "do the task" and "do it the way this project
-	// expects", which is exactly what a new agent has no way to know.
-	if p := strings.TrimSpace(def.Prompt); p != "" {
-		b.WriteString("\n本任务要求：\n" + p + "\n")
-	}
-
-	// What each upstream delivery says to its consumer. Without this the agent
-	// has to read every input in full just to find the two lines that matter.
-	if len(upstream) > 0 {
-		ids := make([]string, 0, len(upstream))
-		for id := range upstream {
-			ids = append(ids, id)
-		}
-		sort.Strings(ids)
-		b.WriteString("\n上游要点：\n")
-		for _, id := range ids {
-			fmt.Fprintf(&b, "- %s：%s\n", id, upstream[id])
-		}
-	}
-
-	// Fixed inputs bound to the unit: read them before starting. Listing the
-	// addresses (not their names) is what makes this work for any domain pack —
-	// nothing here assumes which assets a project keeps.
-	if len(wf.AssetBindings) > 0 {
-		ids := make([]string, 0, len(wf.AssetBindings))
-		for id := range wf.AssetBindings {
-			ids = append(ids, id)
-		}
-		sort.Strings(ids)
-		var lines []string
-		for _, id := range ids {
-			if loc := wf.AssetBindings[id].Read; loc != nil {
-				lines = append(lines, fmt.Sprintf("- %s：%s（开工前先看）", id, describeLocator(*loc)))
-			}
-		}
-		if len(lines) > 0 {
-			b.WriteString("\n固定输入：\n" + strings.Join(lines, "\n") + "\n")
-		}
-	}
-
-	b.WriteString("\n完成任务的唯一方式是调用 task_submit；只回复一句话不会改变任务状态。")
-	_ = wfSpec
-
-	out := b.String()
-	if len(out) > briefMaxBytes {
-		cut := briefMaxBytes
-		for cut > 0 && !utf8.RuneStart(out[cut]) {
-			cut--
-		}
-		out = out[:cut] + "\n（简报已截断）"
-	}
-	return out
 }
-
-// briefMaxBytes keeps one task message readable. Beyond this the model spends
-// its attention on the brief instead of the work.
-const briefMaxBytes = 4 << 10
 
 // upstreamSummaries collects the "给下游的摘要" section of each input's newest
 // revision. A delivery without that section contributes nothing: the engine does
@@ -324,7 +248,7 @@ func intentText(in spec.Intent) string {
 func (s *Service) retryDispatch(ctx context.Context, now time.Time) {
 	for _, t := range s.Store.ListTasks(func(t *store.Task) bool {
 		return t.State == store.TaskReady && t.DispatchedAt == nil && t.DispatchError != "" &&
-			t.DispatchAttempts < dispatchMaxAttempts && now.Sub(t.UpdatedAt) >= dispatchRetry
+			t.DispatchFailures < dispatchMaxAttempts && now.Sub(t.UpdatedAt) >= dispatchRetry
 	}) {
 		wf, ok := s.Store.LoadWorkflow(t.WorkflowID)
 		if !ok {

@@ -119,3 +119,30 @@ func TestReplay_RebuildsStatesFromTheLedger(t *testing.T) {
 		t.Fatalf("missing event produced %q", states["b"])
 	}
 }
+
+// The ledger now has a timeout edge and a manual one. Without them a task that
+// went to a person replays as pending, and Evidence reports a mismatch on every
+// handoff.
+func TestReplay_AwaitingHuman(t *testing.T) {
+	wf := wfWith(nil, "T1")
+	cases := []struct {
+		name   string
+		events []string
+		want   string
+	}{
+		{"timeout", []string{"task.ready", "task.assigned", "task.awaiting_human"}, store.TaskAwaitingHuman},
+		{"sent again", []string{"task.ready", "task.assigned", "task.awaiting_human", "task.redispatched"}, store.TaskAssigned},
+		{"then acknowledged", []string{"task.ready", "task.assigned", "task.awaiting_human", "task.redispatched", "task.acked"}, store.TaskInProgress},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			var events []store.Event
+			for i, kind := range c.events {
+				events = append(events, store.Event{Type: kind, Node: "T1", Seq: int64(i + 1)})
+			}
+			if got := Replay(wf, events)["T1"]; got != c.want {
+				t.Fatalf("replayed state = %q, want %q", got, c.want)
+			}
+		})
+	}
+}

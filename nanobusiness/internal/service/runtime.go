@@ -46,6 +46,13 @@ var (
 	// still has a live instance.
 	ErrStaleDraft      = errors.New("stale draft")
 	ErrInstanceRunning = errors.New("workflow has a running instance")
+	// Human handoff. "Not yours" and "not yet" need different next actions, so
+	// they are different errors: one says ask for the task, the other says
+	// acknowledge it.
+	ErrNotAcknowledged     = errors.New("先调用 task_ack 确认接手，再写资产")
+	ErrRedispatchExhausted = errors.New("已重派 5 次，请改派或结束流程")
+	ErrNoAssignee          = errors.New("这个座位没有可派发的 agent")
+	ErrDispatchFailed      = errors.New("派发通道不可用，任务仍在待人工")
 )
 
 // WorkflowVersion is one immutable snapshot of a workflow definition. Instances
@@ -175,8 +182,11 @@ type InboxRow struct {
 	Action       string         `json:"action"`
 	Assignee     string         `json:"assignee,omitempty"`
 	Attempts     int            `json:"attempts"`
-	LeaseUntil   *time.Time     `json:"lease_until,omitempty"`
-	UpdatedAt    time.Time      `json:"updated_at"`
+	// DispatchAttempts is how many messages the bus delivered for this task. It
+	// is not the work round (Attempts): one task can be sent several times.
+	DispatchAttempts int        `json:"dispatch_attempts"`
+	LeaseUntil       *time.Time `json:"lease_until,omitempty"`
+	UpdatedAt        time.Time  `json:"updated_at"`
 }
 
 // Evidence is the audit projection: the ledger, the task table rebuilt from it,
@@ -204,9 +214,12 @@ type AssetRevision struct {
 	Locator *spec.Locator `bson:"locator,omitempty" json:"locator,omitempty"`
 	// Content is the inline text, capped at maxInlineBytes. An external locator
 	// leaves it empty: the bytes live where the address points.
-	Content string    `bson:"content,omitempty" json:"content,omitempty"`
-	Media   string    `bson:"media_type,omitempty" json:"media_type,omitempty"`
-	At      time.Time `bson:"at" json:"at"`
+	Content string `bson:"content,omitempty" json:"content,omitempty"`
+	Media   string `bson:"media_type,omitempty" json:"media_type,omitempty"`
+	// Budget is the size verdict taken when this revision was written. It is
+	// stored with the row so editing the definition later cannot rewrite it.
+	Budget *AssetBudget `bson:"budget,omitempty" json:"budget,omitempty"`
+	At     time.Time    `bson:"at" json:"at"`
 }
 
 // maxInlineBytes is the inline ceiling. A larger delivery must use an artifact
@@ -221,6 +234,7 @@ type AssetView struct {
 	Revision int           `json:"revision"`
 	Task     string        `json:"task,omitempty"`
 	Locator  *spec.Locator `json:"locator,omitempty"`
+	Budget   *AssetBudget  `json:"budget,omitempty"`
 	At       time.Time     `json:"at,omitempty"`
 }
 
@@ -746,6 +760,29 @@ func (s *Service) workflowNames(ctx context.Context, wfs []store.Workflow) map[s
 }
 
 // Inbox lists the tasks the caller can act on: ready to claim or already held.
+// inboxStates is one list: the panel, the MCP tool and the counting strip read
+// the same set, so a state cannot be visible in one place and missing in another.
+var inboxStates = []string{
+	store.TaskReady, store.TaskInProgress, store.TaskPending,
+	store.TaskAssigned, store.TaskAwaitingHuman,
+}
+
+// inboxCodes answers a row's default code/action/reason from its state alone.
+func inboxCodes(state string) (code, action, reason string) {
+	switch state {
+	case store.TaskReady:
+		return "ready", "去处理", "等你处理"
+	case store.TaskInProgress:
+		return "in_progress", "continue", "处理中"
+	case store.TaskAssigned:
+		return "awaiting_ack", "确认接手", "已派发，等待接手"
+	case store.TaskAwaitingHuman:
+		return "awaiting_human", "重新派发", "等待人工处置"
+	}
+	return "", "打开", ""
+}
+
+// Inbox returns every task that is waiting for, or held by, somebody.
 func (s *Service) Inbox(ctx context.Context, orgID, buID string) ([]InboxRow, error) {
 	names := s.buNames(ctx, orgID)
 	workflows := map[string]*store.Workflow{}
@@ -777,12 +814,12 @@ func (s *Service) Inbox(ctx context.Context, orgID, buID string) ([]InboxRow, er
 		}
 	}
 
-	// The inbox is "my work": ready, in progress, and the tasks that cannot
-	// start yet, each with the sentence that explains why. Completed tasks are
-	// history and live in the instance view.
+	// The inbox is "my work": ready, in progress, tasks that cannot start yet,
+	// and the two states a delivery turns into. Completed tasks are history and
+	// live in the instance view.
 	tasks, err := store.QueryTasks(ctx, s.DB, store.TaskFilter{
 		OrgID: orgID, BUID: buID,
-		States: []string{store.TaskReady, store.TaskInProgress, store.TaskPending},
+		States: inboxStates,
 		Limit:  store.MaxTaskLimit,
 	})
 	if err != nil {
@@ -802,33 +839,24 @@ func (s *Service) Inbox(ctx context.Context, orgID, buID string) ([]InboxRow, er
 		}
 		f := facts[t.WorkflowID]
 		reason := ReasonFor(t, def, wfSpec, f, now)
+		code, action, text := inboxCodes(t.State)
 		row := InboxRow{
 			TaskID: t.ID, Key: t.Key, BUID: wf.BUID, BUName: names[wf.BUID],
 			WorkflowID: t.WorkflowID, State: t.State, Assignee: t.Assignee, Attempts: t.Attempts,
 			LeaseUntil: t.LeaseUntil, UpdatedAt: t.UpdatedAt,
-			Code: "ready", Action: "去处理", Reason: "等你处理",
+			Code: code, Action: action, Reason: text,
+			DispatchAttempts: t.DispatchAttempts,
 		}
 		if def.Title != "" {
 			row.Title = def.Title
 		}
-		switch t.State {
-		case store.TaskInProgress:
-			row.Code, row.Action, row.Reason = "in_progress", "continue", "处理中"
-			if reason != nil {
-				row.Code, row.Reason, row.ReasonParams = reason.Code, reason.Text, reason.Params
-				row.Action = ReasonAction(reason.Code)
-			}
-		case store.TaskReady:
-			if reason != nil {
-				row.Code, row.Reason, row.ReasonParams = reason.Code, reason.Text, reason.Params
-				row.Action = ReasonAction(reason.Code)
-			}
-		default:
-			if reason == nil {
-				continue
-			}
+		// A reason is the server's sentence for a state that cannot move; pending
+		// tasks without one are not work anybody can do yet.
+		if reason != nil {
 			row.Code, row.Reason, row.ReasonParams = reason.Code, reason.Text, reason.Params
 			row.Action = ReasonAction(reason.Code)
+		} else if t.State == store.TaskPending {
+			continue
 		}
 		out = append(out, row)
 	}
@@ -854,7 +882,7 @@ func (s *Service) TaskDetail(ctx context.Context, orgID, taskID string) (*TaskRe
 			if !ok || r.Revision > cur.Revision {
 				latest[r.Asset] = AssetView{
 					Asset: r.Asset, Revision: r.Revision, Task: r.Task,
-					Locator: r.Locator, At: r.At,
+					Locator: r.Locator, Budget: r.Budget, At: r.At,
 				}
 			}
 		}
@@ -964,7 +992,7 @@ func (s *Service) SubmitTask(ctx context.Context, orgID, taskID, actor, outcome 
 		if done {
 			continue
 		}
-		if err := s.putRevision(ctx, orgID, wf, t, asset, comment, actor); err != nil {
+		if err := s.putRevision(ctx, orgID, wf, t, def, asset, comment, actor); err != nil {
 			return nil, err
 		}
 	}
@@ -1070,11 +1098,15 @@ func (s *Service) PutAsset(ctx context.Context, orgID, taskID, asset, text strin
 			return nil, err
 		}
 	}
-	rev, err := s.nextRevision(ctx, orgID, wf, t, asset, delivery{Locator: loc, Content: text, Media: media}, actor)
+	rev, budget, err := s.nextRevision(ctx, orgID, wf, t, def, asset, delivery{Locator: loc, Content: text, Media: media}, actor)
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"asset": asset, "revision": rev, "task": t.ID, "media_type": media}, nil
+	out := map[string]any{"asset": asset, "revision": rev, "task": t.ID, "media_type": media}
+	if budget != nil {
+		out["budget"] = budget
+	}
+	return out, nil
 }
 
 // AssetContent is what a task gets when it reads a delivery: the revision it is
@@ -1502,6 +1534,7 @@ func (s *Service) applyStep(ctx context.Context, orgID string, wf *store.Workflo
 				cur.DispatchedAt = nil
 				cur.DispatchError = ""
 				cur.DispatchAttempts = 0
+				cur.DispatchFailures = 0
 				becameReady = true
 			}
 			cur.UpdatedAt = now
@@ -1618,11 +1651,11 @@ type delivery struct {
 // putRevision is the submit fallback: a declared output the agent never called
 // asset_put for still needs a readable revision, so the comment becomes an
 // inline delivery instead of a phantom hash.
-func (s *Service) putRevision(ctx context.Context, orgID string, wf *store.Workflow, t *store.Task, asset, text, actor string) error {
+func (s *Service) putRevision(ctx context.Context, orgID string, wf *store.Workflow, t *store.Task, def *spec.Task, asset, text, actor string) error {
 	if strings.TrimSpace(text) == "" {
 		text = t.ID + "@" + asset
 	}
-	_, err := s.nextRevision(ctx, orgID, wf, t, asset, delivery{
+	_, _, err := s.nextRevision(ctx, orgID, wf, t, def, asset, delivery{
 		Locator: &spec.Locator{Type: "inline", MediaType: "text/plain"},
 		Content: text, Media: "text/plain",
 	}, actor)
@@ -1641,7 +1674,7 @@ func (s *Service) hasRevision(ctx context.Context, workflowID, taskID, asset str
 // nextRevision allocates the next number for one asset inside one instance. The
 // counter is per (workflow, asset): two instances writing the same asset both
 // start at 1, which is what "this run's revision 2" means.
-func (s *Service) nextRevision(ctx context.Context, orgID string, wf *store.Workflow, t *store.Task, asset string, d delivery, actor string) (int, error) {
+func (s *Service) nextRevision(ctx context.Context, orgID string, wf *store.Workflow, t *store.Task, def *spec.Task, asset string, d delivery, actor string) (int, *AssetBudget, error) {
 	source := d.Hash
 	if source == "" {
 		source = d.Content
@@ -1660,9 +1693,11 @@ func (s *Service) nextRevision(ctx context.Context, orgID string, wf *store.Work
 	}
 	if err := s.DB.Collection("bu_asset_revisions").FindOne(ctx,
 		bson.M{"workflow_id": wf.ID, "asset_id": asset, "produced_by_task": t.ID, "content_hash": contentHash}).Decode(&existing); err == nil {
-		return existing.Revision, nil
+		// The same bytes again is not a new write, so there is no new verdict to
+		// record.
+		return existing.Revision, nil, nil
 	} else if !errors.Is(err, mongo.ErrNoDocuments) {
-		return 0, err
+		return 0, nil, err
 	}
 
 	var last struct {
@@ -1674,8 +1709,9 @@ func (s *Service) nextRevision(ctx context.Context, orgID string, wf *store.Work
 		options.FindOne().SetSort(bson.M{"revision": -1})).Decode(&last); err == nil {
 		revision = last.Revision + 1
 	} else if !errors.Is(err, mongo.ErrNoDocuments) {
-		return 0, err
+		return 0, nil, err
 	}
+	budget := s.budgetForDelivery(ctx, orgID, wf, def, asset, d.Content)
 	doc := bson.M{
 		"_id": newID("rev"), "org_id": orgID, "workflow_id": wf.ID,
 		"asset_id": asset, "revision": revision, "content_hash": contentHash,
@@ -1690,13 +1726,75 @@ func (s *Service) nextRevision(ctx context.Context, orgID string, wf *store.Work
 	if d.Media != "" {
 		doc["media_type"] = d.Media
 	}
+	if budget != nil {
+		doc["budget"] = budget
+	}
 	if _, err := s.DB.Collection("bu_asset_revisions").InsertOne(ctx, doc); err != nil {
 		if mongo.IsDuplicateKeyError(err) {
-			return 0, ErrConflict
+			return 0, nil, ErrConflict
 		}
-		return 0, err
+		return 0, nil, err
 	}
-	return revision, nil
+	return revision, budget, nil
+}
+
+// budgetForDelivery turns "what the definition says this asset may take" into a
+// verdict. Nothing declared, or a delivery with no body, is not an error and
+// writes no verdict at all.
+func (s *Service) budgetForDelivery(ctx context.Context, orgID string, wf *store.Workflow, def *spec.Task, asset, content string) *AssetBudget {
+	if content == "" {
+		return nil
+	}
+	hint, source := s.schemaHint(ctx, orgID, wf, def, asset)
+	if hint == "" {
+		return nil
+	}
+	limit, ok := spec.ParseSchemaBudget(hint)
+	if !ok {
+		return nil
+	}
+	return budgetFor(limit, source, content)
+}
+
+// schemaHint answers the hint an asset declares in the definition that governs
+// this instance: task scope, then the frozen workflow version, then the unit's
+// current definition. source says which one answered.
+func (s *Service) schemaHint(ctx context.Context, orgID string, wf *store.Workflow, def *spec.Task, asset string) (hint, source string) {
+	find := func(assets []spec.Asset) string {
+		for _, a := range assets {
+			if a.ID == asset && strings.TrimSpace(a.SchemaHint) != "" {
+				return a.SchemaHint
+			}
+		}
+		return ""
+	}
+	if def != nil {
+		if h := find(def.Assets); h != "" {
+			return h, "task"
+		}
+	}
+	if wf != nil && wf.VersionID != "" {
+		if wfSpec, err := s.workflowSpec(ctx, wf); err == nil {
+			if h := find(wfSpec.Assets); h != "" {
+				return h, "workflow"
+			}
+		}
+	}
+	if s.DB == nil {
+		return "", ""
+	}
+	raw, err := s.currentSpec(ctx, orgID, wf.BUID)
+	if err != nil {
+		return "", ""
+	}
+	doc, err := spec.Decode(raw)
+	if err != nil {
+		return "", ""
+	}
+	if h := find(doc.BusinessUnit.Assets); h != "" {
+		return h, "unit"
+	}
+	return "", ""
 }
 
 func (s *Service) revisions(ctx context.Context, workflowID string) ([]AssetRevision, error) {
@@ -1820,6 +1918,12 @@ func (s *Service) canWrite(ctx context.Context, orgID string, wf *store.Workflow
 	// instead would depend on the definition getting it right.
 	if t.State == store.TaskReady && strings.HasPrefix(t.Assignee, PrincipalUser) {
 		return nil
+	}
+	// Assigned means the message reached the agent and nobody picked it up yet.
+	// Writing now would be work nobody acknowledged, and the agent gets a
+	// different sentence from "not yours".
+	if t.State == store.TaskAssigned {
+		return ErrNotAcknowledged
 	}
 	return ErrForbidden
 }
@@ -1947,32 +2051,21 @@ func (s *Service) rowFor(ctx context.Context, wf store.Workflow, buName, wfName 
 	row.Total = len(tasks)
 	var current *store.Task
 	for _, t := range tasks {
-		switch t.State {
-		case store.TaskCompleted:
+		if t.State == store.TaskCompleted {
 			row.Done++
-		case store.TaskReady:
-			if current == nil || current.State != store.TaskInProgress {
-				current = t
-			}
-		case store.TaskInProgress:
+			continue
+		}
+		// The task that best explains what the run waits for: work in progress
+		// first, then a handoff to a person, then a delivery nobody picked up,
+		// then a task that can start. Reporting "waiting for an upstream task"
+		// while a person is the blocker was the complaint this order fixes.
+		if current == nil || runTaskRank(t.State) > runTaskRank(current.State) {
 			current = t
 		}
 	}
 	if wf.State == "completed" {
 		row.Code, row.Reason, row.Task = "done", "完成", ""
 		return row
-	}
-	// No runnable task: the row's job is still to say what the instance waits
-	// for, so pick the oldest blocked task and read its reason.
-	if current == nil {
-		for _, t := range tasks {
-			if t.State != store.TaskPending {
-				continue
-			}
-			if current == nil || t.UpdatedAt.Before(current.UpdatedAt) {
-				current = t
-			}
-		}
 	}
 	if current == nil {
 		return row
@@ -2000,6 +2093,21 @@ func (s *Service) rowFor(ctx context.Context, wf store.Workflow, buName, wfName 
 		row.Code, row.Reason = "ready", "可以领取"
 	}
 	return row
+}
+
+// runTaskRank answers which unfinished task best explains what the run waits for.
+func runTaskRank(state string) int {
+	switch state {
+	case store.TaskInProgress:
+		return 4
+	case store.TaskAwaitingHuman:
+		return 3
+	case store.TaskAssigned:
+		return 2
+	case store.TaskReady:
+		return 1
+	}
+	return 0
 }
 
 // startTasks is where a fresh instance begins. A transition on workflow.started

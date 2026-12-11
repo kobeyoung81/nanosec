@@ -28,9 +28,13 @@ const (
 // Task states. waiting_child is the sub-flow state; it is a task state, not a
 // new node kind.
 const (
-	TaskPending          = "pending"
-	TaskReady            = "ready"
-	TaskAssigned         = "assigned"
+	TaskPending  = "pending"
+	TaskReady    = "ready"
+	TaskAssigned = "assigned"
+	// TaskAwaitingHuman is where an assigned task lands when nobody
+	// acknowledged it in time: the agent's seat stopped answering, so the task
+	// waits for a person instead of being handed back for another silent round.
+	TaskAwaitingHuman    = "awaiting_human"
 	TaskInProgress       = "in_progress"
 	TaskAwaitingReview   = "awaiting_review"
 	TaskAwaitingFeedback = "awaiting_feedback"
@@ -148,9 +152,14 @@ type Task struct {
 	// Dispatch is how a ready task reaches the agent that owns the seat:
 	// DispatchedAt is set once the bus accepted the message, DispatchError keeps
 	// the last failure so the panel can say "接单方不在线" instead of pretending.
-	DispatchedAt     *time.Time `bson:"dispatched_at,omitempty" json:"dispatched_at,omitempty"`
-	DispatchError    string     `bson:"dispatch_error,omitempty" json:"dispatch_error,omitempty"`
-	DispatchAttempts int        `bson:"dispatch_attempts,omitempty" json:"dispatch_attempts,omitempty"`
+	DispatchedAt  *time.Time `bson:"dispatched_at,omitempty" json:"dispatched_at,omitempty"`
+	DispatchError string     `bson:"dispatch_error,omitempty" json:"dispatch_error,omitempty"`
+	// DispatchAttempts counts the messages the bus accepted; a failed post is not
+	// a delivery and must not eat the seat's re-post budget.
+	DispatchAttempts int `bson:"dispatch_attempts,omitempty" json:"dispatch_attempts,omitempty"`
+	// DispatchFailures counts bus failures for the same task. Retry is bounded by
+	// this, so one outage cannot stop a task from ever being sent.
+	DispatchFailures int `bson:"dispatch_failures,omitempty" json:"dispatch_failures,omitempty"`
 	// BreachedAt records that the commitment's due date passed and the event was
 	// written once; the sweep must never emit it a second time.
 	BreachedAt *time.Time `bson:"breached_at,omitempty" json:"breached_at,omitempty"`

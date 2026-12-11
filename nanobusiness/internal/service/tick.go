@@ -12,9 +12,9 @@ import (
 // Tick is the engine's only background loop. It does three things, all of them
 // repairs a request cannot make on its own:
 //
-//  1. a dispatched task nobody acknowledged goes back to ready with a fresh
-//     dispatch, and a task that was acknowledged but went quiet is marked
-//     stalled instead of being taken away;
+//  1. a dispatched task nobody acknowledged goes to a person (awaiting_human),
+//     and a task that was acknowledged but went quiet is marked stalled instead
+//     of being taken away;
 //  2. a commitment whose due date passed writes commitment.breached once;
 //  3. a dispatch that failed is retried a few times.
 //
@@ -28,9 +28,10 @@ func (s *Service) Tick(ctx context.Context) {
 
 func (s *Service) releaseExpired(ctx context.Context) {
 	now := s.Now()
-	// A dispatched task that was never acknowledged hands itself back: the agent
-	// did not pick the message up, so the seat offers it again. This is the only
-	// lease that takes work away, and it only ever takes back work nobody started.
+	// A dispatched task nobody acknowledged stops waiting for that agent and
+	// waits for a person instead. It keeps its owner and its dispatch count: the
+	// panel has to say who did not pick it up, and how often the message went
+	// out. Nothing is re-posted here — a person decides whether to send it again.
 	for _, t := range s.Store.ListTasks(func(t *store.Task) bool {
 		return t.State == store.TaskAssigned && t.LeaseUntil != nil && !t.LeaseUntil.After(now)
 	}) {
@@ -38,28 +39,17 @@ func (s *Service) releaseExpired(ctx context.Context) {
 		if !ok {
 			continue
 		}
-		assignee := t.Assignee
-		err := s.Store.UpdateTask(t.ID, store.TaskAssigned, t.Seq, func(cur *store.Task) {
-			cur.State = store.TaskReady
-			cur.Assignee = ""
-			cur.LeaseUntil = nil
-			// Clearing the dispatch bookkeeping lets maybeDispatch offer it again
-			// instead of skipping a task that still looks delivered.
-			cur.DispatchedAt = nil
-			cur.DispatchError = ""
-			cur.DispatchAttempts = 0
-			cur.UpdatedAt = s.Now()
-		})
-		if err != nil {
+		// A conflict means somebody else moved the task; the next sweep sees the
+		// new state. This is the normal path under concurrency, not an error.
+		if _, err := s.Store.AwaitHuman(t.ID); err != nil {
 			continue
 		}
-		if _, err := s.emit(ctx, wf.OrgID, wf, "task.lease_expired", t.Key, "", assignee, "engine"); err != nil {
-			slog.Error("emit lease_expired", "task", t.ID, "error", err)
+		if _, err := s.emit(ctx, wf.OrgID, wf, "task.awaiting_human", t.Key, "", "ack_timeout", t.Assignee); err != nil {
+			slog.Error("emit awaiting_human", "task", t.ID, "error", err)
 		}
 		if err := s.refreshBlocked(ctx, wf); err != nil {
 			slog.Error("refresh blocked", "workflow", wf.ID, "error", err)
 		}
-		s.maybeDispatch(ctx, wf, t.Key)
 	}
 
 	// A task that was acknowledged keeps its owner when it goes quiet. Taking it
@@ -119,7 +109,8 @@ func (s *Service) breachCommitments(ctx context.Context) {
 		}
 		for _, t := range s.Store.ListTasks(func(t *store.Task) bool {
 			return t.WorkflowID == wf.ID && t.BreachedAt == nil &&
-				(t.State == store.TaskReady || t.State == store.TaskInProgress || t.State == store.TaskPending)
+				(t.State == store.TaskReady || t.State == store.TaskInProgress ||
+					t.State == store.TaskPending || t.State == store.TaskAwaitingHuman)
 		}) {
 			def := defByID(wfSpec, t.Key)
 			if def == nil {

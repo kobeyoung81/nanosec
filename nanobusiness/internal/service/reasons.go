@@ -65,6 +65,18 @@ func ReasonFor(t *store.Task, def *spec.Task, wf spec.Workflow, facts TaskFacts,
 			return r
 		}
 		return nil
+	case store.TaskAssigned:
+		attempts := t.DispatchAttempts
+		if attempts < 1 {
+			attempts = 1
+		}
+		return &BlockReason{
+			Code:   "awaiting_ack",
+			Params: map[string]any{"attempts": attempts},
+			Text:   fmt.Sprintf("已派发，等待接手（第 %d 次派发，5 分钟内）", attempts),
+		}
+	case store.TaskAwaitingHuman:
+		return awaitingHumanReason(t)
 	}
 	// Everything else is pending: either the join is not complete or the reads
 	// are not there yet.
@@ -76,6 +88,28 @@ func ReasonFor(t *store.Task, def *spec.Task, wf spec.Workflow, facts TaskFacts,
 	}
 	return &BlockReason{Code: "waiting_join", Params: map[string]any{"upstream": []string{}},
 		Text: "在等：上游任务"}
+}
+
+// awaitingHumanReason is the one sentence the panel, the MCP tool and the API
+// read: how many messages were sent, and how many a person may still send.
+func awaitingHumanReason(t *store.Task) *BlockReason {
+	attempts := t.DispatchAttempts
+	if attempts < 1 {
+		attempts = 1
+	}
+	remaining := redispatchMax - (attempts - 1)
+	if remaining <= 0 {
+		return &BlockReason{
+			Code:   "awaiting_human",
+			Params: map[string]any{"attempts": attempts, "remaining": 0, "exhausted": true},
+			Text:   "已重派 5 次，请改派或结束流程",
+		}
+	}
+	return &BlockReason{
+		Code:   "awaiting_human",
+		Params: map[string]any{"attempts": attempts, "remaining": remaining},
+		Text:   fmt.Sprintf("已转人工：5 分钟内无人接手（第 %d 次派发），最多再重派 %d 次", attempts, remaining),
+	}
 }
 
 func evaluatorID(expr string) string {
@@ -208,6 +242,10 @@ func ReasonAction(code string) string {
 		return "补充证据"
 	case "commitment_breached":
 		return "升级 / 转派"
+	case "awaiting_ack":
+		return "确认接手"
+	case "awaiting_human":
+		return "重新派发"
 	}
 	return "去处理"
 }

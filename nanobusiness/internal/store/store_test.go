@@ -91,7 +91,10 @@ func TestAck_RequiresAssignment(t *testing.T) {
 	}
 }
 
-func TestReleaseExpired_OnlyTakesBackUnacknowledgedWork(t *testing.T) {
+// The receipt timeout ends in a person's hands, not in another silent round:
+// the task keeps its owner and its dispatch count so the panel can say who did
+// not pick it up.
+func TestAwaitHuman_KeepsTheCountAndTheOwner(t *testing.T) {
 	s, _ := newFixture(t)
 	now := time.Unix(1_700_000_000, 0).UTC()
 	s.WithClock(func() time.Time { return now })
@@ -99,30 +102,96 @@ func TestReleaseExpired_OnlyTakesBackUnacknowledgedWork(t *testing.T) {
 	if _, err := s.Assign("t1", "agent:a", 5*time.Minute); err != nil {
 		t.Fatal(err)
 	}
-	if n, _ := s.ReleaseExpired(now.Add(time.Minute)); n != 0 {
-		t.Fatalf("released %d inside the receipt window", n)
-	}
-	if n, _ := s.ReleaseExpired(now.Add(6 * time.Minute)); n != 1 {
-		t.Fatalf("released %d after the receipt window", n)
-	}
-	got, _ := s.p.LoadTask("t1")
-	if got.State != TaskReady || got.Assignee != "" {
-		t.Fatalf("after release: %+v", got)
+	cur, _ := s.p.LoadTask("t1")
+	dispatched := now
+	if err := s.p.CASUpdateTask("t1", TaskAssigned, cur.Seq, func(got *Task) {
+		got.DispatchAttempts = 2
+		got.DispatchedAt = &dispatched
+	}); err != nil {
+		t.Fatal(err)
 	}
 
-	// A task somebody is working on is never taken back by the sweep.
+	s.WithClock(func() time.Time { return now.Add(6 * time.Minute) })
+	got, err := s.AwaitHuman("t1")
+	if err != nil {
+		t.Fatalf("await human: %v", err)
+	}
+	if got.State != TaskAwaitingHuman {
+		t.Fatalf("state = %q, want awaiting_human", got.State)
+	}
+	if got.DispatchAttempts != 2 {
+		t.Fatalf("dispatch attempts = %d, want the literal 2", got.DispatchAttempts)
+	}
+	if got.Assignee != "agent:a" {
+		t.Fatalf("assignee = %q, want agent:a", got.Assignee)
+	}
+	if got.LeaseUntil != nil {
+		t.Fatalf("lease survived the handoff: %v", got.LeaseUntil)
+	}
+}
+
+// A receipt that is still valid is not a timeout: the CAS must refuse, and the
+// task stays exactly where it was.
+func TestAwaitHuman_RefusesAFreshLease(t *testing.T) {
+	s, _ := newFixture(t)
+	now := time.Unix(1_700_000_000, 0).UTC()
+	s.WithClock(func() time.Time { return now })
 	if _, err := s.Assign("t1", "agent:a", 5*time.Minute); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Ack("t1", "agent:a", time.Hour); err != nil {
+	if _, err := s.AwaitHuman("t1"); !errors.Is(err, ErrConflict) {
+		t.Fatalf("want conflict inside the receipt window, got %v", err)
+	}
+	got, _ := s.p.LoadTask("t1")
+	if got.State != TaskAssigned {
+		t.Fatalf("state changed to %q", got.State)
+	}
+	if got.LeaseUntil == nil || !got.LeaseUntil.After(now) {
+		t.Fatalf("lease was cleared")
+	}
+}
+
+// Sending it again is a new attempt with a new owner and a new receipt clock.
+func TestReassign_CountsTheAttempt(t *testing.T) {
+	s, _ := newFixture(t)
+	now := time.Unix(1_700_000_000, 0).UTC()
+	s.WithClock(func() time.Time { return now })
+	if _, err := s.Assign("t1", "agent:a", 5*time.Minute); err != nil {
 		t.Fatal(err)
 	}
-	if n, _ := s.ReleaseExpired(now.Add(3 * time.Hour)); n != 0 {
-		t.Fatalf("released an acknowledged task: %d", n)
+	cur, _ := s.p.LoadTask("t1")
+	if err := s.p.CASUpdateTask("t1", TaskAssigned, cur.Seq, func(got *Task) {
+		got.DispatchAttempts = 1
+		got.DispatchError = "boom"
+	}); err != nil {
+		t.Fatal(err)
 	}
-	got, _ = s.p.LoadTask("t1")
-	if got.State != TaskInProgress || got.Assignee != "agent:a" {
-		t.Fatalf("acknowledged task changed: %+v", got)
+	s.WithClock(func() time.Time { return now.Add(6 * time.Minute) })
+	if _, err := s.AwaitHuman("t1"); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := s.Reassign("t1", "agent:b", 5*time.Minute)
+	if err != nil {
+		t.Fatalf("reassign: %v", err)
+	}
+	if got.State != TaskAssigned {
+		t.Fatalf("state = %q, want assigned", got.State)
+	}
+	if got.DispatchAttempts != 2 {
+		t.Fatalf("dispatch attempts = %d, want 2", got.DispatchAttempts)
+	}
+	if got.Assignee != "agent:b" {
+		t.Fatalf("assignee = %q, want agent:b", got.Assignee)
+	}
+	if got.DispatchedAt == nil {
+		t.Fatal("dispatched_at was not set")
+	}
+	if got.DispatchError != "" {
+		t.Fatalf("dispatch error survived: %q", got.DispatchError)
+	}
+	if got.LeaseUntil == nil || got.LeaseUntil.Sub(now.Add(6*time.Minute)) != 5*time.Minute {
+		t.Fatalf("receipt lease = %v", got.LeaseUntil)
 	}
 }
 

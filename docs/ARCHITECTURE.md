@@ -1179,11 +1179,14 @@ sentence as fallback. A five-second sweep returns expired leases, writes
 
 The dispatch receipt window is `NANOSEC_BUSINESS_ACK_LEASE` (default `5m`; the
 value reaches both dispatch and redispatch, and the reason sentences quote it).
-`NANOSEC_BUSINESS_LEASE` was never read by anything and is gone.
+`NANOSEC_BUSINESS_LEASE` was never read by anything and is gone. The sweep that
+acts on an expired receipt runs every `NANOSEC_BUSINESS_TICK` (default `1s`), not
+on a constant, so a five-second window for a test is actually honoured.
 
 A `gate-report` is judged as evidence, not as a file: the body is inline JSON with
-`exit_code`, `commit` (40 lowercase hex) and `branch`; a task that writes a
-repo-bound asset must also carry `pr`. Submission and workflow completion ask the
+`exit_code`, `commit` (40 lowercase hex) and `branch`; the branch must be the
+producing task's own `task/<workflow>-<task>` (a suffix is allowed), and a task
+that writes a repo-bound asset must also carry `pr`. Submission and workflow completion ask the
 repository for the branch head with `git ls-remote` (3s timeout, 30s cache); a head
 that moved refuses the submission (`gate_report_commit_mismatch`) or blocks the
 ending (`gate_report_stale`), and a branch that is gone is accepted on the review

@@ -411,6 +411,33 @@ func printReport(rep *spec.Report) {
 	_ = enc.Encode(rep)
 }
 
+// sweepPeriod is how often the engine looks for expiries and failed dispatches.
+// It is the configured tick (NANOSEC_BUSINESS_TICK, 1s by default), never a
+// constant: a deployment that shortens the receipt window for a test must not
+// wait five seconds for the sweep that acts on it.
+func sweepPeriod(cfg config.Config) time.Duration {
+	if cfg.Tick <= 0 {
+		return time.Second
+	}
+	return cfg.Tick
+}
+
+// sweepLoop runs one sweep per configured tick until stop closes. It is a
+// separate function so a test can prove the period comes from the config: a
+// hard-coded 5s here would leave the configured tick read and unused.
+func sweepLoop(stop <-chan struct{}, cfg config.Config, tick func()) {
+	ticker := time.NewTicker(sweepPeriod(cfg))
+	defer ticker.Stop()
+	for {
+		select {
+		case <-stop:
+			return
+		case <-ticker.C:
+			tick()
+		}
+	}
+}
+
 func serve() int {
 	cfg := config.Load()
 	log := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
@@ -447,18 +474,7 @@ func serve() int {
 		svc.SetPortal(cfg.PortalURL, cfg.InternalToken)
 		stopSweep := make(chan struct{})
 		defer close(stopSweep)
-		go func() {
-			ticker := time.NewTicker(5 * time.Second)
-			defer ticker.Stop()
-			for {
-				select {
-				case <-stopSweep:
-					return
-				case <-ticker.C:
-					svc.Tick(context.Background())
-				}
-			}
-		}()
+		go sweepLoop(stopSweep, cfg, func() { svc.Tick(context.Background()) })
 	}
 
 	root := http.NewServeMux()

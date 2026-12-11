@@ -51,7 +51,7 @@ type Service struct {
 	Heads     HeadResolver
 	headsOnce sync.Once
 	// bodyFn replaces the revision lookup in unit tests; nil reads the database.
-	bodyFn func(ctx context.Context, workflowID, asset string) (string, bool)
+	bodyFn func(ctx context.Context, workflowID, asset string) (content, producedBy string, ok bool)
 	heads  HeadResolver
 
 	// seams let a unit test drive the three lookups that otherwise need the

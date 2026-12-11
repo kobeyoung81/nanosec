@@ -87,7 +87,7 @@ func TestPRNumber(t *testing.T) {
 }
 
 func fullReport() *gateReport {
-	return &gateReport{ExitCode: ptrInt(0), Commit: shaA, Branch: "task/x", PR: "https://github.com/o/r/pull/28"}
+	return &gateReport{ExitCode: ptrInt(0), Commit: shaA, Branch: "task/flow-I1", PR: "https://github.com/o/r/pull/28"}
 }
 
 func TestGateDecisionAuthor(t *testing.T) {
@@ -126,7 +126,7 @@ func TestGateDecisionAuthor(t *testing.T) {
 		} else if c.mutate != nil {
 			c.mutate(r)
 		}
-		got := gateDecision("gate-report", r, "0", true, gateAuthorSubmit, c.head, c.headE, c.prHead, c.prE)
+		got := gateDecision("gate-report", r, "0", "", true, gateAuthorSubmit, c.head, c.headE, c.prHead, c.prE)
 		if c.want == "" {
 			if got != nil {
 				t.Fatalf("%s: unexpected %s", c.name, got.Code)
@@ -141,17 +141,17 @@ func TestGateDecisionAuthor(t *testing.T) {
 
 func TestGateDecisionReadAndCompletion(t *testing.T) {
 	// A merged branch is not a stale report: the squash merge deleted it.
-	if got := gateDecision("gate-report", fullReport(), "0", false, gateReadSubmit,
+	if got := gateDecision("gate-report", fullReport(), "0", "", false, gateReadSubmit,
 		HeadResult{Exists: false}, nil, HeadResult{}, nil); got != nil {
 		t.Fatalf("a gone branch was treated as %s", got.Code)
 	}
-	if got := gateDecision("gate-report", fullReport(), "0", false, gateCompletion,
+	if got := gateDecision("gate-report", fullReport(), "0", "", false, gateCompletion,
 		HeadResult{Exists: false}, nil, HeadResult{}, nil); got != nil {
 		t.Fatalf("completion treated a merged branch as %s", got.Code)
 	}
 	// A moved head is stale, and the sentence carries both shas.
 	r := fullReport()
-	got := gateDecision("gate-report", r, "0", false, gateReadSubmit,
+	got := gateDecision("gate-report", r, "0", "", false, gateReadSubmit,
 		HeadResult{SHA: shaB, Exists: true}, nil, HeadResult{}, nil)
 	if got == nil || got.Code != "gate_report_stale" {
 		t.Fatalf("got %v, want gate_report_stale", got)
@@ -162,19 +162,19 @@ func TestGateDecisionReadAndCompletion(t *testing.T) {
 	// An unreadable commit on the read side is "invalid", not "missing".
 	bad := fullReport()
 	bad.Commit = "nope"
-	if got := gateDecision("gate-report", bad, "0", false, gateReadSubmit,
+	if got := gateDecision("gate-report", bad, "0", "", false, gateReadSubmit,
 		HeadResult{Exists: false}, nil, HeadResult{}, nil); got == nil || got.Code != "gate_report_invalid" {
 		t.Fatalf("got %v, want gate_report_invalid", got)
 	}
 	// Completion never asks for a PR.
-	if got := gateDecision("gate-report", fullReport(), "0", false, gateCompletion,
+	if got := gateDecision("gate-report", fullReport(), "0", "", false, gateCompletion,
 		HeadResult{SHA: shaA, Exists: true}, nil, HeadResult{}, errors.New("boom")); got != nil {
 		t.Fatalf("completion judged the PR: %s", got.Code)
 	}
 	// A non-zero exit is refused on the read side too.
 	nonZero := fullReport()
 	nonZero.ExitCode = ptrInt(2)
-	if got := gateDecision("gate-report", nonZero, "0", false, gateReadSubmit,
+	if got := gateDecision("gate-report", nonZero, "0", "", false, gateReadSubmit,
 		HeadResult{Exists: false}, nil, HeadResult{}, nil); got == nil || got.Code != "gate_report_exit_nonzero" {
 		t.Fatalf("got %v, want gate_report_exit_nonzero", got)
 	}
@@ -224,8 +224,8 @@ func gateTask() *spec.Task {
 
 func gateService(body string) *Service {
 	svc := &Service{Now: func() time.Time { return time.Now().UTC() }}
-	svc.bodyFn = func(context.Context, string, string) (string, bool) {
-		return body, body != ""
+	svc.bodyFn = func(context.Context, string, string) (string, string, bool) {
+		return body, "wf_1:I1", body != ""
 	}
 	return svc
 }
@@ -240,9 +240,9 @@ func gateCode(err error) string {
 }
 
 func TestCheckAuthorGate(t *testing.T) {
-	heads := &fakeHeads{head: map[string]HeadResult{"task/x": {SHA: shaA, Exists: true}},
+	heads := &fakeHeads{head: map[string]HeadResult{"task/flow-I1": {SHA: shaA, Exists: true}},
 		pr: map[int]HeadResult{28: {SHA: shaA, Exists: true}}}
-	good := `{"exit_code":0,"commit":"` + shaA + `","branch":"task/x","pr":"https://github.com/o/r/pull/28"}`
+	good := `{"exit_code":0,"commit":"` + shaA + `","branch":"task/flow-I1","pr":"https://github.com/o/r/pull/28"}`
 
 	svc := gateService(good)
 	svc.Heads = heads
@@ -273,17 +273,17 @@ func TestCheckAuthorGate(t *testing.T) {
 }
 
 func TestCheckReviewGatesRejectsStale(t *testing.T) {
-	stale := `{"exit_code":0,"commit":"` + shaA + `","branch":"task/x"}`
+	stale := `{"exit_code":0,"commit":"` + shaA + `","branch":"task/flow-I1"}`
 	svc := &Service{Now: time.Now}
-	svc.Heads = &fakeHeads{head: map[string]HeadResult{"task/x": {SHA: shaB, Exists: true}}}
-	svc.bodyFn = func(_ context.Context, _ string, asset string) (string, bool) {
+	svc.Heads = &fakeHeads{head: map[string]HeadResult{"task/flow-I1": {SHA: shaB, Exists: true}}}
+	svc.bodyFn = func(_ context.Context, _ string, asset string) (string, string, bool) {
 		switch asset {
 		case "standards":
-			return "# 规范", true // not a gate report: skipped
+			return "# 规范", "", true // not a gate report: skipped
 		case "gate-report":
-			return stale, true
+			return stale, "wf_1:I1", true
 		}
-		return "", false
+		return "", "", false
 	}
 	def := &spec.Task{ID: "I2", Preset: "review",
 		Reads: []spec.AssetRef{{Asset: "standards"}, {Asset: "gate-report"}}}
@@ -294,16 +294,16 @@ func TestCheckReviewGatesRejectsStale(t *testing.T) {
 	}
 
 	// The same report with the branch merged is normal.
-	svc.Heads = &fakeHeads{head: map[string]HeadResult{"task/x": {Exists: false}}}
+	svc.Heads = &fakeHeads{head: map[string]HeadResult{"task/flow-I1": {Exists: false}}}
 	if err := svc.checkReviewGates(context.Background(), repoWorkflow(), def); err != nil {
 		t.Fatalf("merged branch refused the review: %v", err)
 	}
 }
 
 func TestBlockOnStaleGates(t *testing.T) {
-	svc := &Service{Now: time.Now, Heads: &fakeHeads{head: map[string]HeadResult{"task/x": {SHA: shaB, Exists: true}}}}
-	svc.bodyFn = func(context.Context, string, string) (string, bool) {
-		return `{"exit_code":0,"commit":"` + shaA + `","branch":"task/x"}`, true
+	svc := &Service{Now: time.Now, Heads: &fakeHeads{head: map[string]HeadResult{"task/flow-I1": {SHA: shaB, Exists: true}}}}
+	svc.bodyFn = func(context.Context, string, string) (string, string, bool) {
+		return `{"exit_code":0,"commit":"` + shaA + `","branch":"task/flow-I1"}`, "wf_1:I1", true
 	}
 	wfSpec := spec.Workflow{Tasks: []spec.Task{*gateTask()}}
 	reason, stale := svc.blockOnStaleGates(context.Background(), repoWorkflow(), wfSpec)
@@ -312,7 +312,9 @@ func TestBlockOnStaleGates(t *testing.T) {
 	}
 
 	// A legacy report has no claim to check: no retroactive block.
-	svc.bodyFn = func(context.Context, string, string) (string, bool) { return `{"exit_code":0}`, true }
+	svc.bodyFn = func(context.Context, string, string) (string, string, bool) {
+		return `{"exit_code":0}`, "wf_1:I1", true
+	}
 	if _, stale := svc.blockOnStaleGates(context.Background(), repoWorkflow(), wfSpec); stale {
 		t.Fatal("a legacy report blocked completion")
 	}
@@ -333,16 +335,18 @@ func TestGateFindingsOnTaskDetail(t *testing.T) {
 		t.Fatal(err)
 	}
 	svc := (&Service{Now: func() time.Time { return now }}).WithPort(port)
-	svc.Heads = &fakeHeads{head: map[string]HeadResult{"task/x": {SHA: shaB, Exists: true}}}
-	svc.bodyFn = func(context.Context, string, string) (string, bool) {
-		return `{"exit_code":0,"commit":"` + shaA + `","branch":"task/x"}`, true
+	svc.Heads = &fakeHeads{head: map[string]HeadResult{"task/flow-I1": {SHA: shaB, Exists: true}}}
+	svc.bodyFn = func(context.Context, string, string) (string, string, bool) {
+		return `{"exit_code":0,"commit":"` + shaA + `","branch":"task/flow-I1"}`, "wf_1:I1", true
 	}
 	found := svc.gateFindings(context.Background(), wf, spec.Workflow{Tasks: []spec.Task{*gateTask()}})
 	if got := found["I1"]; got.Code != "gate_report_stale" {
 		t.Fatalf("finding = %+v, want gate_report_stale", got)
 	}
 
-	svc.bodyFn = func(context.Context, string, string) (string, bool) { return `{"exit_code":0}`, true }
+	svc.bodyFn = func(context.Context, string, string) (string, string, bool) {
+		return `{"exit_code":0}`, "wf_1:I1", true
+	}
 	found = svc.gateFindings(context.Background(), wf, spec.Workflow{Tasks: []spec.Task{*gateTask()}})
 	if got := found["I1"]; got.Code != "gate_report_invalid" {
 		t.Fatalf("legacy finding = %+v, want gate_report_invalid", got)
@@ -371,10 +375,10 @@ func TestHeadCacheAndTimeout(t *testing.T) {
 		}
 		return out, nil
 	}
-	if _, err := g.Head(context.Background(), "https://github.com/o/r", "task/x"); err != nil {
+	if _, err := g.Head(context.Background(), "https://github.com/o/r", "task/flow-I1"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := g.Head(context.Background(), "https://github.com/o/r", "task/x"); err != nil {
+	if _, err := g.Head(context.Background(), "https://github.com/o/r", "task/flow-I1"); err != nil {
 		t.Fatal(err)
 	}
 	if calls != 1 {
@@ -387,7 +391,7 @@ func TestHeadCacheAndTimeout(t *testing.T) {
 		g.cache[k] = e
 	}
 	g.mu.Unlock()
-	if _, err := g.Head(context.Background(), "https://github.com/o/r", "task/x"); err != nil {
+	if _, err := g.Head(context.Background(), "https://github.com/o/r", "task/flow-I1"); err != nil {
 		t.Fatal(err)
 	}
 	if calls != 2 {
@@ -472,9 +476,9 @@ func TestScrubCredentials(t *testing.T) {
 func TestFactsAssetContentDelegates(t *testing.T) {
 	calls := 0
 	svc := &Service{}
-	svc.bodyFn = func(_ context.Context, workflowID, asset string) (string, bool) {
+	svc.bodyFn = func(_ context.Context, workflowID, asset string) (string, string, bool) {
 		calls++
-		return workflowID + "/" + asset, true
+		return workflowID + "/" + asset, "", true
 	}
 	content, ok := dbFacts{s: svc, wf: &store.Workflow{ID: "wf_1"}}.AssetContent("gate-report")
 	if !ok || content != "wf_1/gate-report" || calls != 1 {
@@ -525,7 +529,9 @@ func gateSubmitFixture(t *testing.T, body string, heads HeadResolver) *ackFixtur
 		},
 	}
 	svc.Heads = heads
-	svc.bodyFn = func(context.Context, string, string) (string, bool) { return body, body != "" }
+	svc.bodyFn = func(context.Context, string, string) (string, string, bool) {
+		return body, "wf_1:T1", body != ""
+	}
 	return &ackFixture{port: port, st: st, wf: wf, svc: svc, now: now}
 }
 
@@ -534,8 +540,8 @@ func gateSubmitFixture(t *testing.T, body string, heads HeadResolver) *ackFixtur
 // the task in progress and writes nothing. Moving the call after the loop makes
 // this test panic on the nil DB (hasRevision), which is the mutation check.
 func TestSubmitRejectsGateReportBeforeTheFallback(t *testing.T) {
-	heads := &fakeHeads{head: map[string]HeadResult{"task/x": {SHA: shaB, Exists: true}}}
-	body := `{"exit_code":0,"commit":"` + shaA + `","branch":"task/x","pr":"https://github.com/o/r/pull/28"}`
+	heads := &fakeHeads{head: map[string]HeadResult{"task/flow-T1": {SHA: shaB, Exists: true}}}
+	body := `{"exit_code":0,"commit":"` + shaA + `","branch":"task/flow-T1","pr":"https://github.com/o/r/pull/28"}`
 	f := gateSubmitFixture(t, body, heads)
 	before, _ := f.st.LoadTask("wf_1:T1")
 
@@ -564,5 +570,75 @@ func TestSubmitRejectsUnreadableGateReport(t *testing.T) {
 	}
 	if got, _ := f.st.LoadTask("wf_1:T1"); got.State != store.TaskInProgress {
 		t.Fatalf("state = %q, want in_progress", got.State)
+	}
+}
+
+// The report has to name this task's own branch. Otherwise a green build from a
+// sibling workflow (T2 reproduced it with task/wt-workflow and an unrelated PR)
+// proves nothing about the commit being delivered.
+func TestGateReportMustNameTheTaskBranch(t *testing.T) {
+	// Author side: any branch but task/<workflow>-<task> is refused, and the
+	// refusal names the expected prefix.
+	r := fullReport()
+	r.Branch = "task/wt-workflow"
+	got := gateDecision("gate-report", r, "0", "task/prd_delivery-I1", true, gateAuthorSubmit,
+		HeadResult{SHA: shaA, Exists: true}, nil, HeadResult{SHA: shaA, Exists: true}, nil)
+	if got == nil || got.Code != "gate_report_branch_mismatch" {
+		t.Fatalf("got %v, want gate_report_branch_mismatch", got)
+	}
+	if got.Params["expected"] != "task/prd_delivery-I1" || got.Params["actual"] != "task/wt-workflow" {
+		t.Fatalf("params = %v", got.Params)
+	}
+
+	// A suffixed form is still this task's branch (a retry or a scoped name).
+	for _, branch := range []string{"task/prd_delivery-I1", "task/prd_delivery-I1-r3", "task/prd_delivery-I1-selfhost"} {
+		r := fullReport()
+		r.Branch = branch
+		if got := gateDecision("gate-report", r, "0", "task/prd_delivery-I1", true, gateAuthorSubmit,
+			HeadResult{SHA: shaA, Exists: true}, nil, HeadResult{SHA: shaA, Exists: true}, nil); got != nil {
+			t.Fatalf("%s was refused: %s", branch, got.Code)
+		}
+	}
+
+	// Read side: the same report is "invalid", not a working claim.
+	r = fullReport()
+	r.Branch = "task/wt-workflow"
+	if got := gateDecision("gate-report", r, "0", "task/prd_delivery-I1", false, gateReadSubmit,
+		HeadResult{SHA: shaA, Exists: true}, nil, HeadResult{}, nil); got == nil || got.Code != "gate_report_invalid" {
+		t.Fatalf("read side got %v, want gate_report_invalid", got)
+	}
+}
+
+// TestSubmitRejectsForeignBranchReport is T2's exploit, now refused: a report
+// whose commit and PR are internally consistent but belong to another branch.
+func TestSubmitRejectsForeignBranchReport(t *testing.T) {
+	heads := &fakeHeads{
+		head: map[string]HeadResult{"task/wt-workflow": {SHA: shaA, Exists: true}},
+		pr:   map[int]HeadResult{11: {SHA: shaA, Exists: true}},
+	}
+	body := `{"exit_code":0,"commit":"` + shaA + `","branch":"task/wt-workflow","pr":"https://github.com/o/r/pull/11"}`
+	f := gateSubmitFixture(t, body, heads)
+
+	_, err := f.svc.SubmitTask(context.Background(), "u:1", "wf_1:T1", "agent:a",
+		store.OutcomeDone, []string{"gate-report"}, "", "")
+	if gateCode(err) != "gate_report_branch_mismatch" {
+		t.Fatalf("SubmitTask gave %v, want gate_report_branch_mismatch", err)
+	}
+	if got, _ := f.st.LoadTask("wf_1:T1"); got.State != store.TaskInProgress {
+		t.Fatalf("state = %q, want in_progress", got.State)
+	}
+}
+
+// A legacy report (no commit) cannot block a review for ever: the read side
+// skips it, exactly like completion does.
+func TestLegacyReportDoesNotBlockReview(t *testing.T) {
+	svc := &Service{Now: time.Now}
+	svc.Heads = &fakeHeads{head: map[string]HeadResult{}}
+	svc.bodyFn = func(context.Context, string, string) (string, string, bool) {
+		return `{"exit_code":0}`, "wf_1:I1", true
+	}
+	def := &spec.Task{ID: "I2", Preset: "review", Reads: []spec.AssetRef{{Asset: "gate-report"}}}
+	if err := svc.checkReviewGates(context.Background(), repoWorkflow(), def); err != nil {
+		t.Fatalf("a legacy report blocked the review: %v", err)
 	}
 }

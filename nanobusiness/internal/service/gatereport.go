@@ -128,6 +128,25 @@ func prNumber(pr string) (int, bool) {
 	return 0, false
 }
 
+// taskBranch is the branch a task delivers on: task/<workflow>-<task>.
+func taskBranch(wf *store.Workflow, key string) string {
+	return "task/" + wf.WorkflowID + "-" + key
+}
+
+// branchOfTask accepts the task's own branch and a suffixed form of it (a retry
+// or a scoped name), never a sibling task's branch.
+func branchOfTask(branch, want string) bool {
+	return branch == want || strings.HasPrefix(branch, want+"-")
+}
+
+// taskKeyOf turns a produced_by id ("wf_1:I1") into its task key.
+func taskKeyOf(id string) string {
+	if i := strings.LastIndex(id, ":"); i >= 0 {
+		return id[i+1:]
+	}
+	return id
+}
+
 func short(sha string) string {
 	if len(sha) > 12 {
 		return sha[:12]
@@ -137,7 +156,7 @@ func short(sha string) string {
 
 // gateDecision is the judgement as a pure function: fields in, verdict out.
 // Head and PR results come from the caller, so a test never needs git or Mongo.
-func gateDecision(asset string, r *gateReport, want string, requiresPR bool, mode gateMode,
+func gateDecision(asset string, r *gateReport, want, wantBranch string, requiresPR bool, mode gateMode,
 	head HeadResult, headErr error, prHead HeadResult, prErr error) *GateProblem {
 	if r == nil || r.ExitCode == nil {
 		if mode == gateAuthorSubmit {
@@ -164,6 +183,18 @@ func gateDecision(asset string, r *gateReport, want string, requiresPR bool, mod
 		}
 		return gateProblem("gate_report_invalid",
 			asset+" 不是合格的门禁报告（分支名不合法）", map[string]any{"asset": asset})
+	}
+	// The report only proves a delivery on the task's own branch: a report
+	// fetched from anywhere else (a sibling workflow, an unrelated branch) can
+	// build green and prove nothing about this seat's commit.
+	if wantBranch != "" && !branchOfTask(r.Branch, wantBranch) {
+		if mode == gateAuthorSubmit {
+			return gateProblem("gate_report_branch_mismatch",
+				fmt.Sprintf("gate-report 的分支 %s 不是本任务的交付分支（应以 %s 开头）", r.Branch, wantBranch),
+				map[string]any{"asset": asset, "expected": wantBranch, "actual": r.Branch})
+		}
+		return gateProblem("gate_report_invalid",
+			asset+" 不是合格的门禁报告（分支不属于产生它的任务）", map[string]any{"asset": asset})
 	}
 	if headErr != nil {
 		return gateProblem("gate_report_head_unknown",
@@ -278,13 +309,20 @@ func (s *Service) workflowRepo(wf *store.Workflow) (string, bool) {
 // latestAssetBody is the one reader of a report's bytes. facts.AssetContent
 // delegates here, so the evaluator and the gate read the same row.
 func (s *Service) latestAssetBody(ctx context.Context, workflowID, asset string) (string, bool) {
+	content, _, ok := s.latestAssetRow(ctx, workflowID, asset)
+	return content, ok
+}
+
+// latestAssetRow also names the task that produced the row, which is what makes
+// "is this branch this task's branch" answerable on the read side.
+func (s *Service) latestAssetRow(ctx context.Context, workflowID, asset string) (content, producedBy string, ok bool) {
 	if s.bodyFn != nil {
 		return s.bodyFn(ctx, workflowID, asset)
 	}
 	if s.DB == nil {
-		return "", false
+		return "", "", false
 	}
-	return s.assetContent(ctx, workflowID, asset)
+	return s.assetRow(ctx, workflowID, asset)
 }
 
 // checkGates dispatches on what the task is: a gate producer is judged on its
@@ -338,7 +376,7 @@ func (s *Service) checkAuthorGate(ctx context.Context, wf *store.Workflow, def *
 	if n, ok := prNumber(r.PR); ok {
 		prHead, prErr = s.headResolver().PRHead(ctx, repo, n)
 	}
-	problem = gateDecision(asset, r, want, true, gateAuthorSubmit, head, headErr, prHead, prErr)
+	problem = gateDecision(asset, r, want, taskBranch(wf, def.ID), true, gateAuthorSubmit, head, headErr, prHead, prErr)
 	if problem == nil {
 		return nil
 	}
@@ -356,13 +394,23 @@ func (s *Service) checkReviewGates(ctx context.Context, wf *store.Workflow, def 
 		return nil
 	}
 	for _, asset := range s.reviewGateAssets(ctx, wf, def) {
-		body, ok := s.latestAssetBody(ctx, wf.ID, asset)
+		body, producedBy, ok := s.latestAssetRow(ctx, wf.ID, asset)
 		if !ok {
 			continue
 		}
 		r, problem := parseGateReport(body)
 		if problem != nil || r == nil {
 			continue // not a gate report: a design, the standards
+		}
+		// A legacy report (no commit) was written under the old rules: it cannot
+		// prove a commit, and refusing every review of it would block the flow
+		// forever. Completion skips it too, so the two readings agree.
+		if !gateReportHasField(body, "commit") {
+			continue
+		}
+		wantBranch := ""
+		if producedBy != "" {
+			wantBranch = taskBranch(wf, taskKeyOf(producedBy))
 		}
 		var head HeadResult
 		var headErr error
@@ -377,7 +425,7 @@ func (s *Service) checkReviewGates(ctx context.Context, wf *store.Workflow, def 
 		if n, ok := prNumber(r.PR); ok {
 			prHead, prErr = s.headResolver().PRHead(ctx, repo, n)
 		}
-		if problem := gateDecision(asset, r, "0", false, gateReadSubmit, head, headErr, prHead, prErr); problem != nil {
+		if problem := gateDecision(asset, r, "0", wantBranch, false, gateReadSubmit, head, headErr, prHead, prErr); problem != nil {
 			s.logRejected(problem.Code, wf, def, asset)
 			return problem
 		}
@@ -413,7 +461,7 @@ func (s *Service) blockOnStaleGates(ctx context.Context, wf *store.Workflow, wfS
 		if !ok {
 			continue
 		}
-		body, ok := s.latestAssetBody(ctx, wf.ID, asset)
+		body, producedBy, ok := s.latestAssetRow(ctx, wf.ID, asset)
 		if !ok {
 			continue
 		}
@@ -424,8 +472,12 @@ func (s *Service) blockOnStaleGates(ctx context.Context, wf *store.Workflow, wfS
 		if problem != nil || r == nil {
 			continue
 		}
+		wantBranch := ""
+		if producedBy != "" {
+			wantBranch = taskBranch(wf, taskKeyOf(producedBy))
+		}
 		head, headErr := s.headResolver().Head(ctx, repo, r.Branch)
-		if problem := gateDecision(asset, r, "0", false, gateCompletion, head, headErr, HeadResult{}, nil); problem != nil {
+		if problem := gateDecision(asset, r, "0", wantBranch, false, gateCompletion, head, headErr, HeadResult{}, nil); problem != nil {
 			s.logRejected(problem.Code, wf, &def, asset)
 			return problem.Text, true
 		}
@@ -471,6 +523,12 @@ func (s *Service) gateFindings(ctx context.Context, wf *store.Workflow, wfSpec s
 				Text:   asset + " 不是合格的门禁报告（缺 commit 或格式不对）"}
 			continue
 		}
+		if !branchOfTask(r.Branch, taskBranch(wf, def.ID)) {
+			out[def.ID] = BlockReason{Code: "gate_report_invalid",
+				Params: map[string]any{"asset": asset},
+				Text:   asset + " 不是合格的门禁报告（分支不属于产生它的任务）"}
+			continue
+		}
 		head, headErr := s.headResolver().Head(ctx, repo, r.Branch)
 		if headErr != nil || !head.Exists {
 			continue // unknown or merged: nothing to show
@@ -487,19 +545,20 @@ func (s *Service) gateFindings(ctx context.Context, wf *store.Workflow, wfSpec s
 
 // assetContent is the one query behind a report's bytes: the newest revision of
 // one asset inside one instance.
-func (s *Service) assetContent(ctx context.Context, workflowID, asset string) (string, bool) {
+func (s *Service) assetRow(ctx context.Context, workflowID, asset string) (string, string, bool) {
 	var row struct {
-		Content string `bson:"content"`
+		Content    string `bson:"content"`
+		ProducedBy string `bson:"produced_by_task"`
 	}
 	if err := s.DB.Collection("bu_asset_revisions").FindOne(ctx,
 		bson.M{"workflow_id": workflowID, "asset_id": asset},
 		options.FindOne().SetSort(bson.D{{Key: "revision", Value: -1}})).Decode(&row); err != nil {
-		return "", false
+		return "", "", false
 	}
 	if strings.TrimSpace(row.Content) == "" {
-		return "", false
+		return "", "", false
 	}
-	return row.Content, true
+	return row.Content, row.ProducedBy, true
 }
 
 func (s *Service) logRejected(code string, wf *store.Workflow, def *spec.Task, asset string) {

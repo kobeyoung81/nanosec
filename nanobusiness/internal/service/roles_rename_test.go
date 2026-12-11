@@ -182,11 +182,10 @@ func TestRenameRole_KeepsTheOldIDAndMigratesAfterTheRewrite(t *testing.T) {
 	svc := &Service{Now: func() time.Time { return time.Now() }}
 	var order []string
 	var gotOps []spec.PatchOp
-	var gotKeep []string
 	d, err := svc.renameRole("dev", "engineer",
-		func(ops []spec.PatchOp, keep []string) (*Draft, error) {
+		func(ops []spec.PatchOp) (*Draft, error) {
 			order = append(order, "rewrite")
-			gotOps, gotKeep = ops, keep
+			gotOps = ops
 			return &Draft{DraftID: "d"}, nil
 		},
 		func() error {
@@ -199,8 +198,9 @@ func TestRenameRole_KeepsTheOldIDAndMigratesAfterTheRewrite(t *testing.T) {
 	if len(gotOps) != 1 || gotOps[0].Kind != "role.rename" || gotOps[0].RoleID != "dev" || gotOps[0].To != "engineer" {
 		t.Fatalf("ops = %+v", gotOps)
 	}
-	if len(gotKeep) != 1 || gotKeep[0] != "dev" {
-		t.Fatalf("prune was not told to keep the old id: %v", gotKeep)
+	// The prune's keep list is derived from the op, so the rewrite cannot drop it.
+	if keep := keepFromOps(gotOps); len(keep) != 1 || keep[0] != "dev" {
+		t.Fatalf("the rename op does not protect the old id from the prune: %v", keep)
 	}
 	if len(order) != 2 || order[0] != "rewrite" || order[1] != "migrate" {
 		t.Fatalf("order = %v", order)
@@ -209,7 +209,7 @@ func TestRenameRole_KeepsTheOldIDAndMigratesAfterTheRewrite(t *testing.T) {
 	// A failed rewrite must not migrate anything: nothing was copied yet.
 	order = nil
 	if _, err := svc.renameRole("dev", "engineer",
-		func([]spec.PatchOp, []string) (*Draft, error) {
+		func([]spec.PatchOp) (*Draft, error) {
 			order = append(order, "rewrite")
 			return nil, errors.New("boom")
 		},

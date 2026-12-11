@@ -430,14 +430,10 @@ func (s *Service) CheckDraft(ctx context.Context, orgID, buID string) (*spec.Rep
 // that an edit must not break live here: a workflow with a live instance may not
 // disappear, and a binding for an element that no longer exists is removed.
 func (s *Service) PatchDraft(ctx context.Context, orgID, buID string, ops []spec.PatchOp, expectedChecksum string) (*Draft, error) {
-	return s.patchDraft(ctx, orgID, buID, ops, expectedChecksum, nil)
-}
-
-// patchDraft is PatchDraft with a list of role ids this edit still needs even
-// though the new document no longer declares them. A rename uses it: the old id
-// is gone from the definition, but its binding rows are what the migration is
-// about to copy, so pruning them first would silently delete them.
-func (s *Service) patchDraft(ctx context.Context, orgID, buID string, ops []spec.PatchOp, expectedChecksum string, keepRoles []string) (*Draft, error) {
+	// The prune is told what this very edit still needs, derived from the ops
+	// here rather than taken as a parameter: a rename cannot delete the rows its
+	// own migration is about to copy.
+	keepRoles := keepFromOps(ops)
 	if len(ops) == 0 {
 		return nil, fmt.Errorf("%w: ops are required", ErrBadBody)
 	}
@@ -463,6 +459,22 @@ func (s *Service) patchDraft(ctx context.Context, orgID, buID string, ops []spec
 		return nil, err
 	}
 	return d, nil
+}
+
+// keepFromOps lists the role ids an edit must not prune. A rename removes the old
+// id from the document, but its binding rows are exactly what the caller's
+// migration copies next; pruning them first would migrate an empty set and still
+// answer 200.
+func keepFromOps(ops []spec.PatchOp) []string {
+	var out []string
+	for _, op := range ops {
+		if op.Kind == "role.rename" {
+			if from := strings.TrimSpace(op.RoleID); from != "" {
+				out = append(out, from)
+			}
+		}
+	}
+	return out
 }
 
 // guardRemovedWorkflows refuses to drop a flow that an instance is still running.

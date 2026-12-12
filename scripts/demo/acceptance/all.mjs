@@ -28,6 +28,8 @@ const STEPS = [
   ['(B) 消息六部件', 'channel-parts.mjs'],
   ['(C1) 占位收敛与群头进度', 'channel-round.mjs'],
   ['(C2) 成员面板与暂停', 'channel-members.mjs'],
+  // The channel list: group chats first, the direct messages folded at its foot.
+  ['(7) 频道列表私聊折叠', 'dm-fold.mjs'],
   // D 组：真实频道的风暴守护（慢：默认 8 分钟采样）
   ['(D) 消息风暴守护', 'thread-storm.mjs', ['--minutes', '6']],
 ]

@@ -38,7 +38,13 @@ FROM kobeyoung81/nanoagent-runtime:24.04-node26.13.1-go1.27.4-r4
 # The index is per worktree and never shared: `codegraph init` writes .codegraph/
 # (96 MB, ~14 s on this repository), and two trees sharing one index corrupt each
 # other. .gitignore keeps it out of commits.
+#
+# The symlink is not optional: npm puts global bins under the nvm prefix, which is
+# not on a non-login PATH. runtime-base links node/npm/npx/opencode into
+# /usr/local/bin by hand; a tool installed here has to link itself or the agent
+# (a non-login process) cannot find it.
 RUN npm install --global --no-audit --no-fund @colbymchenry/codegraph@1.6.7 \
+ && ln -sf "$(npm prefix -g)/bin/codegraph" /usr/local/bin/codegraph \
  && npm cache clean --force
 
 # Build metadata. All three come from the tagged commit (the version tag, the

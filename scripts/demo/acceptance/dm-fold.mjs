@@ -102,7 +102,6 @@ const CH = '[data-object-section="channels"]:visible'
 const rowsIn = (page) => page.locator(`${CH} [data-object-kind="channel"], ${CH} [data-object-dm-group]`)
 const group = (page) => page.locator('[data-object-dm-group]:visible').first()
 const dmRows = (page) => page.locator('[data-dm-row]:visible')
-const channelRows = (page) => page.locator(`${CH} [data-object-kind="channel"]`)
 
 const rowKinds = (page) =>
   rowsIn(page).evaluateAll((els) =>
@@ -110,8 +109,19 @@ const rowKinds = (page) =>
   )
 const dmRowIDs = (page) =>
   dmRows(page).evaluateAll((els) => els.map((el) => el.getAttribute('data-channel-row')))
+// Group chats only: a DM row is a channel row too, and comparing a folded list
+// (no DM rows) with an expanded one (five more rows) would never match. The
+// test is about the channel rows the group does not contain.
 const groupChatIDs = (page) =>
-  channelRows(page).evaluateAll((els) => els.map((el) => el.getAttribute('data-channel-row')))
+  page
+    .locator(`${CH} [data-object-kind="channel"]:not([data-dm-row])`)
+    .evaluateAll((els) => els.map((el) => el.getAttribute('data-channel-row')))
+const pinnedSignature = (page) =>
+  page
+    .locator('[data-pinned] [data-object]')
+    .evaluateAll((els) =>
+      els.map((el) => `${el.getAttribute('data-object-kind')}:${el.getAttribute('data-agent-row') ?? el.getAttribute('data-channel-row')}`),
+    )
 // Only the rows that carry a member count: a DM row has none, and the count
 // belongs to the channel rows before the group either way.
 const countTexts = (page) =>
@@ -122,6 +132,8 @@ const countTexts = (page) =>
 const sameSet = (left, right) =>
   left.length === right.length && [...left].sort().every((value, index) => value === [...right].sort()[index])
 const sameOrder = (left, right) => left.length === right.length && left.every((value, index) => value === right[index])
+const pinKey = (pin) => `${pin.kind}:${pin.id}`
+const samePins = (left, right) => sameOrder(left.map(pinKey), right.map(pinKey))
 
 async function settle(page, ms = 600) {
   await page.waitForTimeout(ms)
@@ -200,7 +212,7 @@ async function runScale(browser) {
     await settle(page, 700)
     page.off('request', onRequest)
     check('TP-29 展开 201 行', expanded === 201, { rows: expanded })
-    check('TP-29 展开收起不加请求、群聊顺序不变', requests - baseline <= baseline && sameOrder(await groupChatIDs(page), order), {
+    check('TP-29 展开收起不加请求、群聊顺序不变', requests === baseline && sameOrder(await groupChatIDs(page), order), {
       baseline,
       after: requests,
       dmShown: dmShown.length,
@@ -418,7 +430,7 @@ try {
       })
       await settle(page, 700)
       page.off('request', onRequest)
-      check('TP-25 展开 ≤300ms 且不加请求', elapsed <= 300 && requests - baseline <= baseline, { elapsed, baseline, after: requests })
+      check('TP-25 展开 ≤300ms 且不加请求', elapsed <= 300 && requests === baseline, { elapsed, baseline, after: requests })
       await collapseDMs(page)
 
       // TP-26: the group is a real button, for the keyboard too.
@@ -470,20 +482,33 @@ try {
       await page.reload({ waitUntil: 'domcontentloaded' })
       await settle(page, 1200)
 
-      // TP-28: opening and closing neither reshuffles nor scrolls the list.
+      // TP-28: opening and closing neither reshuffles, scrolls, nor disturbs the
+      // pinned section. A pin is set first, or "the pinned section is unchanged"
+      // would compare two absences.
+      const pinFor28 = groupChatSnapshot[0]
+      await main.client.put(`${U.user}/agent-pins`, { items: [{ kind: 'channel', id: pinFor28 }] })
+      await home()
       const scroller = page.locator(`${CH} [data-object-kind="channel"]`).first().locator('xpath=ancestor::div[contains(@class,"overflow-y-auto")][1]')
       await scroller.evaluate((el) => { el.scrollTop = 0 })
       const beforeOrder = await groupChatIDs(page)
+      const beforePinned = await pinnedSignature(page)
       const beforeScroll = await scroller.evaluate((el) => el.scrollTop)
       await expandDMs(page)
       const afterExpandOrder = await groupChatIDs(page)
       await collapseDMs(page)
       const afterScroll = await scroller.evaluate((el) => el.scrollTop)
+      const afterPinned = await pinnedSignature(page)
       check('TP-28 展开收起不改群聊顺序与滚动', sameOrder(beforeOrder, afterExpandOrder) && Math.abs(afterScroll - beforeScroll) <= 28, {
         beforeOrder, afterExpandOrder, beforeScroll, afterScroll,
       })
+      check('TP-28 置顶段内容不变', sameOrder(beforePinned, afterPinned) && beforePinned.length === 1, {
+        beforePinned, afterPinned,
+      })
+      await main.client.put(`${U.user}/agent-pins`, { items: snapshot })
     } finally {
       await main.client.put(`${U.user}/agent-pins`, { items: snapshot })
+      const restored = await main.client.get(`${U.user}/agent-pins`).then((body) => body.items ?? [])
+      check('TP-30 pins 已还原为运行前快照', samePins(restored, snapshot), { restored, snapshot })
     }
   } finally {
     await view.ctx.close()

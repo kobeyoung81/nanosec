@@ -46,6 +46,7 @@ const todo = (org, bu) => ({
   act: (id, action, body = {}) => call('POST', `/api/v1/bu/todos/${encodeURIComponent(id)}/${action}`, body),
   history: (id) => call('GET', `/api/v1/bu/todos/${encodeURIComponent(id)}/history`),
   byNumber: (n) => call('GET', `/api/v1/bu/todos/by-number/${n}?org_id=${encodeURIComponent(org)}&bu_id=${encodeURIComponent(bu)}`),
+  stats: () => call('GET', `/api/v1/bu/todos/stats?org_id=${encodeURIComponent(org)}&bu_id=${encodeURIComponent(bu)}`),
   members: () => call('GET', `/api/v1/bu/todo-members?org_id=${encodeURIComponent(org)}&bu_id=${encodeURIComponent(bu)}`),
   addMember: (principal) => call('POST', '/api/v1/bu/todo-members', { org_id: org, bu_id: bu, principal }),
   removeMember: (principal) => call('DELETE', `/api/v1/bu/todo-members/${encodeURIComponent(principal)}?org_id=${encodeURIComponent(org)}&bu_id=${encodeURIComponent(bu)}`),
@@ -179,8 +180,11 @@ const deleted = await A.del(deleteRow.id)
 must('AC-7 删除成功', deleted.ok, deleted.status)
 const afterDelete = await A.list('&limit=200&q=' + encodeURIComponent(deleteRow.title))
 const inList = (afterDelete.json?.todos || []).some((t) => t.id === deleteRow.id)
+// A deleted row is gone from the list, but its number still answers with the
+// change record (created + deleted, with actor and time). The view carries the
+// row itself, so the records are on change_log, not under a wrapper.
 const historyAfterDelete = await A.byNumber(deleteNumber)
-const histChanges = historyAfterDelete.json?.changes || historyAfterDelete.json?.history || historyAfterDelete.json?.todo?.change_log || []
+const histChanges = historyAfterDelete.json?.change_log || historyAfterDelete.json?.changes || []
 check('AC-7 列表与搜索不再返回，按编号仍可追溯', !inList && historyAfterDelete.ok && histChanges.length >= 2, { inList, status: historyAfterDelete.status, changes: histChanges.length })
 
 // ---- AC-8 / AC-10 / AC-12: the state machine -----------------------------
@@ -207,14 +211,21 @@ const mergeHist = await A.history(b3.id)
 const merged = (mergeHist.json?.changes || []).find((c) => c.kind === 'decision' && c.detail?.target_number)
 check('AC-8 合并记录含目标编号与理由', Boolean(merged?.detail?.target_number), merged?.detail)
 
+// FR-3 names the edges; everything else must be refused without moving rev or
+// the record. (triaged -> merge is a declared edge, so it is not a candidate.)
 const illegalRow = await create('非法流转', '三种非法边都要拒绝')
-await A.act(illegalRow.id, 'triage', {})
 const illegalBefore = (await A.history(illegalRow.id)).json?.changes?.length ?? 0
 const illegal = []
-illegal.push(await A.act(illegalRow.id, 'deliver', {}))
-illegal.push(await A.act(illegalRow.id, 'merge', { target_number: target.number, rationale: '跨状态合并' }))
+illegal.push(await A.act(illegalRow.id, 'schedule', {})) // triage -> schedulable: not an edge
+illegal.push(await A.act(b3.id, 'schedule', {})) // merged -> schedulable: no way back
+illegal.push(await A.act(b2.id, 'review', {})) // declined -> reviewed: not an edge
 const illegalAfter = (await A.history(illegalRow.id)).json?.changes?.length ?? 0
-check('AC-10 非法流转被拒且记录条数不变', illegal.every((r) => r.status === 409 || r.status === 422) && illegalBefore === illegalAfter, { codes: illegal.map((r) => [r.status, codeOf(r)]), before: illegalBefore, after: illegalAfter })
+const mergedAfter = (await A.get(b3.id)).json?.status
+check(
+  'AC-10 非法流转被拒且记录条数不变',
+  illegal.every((r) => r.status === 409 || r.status === 422) && illegalBefore === illegalAfter && mergedAfter === 'merged',
+  { codes: illegal.map((r) => [r.status, codeOf(r)]), before: illegalBefore, after: illegalAfter, merged: mergedAfter },
+)
 
 const deferNoCond = await create('暂缓缺复看条件', '只填原因应被拒')
 await A.act(deferNoCond.id, 'triage', {})
@@ -233,6 +244,27 @@ const reopened = await A.get(b1.id)
 check('AC-12 重开必须写原因并回到待分诊', reopenNoReason.status === 422 && reopenWithReason.ok && reopened.json?.status === 'triage', {
   noReason: reopenNoReason.status, withReason: reopenWithReason.status, status: reopened.json?.status,
 })
+
+// ---- AC-49 / AC-50: statistics -------------------------------------------
+
+const statsRes = await A.stats()
+const stats = statsRes.json || {}
+const dims = ['by_status', 'by_type', 'by_source', 'by_assignee']
+const dimSums = dims.map((key) => Object.values(stats[key] || {}).reduce((a, n) => a + n, 0))
+check(
+  'AC-49 统计接口可用且四维都有计数',
+  statsRes.status === 200 && typeof stats.total === 'number' && dims.every((key) => stats[key] && Object.keys(stats[key]).length > 0),
+  { status: statsRes.status, total: stats.total, dims: dims.map((key) => Object.keys(stats[key] || {}).length) },
+)
+// The statistics count every un-deleted row (archived included); the list under
+// the same filter must agree, and no dimension may count more rows than exist.
+const allRows = await A.list('&limit=200&archived=include')
+const allTotal = allRows.json?.total
+check(
+  'AC-50 统计总数等于同条件列表总数且各维合计不超过总数',
+  stats.total === allTotal && dimSums.every((n) => n === stats.total),
+  { statsTotal: stats.total, listTotal: allTotal, dimSums },
+)
 
 // ---- AC-51 / AC-52 / AC-53: search, filters, empty state -----------------
 

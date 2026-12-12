@@ -63,6 +63,15 @@ type Service struct {
 	// database (published definition, role kinds, agent bindings). They are nil
 	// in production, where every one of those is read from the published version.
 	seams *seams
+
+	// todos is the backlog's storage; nil builds the Mongo implementation from
+	// DB. The three seams below keep the backlog's decisions provable without a
+	// database, the same way the definition's seams do.
+	todos             todoRepo
+	todoStarter       func(ctx context.Context, orgID, buID, workflowID, actor string, params map[string]any, bindings map[string]spec.AssetBinding, idem string) (*StartResult, error)
+	todoInstanceState func(ctx context.Context, id string) (string, bool)
+	todoUnitName      func(ctx context.Context, orgID, buID string) (string, bool, error)
+	todoCheckStart    func(ctx context.Context, orgID, buID, workflowID string, params map[string]any, bindings map[string]spec.AssetBinding) ([]string, []string, error)
 }
 
 type seams struct {

@@ -50,6 +50,10 @@ func NewWithService(cfg config.Config, reg *metrics.Registry, svc *service.Servi
 	mux.HandleFunc("/healthz", s.healthz)
 	mux.HandleFunc("/metrics", s.metricsHandler)
 	s.registerBusiness(mux)
+	for _, prefix := range todoRoutePrefixes {
+		mux.HandleFunc(prefix, s.todoDispatch)
+		mux.HandleFunc(prefix+"/", s.todoDispatch)
+	}
 	s.registerUIRoutes(mux, cfg.UIDir)
 	// The catch-all keeps unknown business paths inside the module's error
 	// shape instead of a bare 404 from the mux.

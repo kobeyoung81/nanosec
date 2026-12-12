@@ -31,6 +31,19 @@
         "module": "business/page",
         "export": "BusinessConsolePage"
       }
+    },
+    {
+      "id": "todos",
+      "path": "/business/todos",
+      "title": {
+        "zh-CN": "待办",
+        "en": "Backlog"
+      },
+      "mount": {
+        "kind": "module",
+        "module": "business/todo",
+        "export": "TodoPage"
+      }
     }
   ],
   "nav": [
@@ -43,6 +56,16 @@
       },
       "icon": "blocks",
       "order": 15
+    },
+    {
+      "id": "todos",
+      "path": "/business/todos",
+      "title": {
+        "zh-CN": "待办",
+        "en": "Backlog"
+      },
+      "icon": "list",
+      "order": 16
     }
   ]
 }

@@ -14,8 +14,8 @@ import (
 // and the wrong method must be 405 rather than 404.
 func TestRoutes(t *testing.T) {
 	all := Routes()
-	if len(all) != 48 {
-		t.Fatalf("want 48 routes, got %d", len(all))
+	if len(all) != 66 {
+		t.Fatalf("want 66 routes, got %d", len(all))
 	}
 	h := New(config.Defaults(), metrics.New())
 
@@ -54,6 +54,14 @@ func TestMatchPath_SpecificBeatsWildcard(t *testing.T) {
 		{"/api/v1/bu/business-units/x/draft", "PUT", "bu.draft.put"},
 		{"/api/v1/bu/business-units/x/bindings", "DELETE", "bu.bindings.delete"},
 		{"/api/v1/bu/business-units/x/activate", "POST", "bu.action"},
+		{"/api/v1/bu/todos/stats", "GET", "todo.stats"},
+		{"/api/v1/bu/todos/units", "GET", "todo.units"},
+		{"/api/v1/bu/todos/by-number/7", "GET", "todo.by_number"},
+		{"/api/v1/bu/todos/td_1", "GET", "todo.get"},
+		{"/api/v1/bu/todos/td_1/history", "GET", "todo.history"},
+		{"/api/v1/bu/todos/td_1/schedule", "POST", "todo.action"},
+		{"/api/v1/bu/todo-members/x/triage", "POST", "todo.members.triage"},
+		{"/api/v1/bu/todo-batches/x/start", "POST", "todo.batches.action"},
 	}
 	for _, c := range cases {
 		rt, ok := matchPath(c.path, c.method)

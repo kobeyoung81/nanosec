@@ -18,6 +18,7 @@ func TestTools_TheExecutionCardList(t *testing.T) {
 		"business_unit_role_bindings", "business_unit_asset_bindings", "business_unit_unbind_assets",
 		"workflow_list", "workflow_start", "workflow_cancel", "task_list", "task_get",
 		"task_ack", "asset_put", "asset_get", "task_submit",
+		"todo_list", "todo_get", "todo_add", "todo_suggest", "todo_candidate", "todo_decide",
 	}
 	got := names()
 	if len(got) != len(want) {
@@ -117,7 +118,7 @@ func listTools(t *testing.T, path string) []Tool {
 func TestTools_EachEndpointServesItsOwnList(t *testing.T) {
 	exec := listTools(t, "/mcp")
 	authoring := listTools(t, "/mcp/authoring")
-	if len(exec) != 14 {
+	if len(exec) != 20 {
 		t.Fatalf("/mcp returned %d tools", len(exec))
 	}
 	if len(authoring) != 14 {

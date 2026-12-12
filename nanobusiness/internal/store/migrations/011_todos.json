@@ -1,0 +1,30 @@
+{
+  "collections": {
+    "bu_todos": {
+      "indexes": [
+        {"name": "org_bu_number", "keys": [["org_id", 1], ["bu_id", 1], ["number", 1]], "unique": true},
+        {"name": "org_bu_state_updated", "keys": [["org_id", 1], ["bu_id", 1], ["deleted_at", 1], ["status", 1], ["updated_at", -1]]},
+        {"name": "org_bu_updated", "keys": [["org_id", 1], ["bu_id", 1], ["updated_at", -1]]},
+        {"name": "org_bu_assignee", "keys": [["org_id", 1], ["bu_id", 1], ["assignee", 1]]},
+        {"name": "transfer_target", "keys": [["transfer.target_org", 1], ["transfer.target_bu", 1], ["transfer.state", 1]]},
+        {"name": "origin_number", "keys": [["origin.org_id", 1], ["origin.bu_id", 1], ["origin.number", 1]]},
+        {"name": "batch", "keys": [["batch_id", 1]]}
+      ]
+    },
+    "bu_todo_members": {
+      "indexes": [
+        {"name": "org_bu_principal", "keys": [["org_id", 1], ["bu_id", 1], ["principal", 1]], "unique": true},
+        {"name": "principal_org_bu", "keys": [["principal", 1], ["org_id", 1], ["bu_id", 1]]}
+      ]
+    },
+    "bu_todo_batches": {
+      "indexes": [
+        {"name": "org_bu_state_created", "keys": [["org_id", 1], ["bu_id", 1], ["state", 1], ["created_at", -1]]},
+        {"name": "instance", "keys": [["instance_id", 1]]}
+      ]
+    },
+    "bu_todo_counters": {
+      "indexes": []
+    }
+  }
+}

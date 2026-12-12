@@ -65,6 +65,28 @@ func Routes() []Route {
 		{"GET", "/api/v1/bu/business-units/{id}/published", "bu.published"},
 		{"GET", "/api/v1/bu/business-units/{id}/diff", "bu.diff"},
 		{"POST", "/api/v1/bu/business-units/{bu}/bindings", "bu.bindings.set"},
+
+		// The backlog's eighteen routes. Literal segments win over {id} by the
+		// matchPath rule below, so /todos/stats and /todos/units are never read
+		// as an id.
+		{"GET", "/api/v1/bu/todos/units", "todo.units"},
+		{"GET", "/api/v1/bu/todos", "todo.list"},
+		{"POST", "/api/v1/bu/todos", "todo.create"},
+		{"GET", "/api/v1/bu/todos/stats", "todo.stats"},
+		{"GET", "/api/v1/bu/todos/by-number/{number}", "todo.by_number"},
+		{"GET", "/api/v1/bu/todos/{id}", "todo.get"},
+		{"PATCH", "/api/v1/bu/todos/{id}", "todo.edit"},
+		{"DELETE", "/api/v1/bu/todos/{id}", "todo.delete"},
+		{"GET", "/api/v1/bu/todos/{id}/history", "todo.history"},
+		{"POST", "/api/v1/bu/todos/{id}/{action}", "todo.action"},
+		{"GET", "/api/v1/bu/todo-members", "todo.members.list"},
+		{"POST", "/api/v1/bu/todo-members", "todo.members.add"},
+		{"DELETE", "/api/v1/bu/todo-members/{principal}", "todo.members.remove"},
+		{"POST", "/api/v1/bu/todo-members/{principal}/triage", "todo.members.triage"},
+		{"GET", "/api/v1/bu/todo-batches", "todo.batches.list"},
+		{"POST", "/api/v1/bu/todo-batches", "todo.batches.create"},
+		{"GET", "/api/v1/bu/todo-batches/{id}", "todo.batches.get"},
+		{"POST", "/api/v1/bu/todo-batches/{id}/{action}", "todo.batches.action"},
 	}
 }
 
@@ -136,6 +158,12 @@ func (s *server) registerBusiness(mux *http.ServeMux) {
 		"bu.diff":                 s.hDiff,
 	}
 	for _, rt := range Routes() {
+		if todoRoutePath(rt.Path) {
+			// The backlog registers three prefixes and dispatches on its own
+			// table: /todos/{id}/history and /todos/by-number/{number} overlap
+			// in shape, so the ServeMux's precedence rule would refuse them.
+			continue
+		}
 		if h, ok := live[rt.Name]; ok {
 			mux.HandleFunc(rt.Method+" "+rt.Path, h)
 			continue
@@ -224,4 +252,77 @@ func patternMatches(pattern, path string) bool {
 		}
 	}
 	return true
+}
+
+// todoRoutePrefixes are the three collections the backlog owns. They are
+// dispatched by matchPath rather than registered one pattern at a time, because
+// "GET /todos/{id}/history" and "GET /todos/by-number/{number}" overlap and
+// neither is more specific than the other: the ServeMux would panic on the
+// registration. matchPath already implements the most-specific-wins rule the
+// rest of the surface relies on.
+var todoRoutePrefixes = []string{
+	"/api/v1/bu/todos",
+	"/api/v1/bu/todo-members",
+	"/api/v1/bu/todo-batches",
+}
+
+func todoRoutePath(path string) bool {
+	for _, prefix := range todoRoutePrefixes {
+		if path == prefix || strings.HasPrefix(path, prefix+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *server) todoHandlers() map[string]http.HandlerFunc {
+	return map[string]http.HandlerFunc{
+		"todo.units":          s.hTodoUnits,
+		"todo.list":           s.hTodoList,
+		"todo.create":         s.hTodoCreate,
+		"todo.get":            s.hTodoGet,
+		"todo.edit":           s.hTodoEdit,
+		"todo.delete":         s.hTodoDelete,
+		"todo.action":         s.hTodoAction,
+		"todo.by_number":      s.hTodoByNumber,
+		"todo.history":        s.hTodoHistory,
+		"todo.stats":          s.hTodoStats,
+		"todo.members.list":   s.hTodoMembers,
+		"todo.members.add":    s.hTodoMemberAdd,
+		"todo.members.remove": s.hTodoMemberRemove,
+		"todo.members.triage": s.hTodoMemberTriage,
+		"todo.batches.list":   s.hTodoBatches,
+		"todo.batches.create": s.hTodoBatchCreate,
+		"todo.batches.get":    s.hTodoBatchGet,
+		"todo.batches.action": s.hTodoBatchAction,
+	}
+}
+
+// todoDispatch answers one backlog path from the shared table.
+func (s *server) todoDispatch(w http.ResponseWriter, r *http.Request) {
+	if !s.cfg.Enabled {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{
+			"error": "business module is disabled", "code": "business_disabled",
+		})
+		return
+	}
+	rt, ok := matchPath(r.URL.Path, r.Method)
+	if !ok {
+		writeJSON(w, http.StatusNotImplemented, map[string]any{
+			"error": "not implemented yet", "code": "not_implemented", "path": r.URL.Path,
+		})
+		return
+	}
+	if rt.Method != r.Method {
+		w.Header().Set("Allow", rt.Method)
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{
+			"error": "method not allowed", "code": "method_not_allowed", "allow": rt.Method,
+		})
+		return
+	}
+	if h, ok := s.todoHandlers()[rt.Name]; ok {
+		h(w, r)
+		return
+	}
+	writeJSON(w, http.StatusNotImplemented, map[string]any{"error": "not implemented yet", "code": "not_implemented"})
 }

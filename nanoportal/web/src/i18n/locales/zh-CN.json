@@ -2422,6 +2422,194 @@
     },
     "asset": {
       "descriptionHint": "说明这个资产是什么、给谁看"
+    },
+    "todo": {
+      "title": "待办",
+      "subtitle": "任何想法先记在这里：分诊取证，人拍板，按批次进入交付",
+      "unit": {
+        "label": "业务单元",
+        "none": "还没有可打开的业务单元"
+      },
+      "role": {
+        "owner": "单元负责人",
+        "triage": "分诊人",
+        "member": "成员",
+        "agent": "智能体",
+        "none": "无权限"
+      },
+      "tab": {
+        "default": "待办",
+        "triage": "分诊请求",
+        "transferred": "已移交",
+        "batches": "批次",
+        "stats": "统计",
+        "members": "成员"
+      },
+      "tabs": {
+        "label": "待办视图"
+      },
+      "status": {
+        "triage": "待分诊",
+        "triaged": "已分诊",
+        "schedulable": "可排期",
+        "deferred": "暂缓",
+        "declined": "不做",
+        "merged": "已合并",
+        "delivering": "交付中",
+        "done": "已完成",
+        "reviewed": "已回看",
+        "archived": "归档"
+      },
+      "action": {
+        "triage": "确认分诊",
+        "schedule": "可排期",
+        "defer": "暂缓",
+        "decline": "不做",
+        "merge": "合并",
+        "reopen": "重开",
+        "review": "回看",
+        "archive": "归档",
+        "restrict": "设置受限",
+        "transfer": "移交",
+        "accept": "接受",
+        "return": "退回",
+        "suggest": "提交建议",
+        "candidate": "标记重复",
+        "batch": "加入批次",
+        "edit": "编辑",
+        "delete": "删除",
+        "confirm": {
+          "decline": "确定不做这条待办？",
+          "archive": "确定归档这条待办？",
+          "delete": "删除后仍可按编号查变更记录，确定删除？"
+        }
+      },
+      "badge": {
+        "restricted": "受限",
+        "pending": "待接收",
+        "batched": "已入批"
+      },
+      "empty": "还没有待办。写下一个标题和问题就能开始。",
+      "list": {
+        "label": "待办列表"
+      },
+      "page": {
+        "info": "第 {{from}}–{{to}} 条，共 {{total}} 条",
+        "prev": "上一页",
+        "next": "下一页"
+      },
+      "field": {
+        "title": "标题",
+        "problem": "问题",
+        "type": "类型",
+        "source": "来源",
+        "assignee": "经办人",
+        "details": "说明",
+        "updated": "更新时间",
+        "deferReason": "暂缓原因",
+        "reviewCondition": "什么条件下再看",
+        "declineReason": "不做的原因",
+        "origin": "来源单元",
+        "transferTo": "移交给",
+        "mergedInto": "合并到",
+        "mergedFrom": "合并来源",
+        "suggestions": "建议",
+        "history": "变更记录",
+        "instance": "交付实例",
+        "reason": "原因",
+        "targetNumber": "目标编号",
+        "targetUnit": "目标单元（org/bu）",
+        "evidence": "证据链接",
+        "restricted": "仅单元负责人与分诊人可见"
+      },
+      "form": {
+        "more": "补充类型、来源与经办人",
+        "hide": "收起补充字段",
+        "add": "添加",
+        "submit": "确定",
+        "cancel": "取消",
+        "save": "保存"
+      },
+      "detail": {
+        "label": "待办详情",
+        "close": "关闭"
+      },
+      "readOnly": "只读",
+      "suggestion": {
+        "adopted": "已采纳"
+      },
+      "history": {
+        "empty": "还没有变更记录"
+      },
+      "change": {
+        "created": "创建",
+        "status": "状态",
+        "decision": "决定",
+        "edit": "编辑",
+        "ownership": "归属",
+        "batch": "批次",
+        "triage": "分诊",
+        "suggestion": "建议",
+        "candidate": "重复候选",
+        "member": "成员",
+        "restriction": "可见性"
+      },
+      "evidence": {
+        "none": "没有证据",
+        "link": "链接"
+      },
+      "stat": {
+        "total": "待办总数（含归档）",
+        "archived": "其中归档",
+        "openList": "按同一条件打开列表",
+        "dimension": "维度",
+        "value": "取值",
+        "count": "数量",
+        "empty": "（空）",
+        "status": "按状态",
+        "type": "按类型",
+        "source": "按来源",
+        "assignee": "按经办人"
+      },
+      "batch": {
+        "state": {
+          "open": "编辑中",
+          "frozen": "已冻结",
+          "running": "交付中",
+          "done": "已完成",
+          "cancelled": "已取消"
+        },
+        "namePlaceholder": "批次名称",
+        "create": "新建批次",
+        "empty": "还没有批次",
+        "members": "{{count}} 条",
+        "instance": "实例 {{id}}",
+        "add": "从可排期里选",
+        "addSelected": "加入所选",
+        "noSchedulable": "没有可排期的待办",
+        "freeze": "冻结",
+        "cancel": "取消批次",
+        "cancelReason": "取消原因",
+        "workflowPlaceholder": "交付流程 id",
+        "start": "启动交付"
+      },
+      "member": {
+        "placeholder": "用户 id，例如 u:1234",
+        "add": "添加成员",
+        "remove": "移除",
+        "grantTriage": "设为分诊人",
+        "revokeTriage": "取消分诊"
+      },
+      "search": {
+        "placeholder": "搜索标题、问题与复看条件"
+      },
+      "filter": {
+        "archived": {
+          "exclude": "不含归档",
+          "only": "只看归档"
+        },
+        "clear": "清空条件"
+      }
     }
   }
 }

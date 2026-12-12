@@ -23,6 +23,13 @@ func writeServiceError(w http.ResponseWriter, err error) {
 		})
 		return
 	}
+	var tp *service.Problem
+	if errors.As(err, &tp) {
+		writeJSON(w, todoStatusOf(tp.Code), map[string]any{
+			"code": tp.Code, "error": tp.Text, "params": tp.Params,
+		})
+		return
+	}
 	switch {
 	case errors.Is(err, service.ErrNotFound):
 		writeJSON(w, http.StatusNotFound, map[string]any{"code": "not_found"})

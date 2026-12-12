@@ -570,8 +570,13 @@ func (s *Service) stopInstance(ctx context.Context, orgID string, wf *store.Work
 	if err := s.Store.SetWorkflowState(wf.ID, "cancelled"); err != nil {
 		return err
 	}
-	_, err := s.emit(ctx, orgID, wf, "workflow.cancelled", "", "", "cancel", actor)
-	return err
+	if _, err := s.emit(ctx, orgID, wf, "workflow.cancelled", "", "", "cancel", actor); err != nil {
+		return err
+	}
+	// A backlog batch this run was delivering goes back to scheduled. The sweep
+	// repeats this if the process stops between the two writes.
+	s.settleTodoBatch(ctx, wf.ID)
+	return nil
 }
 
 // RetryWorkflow starts a new instance with the same definition and parameters.
@@ -1665,8 +1670,13 @@ func (s *Service) completeWorkflow(ctx context.Context, orgID string, wf *store.
 	if err := s.Store.CompleteWorkflow(wf.ID); err != nil && !errors.Is(err, store.ErrConflict) {
 		return err
 	}
-	_, err := s.emit(ctx, orgID, wf, "workflow.completed", "", "", "engine", "engine")
-	return err
+	if _, err := s.emit(ctx, orgID, wf, "workflow.completed", "", "", "engine", "engine"); err != nil {
+		return err
+	}
+	// Close the backlog batch this run was delivering, inside the same process
+	// that knows the run ended (FR-9's one minute is generous here).
+	s.settleTodoBatch(ctx, wf.ID)
+	return nil
 }
 
 func (s *Service) refreshBlocked(ctx context.Context, wf *store.Workflow) error {

@@ -9,7 +9,7 @@ import (
 	"github.com/kobeyoung81/nanosec/nanobusiness/internal/store"
 )
 
-// Tick is the engine's only background loop. It does three things, all of them
+// Tick is the engine's only background loop. It does four things, all of them
 // repairs a request cannot make on its own:
 //
 //  1. a dispatched task nobody acknowledged goes to a person (awaiting_human),
@@ -17,6 +17,8 @@ import (
 //     of being taken away;
 //  2. a commitment whose due date passed writes commitment.breached once;
 //  3. a dispatch that failed is retried a few times.
+//  4. a backlog batch whose run already ended is settled, when the completion
+//     hook did not run (a crash, a restart, an instance ended elsewhere).
 //
 // It never invents work: a task only moves the way the definition says.
 func (s *Service) Tick(ctx context.Context) {
@@ -24,6 +26,7 @@ func (s *Service) Tick(ctx context.Context) {
 	s.releaseExpired(ctx)
 	s.breachCommitments(ctx)
 	s.retryDispatch(ctx, now)
+	s.sweepTodos(ctx)
 }
 
 func (s *Service) releaseExpired(ctx context.Context) {

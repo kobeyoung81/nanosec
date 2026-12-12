@@ -1,0 +1,532 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"testing"
+
+	"github.com/kobeyoung81/nanosec/nanobusiness/internal/store"
+	"github.com/kobeyoung81/nanosec/nanobusiness/internal/todo"
+)
+
+func (f *todoFixture) create(t *testing.T, principal, org, bu, title string) *TodoView {
+	t.Helper()
+	view, err := f.svc.TodoCreate(context.Background(), principal, org, bu, TodoInput{Title: title, Problem: "the problem behind " + title})
+	if err != nil {
+		t.Fatalf("create %q: %v", title, err)
+	}
+	return view
+}
+
+func (f *todoFixture) act(t *testing.T, principal, id string, a todo.Action, in TodoActionInput) *TodoView {
+	t.Helper()
+	view, err := f.svc.TodoAct(context.Background(), principal, id, a, in)
+	if err != nil {
+		t.Fatalf("%s on %s: %v", a, id, err)
+	}
+	return view
+}
+
+// schedulable drives a fresh todo to "schedulable" the way a person must:
+// triage, then schedule.
+func (f *todoFixture) schedulable(t *testing.T, principal, org, bu, title string) *TodoView {
+	t.Helper()
+	v := f.create(t, principal, org, bu, title)
+	v = f.act(t, principal, v.ID, todo.ActionTriage, TodoActionInput{})
+	return f.act(t, principal, v.ID, todo.ActionSchedule, TodoActionInput{})
+}
+
+func wantCode(t *testing.T, err error, code string) {
+	t.Helper()
+	if err == nil {
+		t.Fatalf("want %s, got nil", code)
+	}
+	p, ok := asProblem(err)
+	if !ok || p.Code != code {
+		t.Fatalf("want %s, got %v", code, err)
+	}
+}
+
+func TestTodoCreate_QuickAdd(t *testing.T) {
+	f := newTodoFixture(t)
+	view := f.create(t, "u:a", "u:a", "bu1", "Slow search")
+	if view.Number != 1 || view.Status != string(todo.StatusTriage) || view.Rev != 1 {
+		t.Fatalf("quick add = number %d, status %s, rev %d", view.Number, view.Status, view.Rev)
+	}
+	if len(view.ChangeLog) != 1 || view.ChangeLog[0].Kind != "created" {
+		t.Fatalf("first change = %+v", view.ChangeLog)
+	}
+	if view.Role != string(todo.RoleOwner) {
+		t.Fatalf("creator role = %s", view.Role)
+	}
+}
+
+func TestTodoCreate_BlankFieldsAreRejected(t *testing.T) {
+	f := newTodoFixture(t)
+	_, err := f.svc.TodoCreate(context.Background(), "u:a", "u:a", "bu1", TodoInput{Title: "  ", Problem: "x"})
+	wantCode(t, err, CodeTodoField)
+	_, err = f.svc.TodoCreate(context.Background(), "u:a", "u:a", "bu1", TodoInput{Title: "x", Problem: ""})
+	wantCode(t, err, CodeTodoField)
+	rows, _ := f.repo.All(context.Background(), map[string]any{"org_id": "u:a"})
+	if len(rows) != 0 {
+		t.Fatalf("a rejected create stored %d rows", len(rows))
+	}
+}
+
+func TestTodoCreate_NumberNeverReused(t *testing.T) {
+	f := newTodoFixture(t)
+	first := f.create(t, "u:a", "u:a", "bu1", "one")
+	second := f.create(t, "u:a", "u:a", "bu1", "two")
+	if err := f.svc.TodoDelete(context.Background(), "u:a", second.ID); err != nil {
+		t.Fatal(err)
+	}
+	third := f.create(t, "u:a", "u:a", "bu1", "three")
+	if third.Number <= second.Number || second.Number <= first.Number {
+		t.Fatalf("numbers ran backwards: %d %d %d", first.Number, second.Number, third.Number)
+	}
+}
+
+func TestTodoCreate_NumberPerUnit(t *testing.T) {
+	f := newTodoFixture(t)
+	a := f.create(t, "u:a", "u:a", "bu1", "one")
+	b := f.create(t, "u:b", "u:b", "bu2", "one")
+	if a.Number != 1 || b.Number != 1 {
+		t.Fatalf("each unit starts at 1: %d %d", a.Number, b.Number)
+	}
+}
+
+func TestTodoCreate_FullForm(t *testing.T) {
+	f := newTodoFixture(t)
+	view, err := f.svc.TodoCreate(context.Background(), "u:a", "u:a", "bu1", TodoInput{
+		Title: "Full", Problem: "form", Type: "bug", Source: "support", Assignee: "u:kim", Details: "steps",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if view.Type != "bug" || view.Source != "support" || view.Assignee != "u:kim" || view.Details != "steps" {
+		t.Fatalf("full form lost a field: %+v", view.Todo)
+	}
+}
+
+func TestTodoCreate_UnknownUnit(t *testing.T) {
+	f := newTodoFixture(t)
+	_, err := f.svc.TodoCreate(context.Background(), "u:a", "u:a", "nope", TodoInput{Title: "x", Problem: "y"})
+	wantCode(t, err, CodeTodoNotFound)
+}
+
+func TestTodoCreate_OnlyOwnerMaySetRestricted(t *testing.T) {
+	f := newTodoFixture(t)
+	if err := f.svc.TodoAddMember(context.Background(), "u:a", "u:a", "bu1", "u:kim"); err != nil {
+		t.Fatal(err)
+	}
+	_, err := f.svc.TodoCreate(context.Background(), "u:kim", "u:a", "bu1", TodoInput{Title: "x", Problem: "y", Restricted: true})
+	wantCode(t, err, CodeTodoNotOwner)
+}
+
+func TestTodoEdit_AppendsChange(t *testing.T) {
+	f := newTodoFixture(t)
+	view := f.create(t, "u:a", "u:a", "bu1", "before")
+	title := "after"
+	edited, err := f.svc.TodoEdit(context.Background(), "u:a", view.ID, TodoPatch{Title: &title})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if edited.Title != "after" || edited.Rev != 2 {
+		t.Fatalf("edit = %q rev %d", edited.Title, edited.Rev)
+	}
+	last := edited.ChangeLog[len(edited.ChangeLog)-1]
+	if last.Kind != "edit" {
+		t.Fatalf("last change kind = %s", last.Kind)
+	}
+	detail := last.Detail
+	if detail["from"].(map[string]any)["title"] != "before" || detail["to"].(map[string]any)["title"] != "after" {
+		t.Fatalf("edit change does not carry both sides: %+v", detail)
+	}
+}
+
+func TestTodoEdit_BlankTitleIsRejected(t *testing.T) {
+	f := newTodoFixture(t)
+	view := f.create(t, "u:a", "u:a", "bu1", "before")
+	blank := "  "
+	_, err := f.svc.TodoEdit(context.Background(), "u:a", view.ID, TodoPatch{Title: &blank})
+	wantCode(t, err, CodeTodoField)
+	got, _ := f.repo.Load(context.Background(), view.ID)
+	if got.Title != "before" || got.Rev != 1 {
+		t.Fatalf("a rejected edit moved the row: %+v", got)
+	}
+}
+
+func TestTodoDelete_KeepsHistoryByNumber(t *testing.T) {
+	f := newTodoFixture(t)
+	view := f.create(t, "u:a", "u:a", "bu1", "gone")
+	if err := f.svc.TodoDelete(context.Background(), "u:a", view.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.TodoGet(context.Background(), "u:a", view.ID); err == nil {
+		t.Fatal("a deleted todo must not be readable as a live one")
+	}
+	rows, err := f.svc.TodoHistory(context.Background(), "u:a", view.ID, "")
+	if err != nil {
+		t.Fatalf("history after delete: %v", err)
+	}
+	if len(rows) < 2 {
+		t.Fatalf("history rows = %d", len(rows))
+	}
+	page, err := f.svc.TodoList(context.Background(), "u:a", "u:a", "bu1", todo.Filter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page.Total != 0 {
+		t.Fatalf("a deleted todo is still listed (%d)", page.Total)
+	}
+}
+
+func TestTodoAct_ManualTriageThenDecide(t *testing.T) {
+	f := newTodoFixture(t)
+	cases := []struct {
+		a    todo.Action
+		in   TodoActionInput
+		want todo.Status
+	}{
+		{todo.ActionSchedule, TodoActionInput{}, todo.StatusSchedulable},
+		{todo.ActionDefer, TodoActionInput{Reason: "later", ReviewCondition: "when Q3 starts"}, todo.StatusDeferred},
+		{todo.ActionDecline, TodoActionInput{Reason: "not ours"}, todo.StatusDeclined},
+		{todo.ActionMerge, TodoActionInput{}, todo.StatusMerged},
+	}
+	for _, c := range cases {
+		target := f.create(t, "u:a", "u:a", "bu1", "merge target")
+		v := f.create(t, "u:a", "u:a", "bu1", "decide "+string(c.a))
+		v = f.act(t, "u:a", v.ID, todo.ActionTriage, TodoActionInput{})
+		in := c.in
+		if c.a == todo.ActionMerge {
+			in.TargetNumber = target.Number
+		}
+		v = f.act(t, "u:a", v.ID, c.a, in)
+		if v.Status != string(c.want) {
+			t.Fatalf("%s -> %s, want %s", c.a, v.Status, c.want)
+		}
+	}
+}
+
+func TestTodoAct_IllegalTransitionKeepsRev(t *testing.T) {
+	f := newTodoFixture(t)
+	v := f.create(t, "u:a", "u:a", "bu1", "still in triage")
+	_, err := f.svc.TodoAct(context.Background(), "u:a", v.ID, todo.ActionDefer, TodoActionInput{Reason: "x", ReviewCondition: "y"})
+	wantCode(t, err, CodeTodoIllegal)
+	got, _ := f.repo.Load(context.Background(), v.ID)
+	if got.Rev != v.Rev || got.Status != v.Status {
+		t.Fatalf("a refused transition moved the row: rev %d status %s", got.Rev, got.Status)
+	}
+	if len(got.ChangeLog) != 1 {
+		t.Fatalf("a refused transition wrote %d changes", len(got.ChangeLog))
+	}
+}
+
+// AC-13: the refusal must be the permission answer, not a state answer, even
+// when the state would also refuse.
+func TestTodoAct_AuthorizationBeforeState(t *testing.T) {
+	f := newTodoFixture(t)
+	v := f.create(t, "u:a", "u:a", "bu1", "agent tries")
+	_, err := f.svc.TodoAct(context.Background(), "agent:x", v.ID, todo.ActionSchedule, TodoActionInput{})
+	wantCode(t, err, CodeAgentNotAllowed)
+	if err := f.svc.TodoAddMember(context.Background(), "u:a", "u:a", "bu1", "u:kim"); err != nil {
+		t.Fatal(err)
+	}
+	_, err = f.svc.TodoAct(context.Background(), "u:kim", v.ID, todo.ActionSchedule, TodoActionInput{})
+	wantCode(t, err, CodeTodoNotOwner)
+}
+
+func TestTodoAct_RequiredReasonAndCondition(t *testing.T) {
+	f := newTodoFixture(t)
+	v := f.act(t, "u:a", f.create(t, "u:a", "u:a", "bu1", "defer me").ID, todo.ActionTriage, TodoActionInput{})
+	_, err := f.svc.TodoAct(context.Background(), "u:a", v.ID, todo.ActionDefer, TodoActionInput{Reason: "later"})
+	p, _ := asProblem(err)
+	if err == nil || p == nil || p.Code != CodeTodoReason || p.Params["field"] != "review_condition" {
+		t.Fatalf("missing review condition: %v", err)
+	}
+	d := f.act(t, "u:a", v.ID, todo.ActionDefer, TodoActionInput{Reason: "later", ReviewCondition: "when Q3 starts"})
+	if d.Deferral == nil || d.Deferral.ReviewCondition != "when Q3 starts" {
+		t.Fatalf("deferral = %+v", d.Deferral)
+	}
+	_, err = f.svc.TodoAct(context.Background(), "u:a", d.ID, todo.ActionReopen, TodoActionInput{})
+	wantCode(t, err, CodeTodoReason)
+	r := f.act(t, "u:a", d.ID, todo.ActionReopen, TodoActionInput{Reason: "budget landed"})
+	if r.Status != string(todo.StatusTriage) {
+		t.Fatalf("reopen -> %s", r.Status)
+	}
+}
+
+func TestTodoAct_SuggestionNeedsEvidenceAndOnlyTriages(t *testing.T) {
+	f := newTodoFixture(t)
+	v := f.create(t, "u:a", "u:a", "bu1", "suggest me")
+	_, err := f.svc.TodoAct(context.Background(), "agent:x", v.ID, todo.ActionSuggest, TodoActionInput{Rationale: "dup"})
+	wantCode(t, err, CodeTodoField)
+	got := f.act(t, "agent:x", v.ID, todo.ActionSuggest, TodoActionInput{
+		Rationale: "looks like #4", Evidence: []todo.Evidence{{Kind: "url", Ref: "https://example.test/4"}},
+	})
+	if got.Status != string(todo.StatusTriaged) {
+		t.Fatalf("an agent suggestion moved it to %s", got.Status)
+	}
+	if len(got.Suggestions) != 1 || got.Suggestions[0].By != "agent:x" {
+		t.Fatalf("suggestion not stored: %+v", got.Suggestions)
+	}
+}
+
+func TestTodoAct_DecisionAdoptsSuggestion(t *testing.T) {
+	f := newTodoFixture(t)
+	v := f.create(t, "u:a", "u:a", "bu1", "adopt me")
+	f.act(t, "agent:x", v.ID, todo.ActionSuggest, TodoActionInput{Rationale: "do it", Evidence: []todo.Evidence{{Ref: "https://x"}}})
+	d := f.act(t, "u:a", v.ID, todo.ActionSchedule, TodoActionInput{})
+	if len(d.Suggestions) != 1 || !d.Suggestions[0].Adopted {
+		t.Fatalf("the decision did not adopt the suggestion: %+v", d.Suggestions)
+	}
+	var decision *store.TodoChange
+	for i := range d.ChangeLog {
+		if d.ChangeLog[i].Kind == "decision" {
+			decision = &d.ChangeLog[i]
+		}
+	}
+	if decision == nil || decision.Detail["adopted"] == nil {
+		t.Fatalf("decision record misses the adopted sequence: %+v", decision)
+	}
+}
+
+func TestTodoRequestTriage_Dedup(t *testing.T) {
+	f := newTodoFixture(t)
+	v := f.create(t, "u:a", "u:a", "bu1", "ask twice")
+	f.act(t, "u:a", v.ID, todo.ActionTriage, TodoActionInput{})
+	d := f.act(t, "u:a", v.ID, todo.ActionDefer, TodoActionInput{Reason: "later", ReviewCondition: "later"})
+	f.act(t, "u:a", d.ID, todo.ActionReopen, TodoActionInput{Reason: "again"})
+	f.act(t, "u:a", d.ID, todo.ActionTriage, TodoActionInput{})
+	f.act(t, "u:a", d.ID, todo.ActionDefer, TodoActionInput{Reason: "later", ReviewCondition: "later"})
+	second := f.act(t, "u:a", d.ID, todo.ActionReopen, TodoActionInput{Reason: "again"})
+	if second.Triage == nil || !second.Triage.Open {
+		t.Fatalf("triage request = %+v", second.Triage)
+	}
+	page, err := f.svc.TodoList(context.Background(), "u:a", "u:a", "bu1", todo.Filter{View: todo.ViewTriage})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page.Total != 1 {
+		t.Fatalf("the triage view carries %d rows, want 1", page.Total)
+	}
+}
+
+func TestTodoMerge_CandidateThenConfirm(t *testing.T) {
+	f := newTodoFixture(t)
+	target := f.create(t, "u:a", "u:a", "bu1", "canonical")
+	source := f.create(t, "u:a", "u:a", "bu1", "duplicate")
+	f.act(t, "agent:x", source.ID, todo.ActionCandidate, TodoActionInput{TargetNumber: target.Number, Rationale: "same report"})
+	candidate := f.act(t, "u:a", source.ID, todo.ActionTriage, TodoActionInput{})
+	if candidate.MergeCandidate == nil || candidate.MergeCandidate.TargetNumber != target.Number {
+		t.Fatalf("candidate = %+v", candidate.MergeCandidate)
+	}
+	merged := f.act(t, "u:a", source.ID, todo.ActionMerge, TodoActionInput{TargetNumber: target.Number})
+	if merged.Status != string(todo.StatusMerged) || merged.MergedInto == nil || merged.MergedInto.ID != target.ID {
+		t.Fatalf("merged = %s into %+v", merged.Status, merged.MergedInto)
+	}
+	got, _ := f.svc.TodoGet(context.Background(), "u:a", target.ID)
+	if len(got.MergedFrom) != 1 || got.MergedFrom[0].Number != source.Number {
+		t.Fatalf("target merged_from = %+v", got.MergedFrom)
+	}
+}
+
+func TestTodoMerge_DirectWithoutCandidate(t *testing.T) {
+	f := newTodoFixture(t)
+	target := f.create(t, "u:a", "u:a", "bu1", "canonical")
+	source := f.create(t, "u:a", "u:a", "bu1", "duplicate")
+	f.act(t, "u:a", source.ID, todo.ActionTriage, TodoActionInput{})
+	merged := f.act(t, "u:a", source.ID, todo.ActionMerge, TodoActionInput{TargetNumber: target.Number})
+	if merged.Status != string(todo.StatusMerged) {
+		t.Fatalf("direct merge = %s", merged.Status)
+	}
+}
+
+func TestTodoHistory_DescendingAndRefs(t *testing.T) {
+	f := newTodoFixture(t)
+	v := f.create(t, "u:a", "u:a", "bu1", "history")
+	f.act(t, "u:a", v.ID, todo.ActionTriage, TodoActionInput{})
+	rows, err := f.svc.TodoHistory(context.Background(), "u:a", v.ID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) < 2 || rows[0].Seq <= rows[len(rows)-1].Seq {
+		t.Fatalf("history is not newest first: %+v", rows)
+	}
+	if _, err := f.svc.TodoHistory(context.Background(), "u:a", v.ID, "999"); err == nil {
+		t.Fatal("an unrelated reference must not resolve")
+	}
+}
+
+func TestTodoList_PageSizeIsCapped(t *testing.T) {
+	f := newTodoFixture(t)
+	for i := 0; i < 3; i++ {
+		f.create(t, "u:a", "u:a", "bu1", "row")
+	}
+	page, err := f.svc.TodoList(context.Background(), "u:a", "u:a", "bu1", todo.Filter{Limit: 9999})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page.Limit != todo.MaxLimit {
+		t.Fatalf("limit = %d, want %d", page.Limit, todo.MaxLimit)
+	}
+	page, err = f.svc.TodoList(context.Background(), "u:a", "u:a", "bu1", todo.Filter{Keyword: "ROW"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page.Total != 3 {
+		t.Fatalf("search returned %d, want 3", page.Total)
+	}
+}
+
+func TestTodoStats_RestrictedHiddenAndEqualToTheList(t *testing.T) {
+	f := newTodoFixture(t)
+	f.create(t, "u:a", "u:a", "bu1", "public")
+	secret, err := f.svc.TodoCreate(context.Background(), "u:a", "u:a", "bu1", TodoInput{Title: "secret", Problem: "p", Restricted: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.svc.TodoAddMember(context.Background(), "u:a", "u:a", "bu1", "u:kim"); err != nil {
+		t.Fatal(err)
+	}
+	stats, err := f.svc.TodoStats(context.Background(), "u:kim", "u:a", "bu1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stats.Total != 1 {
+		t.Fatalf("a member counted %d, want 1", stats.Total)
+	}
+	if _, err := f.svc.TodoGet(context.Background(), "u:kim", secret.ID); err == nil {
+		t.Fatal("a member read a restricted todo")
+	}
+	ownerStats, err := f.svc.TodoStats(context.Background(), "u:a", "u:a", "bu1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ownerStats.Total != 2 {
+		t.Fatalf("the owner counted %d, want 2", ownerStats.Total)
+	}
+}
+
+func TestTodoConcurrentDecision_OneWins(t *testing.T) {
+	f := newTodoFixture(t)
+	v := f.create(t, "u:a", "u:a", "bu1", "race")
+	f.act(t, "u:a", v.ID, todo.ActionTriage, TodoActionInput{})
+	var wg sync.WaitGroup
+	errs := make([]error, 2)
+	for i := 0; i < 2; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			_, errs[i] = f.svc.TodoAct(context.Background(), "u:a", v.ID, todo.ActionSchedule, TodoActionInput{})
+		}(i)
+	}
+	wg.Wait()
+	okCount := 0
+	for _, err := range errs {
+		if err == nil {
+			okCount++
+			continue
+		}
+		var p *Problem
+		if !errors.As(err, &p) || p.Code != CodeTodoStateChanged {
+			t.Fatalf("loser error = %v", err)
+		}
+	}
+	if okCount != 1 {
+		t.Fatalf("%d decisions succeeded, want 1", okCount)
+	}
+	got, _ := f.repo.Load(context.Background(), v.ID)
+	statusRows := 0
+	for _, c := range got.ChangeLog {
+		if c.Kind == "status" {
+			statusRows++
+		}
+	}
+	if statusRows != 2 { // triage + the winning schedule, not the loser's
+		t.Fatalf("status rows = %d, want 2", statusRows)
+	}
+}
+
+func TestTodoConcurrentCreate_UniqueNumbers(t *testing.T) {
+	f := newTodoFixture(t)
+	const n = 20
+	var wg sync.WaitGroup
+	numbers := make(chan int, n)
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			view, err := f.svc.TodoCreate(context.Background(), "u:a", "u:a", "bu1", TodoInput{Title: "row", Problem: "p"})
+			if err == nil {
+				numbers <- view.Number
+			}
+		}()
+	}
+	wg.Wait()
+	close(numbers)
+	seen := map[int]bool{}
+	for num := range numbers {
+		if seen[num] {
+			t.Fatalf("number %d was handed out twice", num)
+		}
+		seen[num] = true
+	}
+	if len(seen) != n {
+		t.Fatalf("%d rows created, want %d", len(seen), n)
+	}
+}
+
+func TestTodoChangeRegister_OnePerStatusChange(t *testing.T) {
+	f := newTodoFixture(t)
+	v := f.create(t, "u:a", "u:a", "bu1", "cycles")
+	transitions := 0
+	for i := 0; i < 10; i++ {
+		f.act(t, "u:a", v.ID, todo.ActionTriage, TodoActionInput{})
+		transitions++
+		f.act(t, "u:a", v.ID, todo.ActionDefer, TodoActionInput{Reason: "later", ReviewCondition: "later"})
+		transitions++
+		f.act(t, "u:a", v.ID, todo.ActionReopen, TodoActionInput{Reason: "again"})
+		transitions++
+	}
+	got, _ := f.repo.Load(context.Background(), v.ID)
+	rows := 0
+	for _, c := range got.ChangeLog {
+		if c.Kind == "status" {
+			rows++
+			if c.From == "" || c.To == "" || c.Actor == "" || c.At.IsZero() {
+				t.Fatalf("incomplete status row: %+v", c)
+			}
+		}
+	}
+	if rows != transitions {
+		t.Fatalf("status rows = %d, transitions = %d", rows, transitions)
+	}
+}
+
+func TestTodoChangeKinds_AreAllRecordedWithActorAndTime(t *testing.T) {
+	f := newTodoFixture(t)
+	v := f.create(t, "u:a", "u:a", "bu1", "kinds")
+	f.act(t, "agent:x", v.ID, todo.ActionSuggest, TodoActionInput{Rationale: "r", Evidence: []todo.Evidence{{Ref: "https://x"}}})
+	f.act(t, "u:a", v.ID, todo.ActionRestrict, TodoActionInput{Restricted: boolPtr(true), Reason: "sensitive"})
+	f.act(t, "u:a", v.ID, todo.ActionSchedule, TodoActionInput{})
+	got, _ := f.repo.Load(context.Background(), v.ID)
+	kinds := map[string]bool{}
+	for _, c := range got.ChangeLog {
+		kinds[c.Kind] = true
+		if c.Actor == "" || c.At.IsZero() {
+			t.Fatalf("change without actor/time: %+v", c)
+		}
+	}
+	for _, want := range []string{"created", "suggestion", "restriction", "status", "decision"} {
+		if !kinds[want] {
+			t.Fatalf("kind %s missing from %v", want, kinds)
+		}
+	}
+	if !got.Restricted {
+		t.Fatal("restrict did not set the flag")
+	}
+}
+
+func boolPtr(b bool) *bool { return &b }

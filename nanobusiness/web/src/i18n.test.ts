@@ -164,6 +164,28 @@ describe('business i18n keys', () => {
     expect(en['bu.task.assetDigest.absent']).toBe('No summary provided')
   })
 
+  it('carries the backlog keys, the six states and the naming rule', () => {
+    const todoKeys = Object.keys(zh).filter((k) => k.startsWith('bu.todo.')).sort()
+    expect(todoKeys.length).toBeGreaterThan(60)
+    expect(todoKeys).toEqual(Object.keys(en).filter((k) => k.startsWith('bu.todo.')).sort())
+    for (const status of ['triage', 'triaged', 'schedulable', 'deferred', 'declined', 'merged', 'delivering', 'done', 'reviewed', 'archived']) {
+      expect(zh[`bu.todo.status.${status}`], `zh missing ${status}`).toBeTruthy()
+      expect(en[`bu.todo.status.${status}`], `en missing ${status}`).toBeTruthy()
+    }
+    // NFR-6: "负责人" without "单元" is ambiguous on this page, where a person can
+    // also be a triage seat or a member; the assignee is a note, not a role.
+    for (const key of Object.keys(zh).filter((k) => k.startsWith('bu.todo.'))) {
+      if (zh[key].includes('负责人')) {
+        expect(zh[key], `${key} says 负责人 without 单元`).toContain('单元负责人')
+      }
+    }
+    expect(zh['bu.todo.field.assignee']).toBe('经办人')
+    for (const role of ['owner', 'triage', 'member', 'agent', 'none']) {
+      expect(zh[`bu.todo.role.${role}`]).toBeTruthy()
+      expect(en[`bu.todo.role.${role}`]).toBeTruthy()
+    }
+  })
+
   it('uses the same placeholders in both locales', () => {
     for (const key of Object.keys(zh).filter((k) => k.startsWith('bu.'))) {
       expect(placeholders(zh[key])).toEqual(placeholders(en[key]))

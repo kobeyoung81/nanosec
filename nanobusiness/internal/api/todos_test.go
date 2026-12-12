@@ -1,0 +1,83 @@
+package api
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/kobeyoung81/nanosec/nanobusiness/internal/config"
+	"github.com/kobeyoung81/nanosec/nanobusiness/internal/metrics"
+	"github.com/kobeyoung81/nanosec/nanobusiness/internal/service"
+)
+
+// A backlog route without a token answers 401: it is behind the same wall as
+// every other business route and never hints that a row exists.
+func TestTodoRoutes_RequireUser(t *testing.T) {
+	h := NewWithService(config.Defaults(), metrics.New(), &service.Service{}, "")
+	for _, path := range []string{
+		"/api/v1/bu/todos/units",
+		"/api/v1/bu/todos?bu_id=bu1",
+		"/api/v1/bu/todos/stats?bu_id=bu1",
+		"/api/v1/bu/todos/tn_1",
+		"/api/v1/bu/todos/tn_1/history",
+		"/api/v1/bu/todo-members?bu_id=bu1",
+		"/api/v1/bu/todo-batches?bu_id=bu1",
+	} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("%s answered %d, want 401", path, rec.Code)
+		}
+	}
+}
+
+// AC-47: the register has no write entrance, so DELETE is 405, not a handler.
+func TestTodoHistory_DeleteIs405(t *testing.T) {
+	h := New(config.Defaults(), metrics.New())
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodDelete, "/api/v1/bu/todos/tn_1/history", nil))
+	if rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("DELETE history answered %d, want 405", rec.Code)
+	}
+	if !strings.Contains(rec.Body.String(), "method_not_allowed") {
+		t.Fatalf("body = %s", rec.Body.String())
+	}
+}
+
+func TestTodoErrors_MapCodes(t *testing.T) {
+	cases := []struct {
+		code   string
+		status int
+	}{
+		{service.CodeTodoNotFound, http.StatusNotFound},
+		{service.CodeTodoNotOwner, http.StatusForbidden},
+		{service.CodeAgentNotAllowed, http.StatusForbidden},
+		{service.CodeTodoStateChanged, http.StatusConflict},
+		{service.CodeTodoIllegal, http.StatusConflict},
+		{service.CodeTodoField, http.StatusUnprocessableEntity},
+		{service.CodeTodoReason, http.StatusUnprocessableEntity},
+		{service.CodeTodoBatch, http.StatusConflict},
+		{service.CodeTodoTransfer, http.StatusConflict},
+		{service.CodeTodoMember, http.StatusUnprocessableEntity},
+		{"storage_unavailable", http.StatusServiceUnavailable},
+	}
+	for _, c := range cases {
+		rec := httptest.NewRecorder()
+		writeServiceError(rec, &service.Problem{Code: c.code, Text: "x", Params: map[string]any{"field": "title"}})
+		if rec.Code != c.status {
+			t.Fatalf("%s = %d, want %d", c.code, rec.Code, c.status)
+		}
+		var body struct {
+			Code   string         `json:"code"`
+			Params map[string]any `json:"params"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatal(err)
+		}
+		if body.Code != c.code || body.Params["field"] != "title" {
+			t.Fatalf("%s body = %+v", c.code, body)
+		}
+	}
+}

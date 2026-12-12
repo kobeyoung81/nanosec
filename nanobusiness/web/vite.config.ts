@@ -21,6 +21,7 @@ export default defineConfig({
       filename: 'remoteEntry.js',
       exposes: {
         './page': './src/plugin/page.tsx',
+        './todo': './src/plugin/todo.tsx',
         './panels': './src/plugin/panels.tsx',
       },
       shared: {

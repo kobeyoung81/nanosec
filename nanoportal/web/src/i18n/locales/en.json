@@ -2422,6 +2422,194 @@
     },
     "asset": {
       "descriptionHint": "What this asset is, and who reads it"
+    },
+    "todo": {
+      "title": "Backlog",
+      "subtitle": "Every idea lands here first: an agent gathers evidence, a person decides, a batch feeds delivery",
+      "unit": {
+        "label": "Business unit",
+        "none": "No unit to open yet"
+      },
+      "role": {
+        "owner": "Unit owner",
+        "triage": "Triage",
+        "member": "Member",
+        "agent": "Agent",
+        "none": "No access"
+      },
+      "tab": {
+        "default": "Backlog",
+        "triage": "Triage requests",
+        "transferred": "Handed over",
+        "batches": "Batches",
+        "stats": "Statistics",
+        "members": "Members"
+      },
+      "tabs": {
+        "label": "Backlog views"
+      },
+      "status": {
+        "triage": "New",
+        "triaged": "Triaged",
+        "schedulable": "Schedulable",
+        "deferred": "Deferred",
+        "declined": "Declined",
+        "merged": "Merged",
+        "delivering": "Delivering",
+        "done": "Done",
+        "reviewed": "Reviewed",
+        "archived": "Archived"
+      },
+      "action": {
+        "triage": "Confirm triage",
+        "schedule": "Make schedulable",
+        "defer": "Defer",
+        "decline": "Decline",
+        "merge": "Merge",
+        "reopen": "Reopen",
+        "review": "Review",
+        "archive": "Archive",
+        "restrict": "Restrict",
+        "transfer": "Hand over",
+        "accept": "Accept",
+        "return": "Return",
+        "suggest": "Suggest",
+        "candidate": "Mark duplicate",
+        "batch": "Add to batch",
+        "edit": "Edit",
+        "delete": "Delete",
+        "confirm": {
+          "decline": "Decline this todo?",
+          "archive": "Archive this todo?",
+          "delete": "The change history stays addressable by number. Delete it?"
+        }
+      },
+      "badge": {
+        "restricted": "Restricted",
+        "pending": "Pending",
+        "batched": "In a batch"
+      },
+      "empty": "No todos yet. A title and a problem are enough to start.",
+      "list": {
+        "label": "Todo list"
+      },
+      "page": {
+        "info": "{{from}}–{{to}} of {{total}}",
+        "prev": "Previous",
+        "next": "Next"
+      },
+      "field": {
+        "title": "Title",
+        "problem": "Problem",
+        "type": "Type",
+        "source": "Source",
+        "assignee": "Assignee",
+        "details": "Details",
+        "updated": "Updated",
+        "deferReason": "Deferred because",
+        "reviewCondition": "Look again when",
+        "declineReason": "Declined because",
+        "origin": "Came from",
+        "transferTo": "Handed to",
+        "mergedInto": "Merged into",
+        "mergedFrom": "Merged from",
+        "suggestions": "Suggestions",
+        "history": "History",
+        "instance": "Delivery run",
+        "reason": "Reason",
+        "targetNumber": "Target number",
+        "targetUnit": "Target unit (org/bu)",
+        "evidence": "Evidence link",
+        "restricted": "Only the unit owner and triage see it"
+      },
+      "form": {
+        "more": "Add type, source and assignee",
+        "hide": "Hide extra fields",
+        "add": "Add",
+        "submit": "Confirm",
+        "cancel": "Cancel",
+        "save": "Save"
+      },
+      "detail": {
+        "label": "Todo detail",
+        "close": "Close"
+      },
+      "readOnly": "Read only",
+      "suggestion": {
+        "adopted": "adopted"
+      },
+      "history": {
+        "empty": "No changes yet"
+      },
+      "change": {
+        "created": "Created",
+        "status": "Status",
+        "decision": "Decision",
+        "edit": "Edit",
+        "ownership": "Ownership",
+        "batch": "Batch",
+        "triage": "Triage",
+        "suggestion": "Suggestion",
+        "candidate": "Duplicate candidate",
+        "member": "Member",
+        "restriction": "Visibility"
+      },
+      "evidence": {
+        "none": "No evidence",
+        "link": "Link"
+      },
+      "stat": {
+        "total": "Todos in total (archive included)",
+        "archived": "of which archived",
+        "openList": "Open the list with the same filter",
+        "dimension": "Dimension",
+        "value": "Value",
+        "count": "Count",
+        "empty": "(empty)",
+        "status": "By status",
+        "type": "By type",
+        "source": "By source",
+        "assignee": "By assignee"
+      },
+      "batch": {
+        "state": {
+          "open": "Editing",
+          "frozen": "Frozen",
+          "running": "Delivering",
+          "done": "Done",
+          "cancelled": "Cancelled"
+        },
+        "namePlaceholder": "Batch name",
+        "create": "New batch",
+        "empty": "No batches yet",
+        "members": "{{count}} items",
+        "instance": "Run {{id}}",
+        "add": "Pick from schedulable",
+        "addSelected": "Add selected",
+        "noSchedulable": "Nothing is schedulable",
+        "freeze": "Freeze",
+        "cancel": "Cancel batch",
+        "cancelReason": "Why cancel it",
+        "workflowPlaceholder": "Delivery workflow id",
+        "start": "Start delivery"
+      },
+      "member": {
+        "placeholder": "User id, e.g. u:1234",
+        "add": "Add member",
+        "remove": "Remove",
+        "grantTriage": "Make triage",
+        "revokeTriage": "Revoke triage"
+      },
+      "search": {
+        "placeholder": "Search title, problem and review condition"
+      },
+      "filter": {
+        "archived": {
+          "exclude": "Hide archived",
+          "only": "Archived only"
+        },
+        "clear": "Clear filters"
+      }
     }
   }
 }

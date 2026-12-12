@@ -1,0 +1,191 @@
+package service
+
+import (
+	"context"
+	"testing"
+
+	"github.com/kobeyoung81/nanosec/nanobusiness/internal/todo"
+)
+
+func TestTodoTransfer_PendingSourceAndTargetViews(t *testing.T) {
+	f := newTodoFixture(t)
+	v := f.schedulable(t, "u:a", "u:a", "bu1", "hand me over")
+	moved := f.act(t, "u:a", v.ID, todo.ActionTransfer, TodoActionInput{Reason: "belongs to two", TargetUnit: "u:b/bu2"})
+	if moved.Status != string(todo.StatusTriage) || moved.Transfer == nil || moved.Transfer.State != "pending" {
+		t.Fatalf("transfer = %s %+v", moved.Status, moved.Transfer)
+	}
+	if moved.Transfer.BeforeStatus != string(todo.StatusSchedulable) {
+		t.Fatalf("before_status = %s", moved.Transfer.BeforeStatus)
+	}
+	source, err := f.svc.TodoList(context.Background(), "u:a", "u:a", "bu1", todo.Filter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if source.Total != 1 || source.Todos[0].Transfer == nil {
+		t.Fatalf("the source's default list must keep the row with a marker: %+v", source.Todos)
+	}
+	target, err := f.svc.TodoList(context.Background(), "u:b", "u:b", "bu2", todo.Filter{View: todo.ViewPending})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if target.Total != 1 {
+		t.Fatalf("the target's pending view has %d rows", target.Total)
+	}
+	// The target may read the detail (to accept it), the source still decides
+	// nothing while it is pending.
+	if _, err := f.svc.TodoGet(context.Background(), "u:b", v.ID); err != nil {
+		t.Fatalf("target cannot read the pending todo: %v", err)
+	}
+}
+
+func TestTodoTransfer_RejectsBatchedAndDelivering(t *testing.T) {
+	f := newTodoFixture(t)
+	v := f.schedulable(t, "u:a", "u:a", "bu1", "in a batch")
+	b, err := f.svc.TodoBatchCreate(context.Background(), "u:a", "u:a", "bu1", "batch 1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.TodoBatchAct(context.Background(), "u:a", b.ID, BatchAdd, TodoBatchInput{MemberIDs: []string{v.ID}}); err != nil {
+		t.Fatal(err)
+	}
+	_, err = f.svc.TodoAct(context.Background(), "u:a", v.ID, todo.ActionTransfer, TodoActionInput{Reason: "x", TargetUnit: "u:b/bu2"})
+	wantCode(t, err, CodeTodoTransfer)
+
+	other := f.create(t, "u:a", "u:a", "bu1", "delivering")
+	got, _ := f.repo.Load(context.Background(), other.ID)
+	got.Status = string(todo.StatusDelivering)
+	f.repo.todos[other.ID] = *got
+	_, err = f.svc.TodoAct(context.Background(), "u:a", other.ID, todo.ActionTransfer, TodoActionInput{Reason: "x", TargetUnit: "u:b/bu2"})
+	wantCode(t, err, CodeTodoIllegal)
+}
+
+func TestTodoAccept_RenumbersAndKeepsTheOrigin(t *testing.T) {
+	f := newTodoFixture(t)
+	v := f.schedulable(t, "u:a", "u:a", "bu1", "move me")
+	f.act(t, "u:a", v.ID, todo.ActionTransfer, TodoActionInput{Reason: "wrong unit", TargetUnit: "u:b/bu2"})
+	accepted := f.act(t, "u:b", v.ID, todo.ActionAccept, TodoActionInput{})
+	if accepted.OrgID != "u:b" || accepted.BUID != "bu2" {
+		t.Fatalf("accept kept the old unit: %s/%s", accepted.OrgID, accepted.BUID)
+	}
+	if accepted.Number != 1 {
+		t.Fatalf("the target's first number = %d", accepted.Number)
+	}
+	if accepted.Origin == nil || accepted.Origin.OrgID != "u:a" || accepted.Origin.Number != v.Number {
+		t.Fatalf("origin = %+v", accepted.Origin)
+	}
+	if accepted.Transfer.State != "accepted" || accepted.Status != string(todo.StatusTriage) {
+		t.Fatalf("accept = %s %+v", accepted.Status, accepted.Transfer)
+	}
+	// The source keeps a read-only record.
+	source, err := f.svc.TodoGet(context.Background(), "u:a", accepted.ID)
+	if err != nil {
+		t.Fatalf("the source lost the record: %v", err)
+	}
+	if len(source.AllowedActions) != 0 {
+		t.Fatalf("the source's read-only record offers %v", source.AllowedActions)
+	}
+	mirror, err := f.svc.TodoList(context.Background(), "u:a", "u:a", "bu1", todo.Filter{View: todo.ViewTransferred})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mirror.Total != 1 {
+		t.Fatalf("the source's transferred view has %d rows", mirror.Total)
+	}
+}
+
+func TestTodoAccept_BatchNeedsSchedulable(t *testing.T) {
+	f := newTodoFixture(t)
+	v := f.schedulable(t, "u:a", "u:a", "bu1", "move then batch")
+	f.act(t, "u:a", v.ID, todo.ActionTransfer, TodoActionInput{Reason: "wrong unit", TargetUnit: "u:b/bu2"})
+	f.act(t, "u:b", v.ID, todo.ActionAccept, TodoActionInput{})
+	b, err := f.svc.TodoBatchCreate(context.Background(), "u:b", "u:b", "bu2", "too early")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = f.svc.TodoBatchAct(context.Background(), "u:b", b.ID, BatchAdd, TodoBatchInput{MemberIDs: []string{v.ID}})
+	wantCode(t, err, CodeTodoBatch)
+}
+
+func TestTodoReturn_RestoresThePreviousStatus(t *testing.T) {
+	f := newTodoFixture(t)
+	v := f.schedulable(t, "u:a", "u:a", "bu1", "come back")
+	f.act(t, "u:a", v.ID, todo.ActionTransfer, TodoActionInput{Reason: "wrong unit", TargetUnit: "u:b/bu2"})
+	_, err := f.svc.TodoAct(context.Background(), "u:b", v.ID, todo.ActionReturn, TodoActionInput{})
+	wantCode(t, err, CodeTodoReason)
+	back := f.act(t, "u:b", v.ID, todo.ActionReturn, TodoActionInput{Reason: "not ours"})
+	if back.Status != string(todo.StatusSchedulable) || back.Transfer.State != "returned" {
+		t.Fatalf("return = %s %+v", back.Status, back.Transfer)
+	}
+	if back.Transfer.ReturnedReason != "not ours" {
+		t.Fatalf("returned reason = %q", back.Transfer.ReturnedReason)
+	}
+	target, err := f.svc.TodoList(context.Background(), "u:b", "u:b", "bu2", todo.Filter{View: todo.ViewPending})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if target.Total != 0 {
+		t.Fatalf("the target still sees %d returned rows", target.Total)
+	}
+}
+
+func TestTodoBatchAdd_PendingBothSides(t *testing.T) {
+	f := newTodoFixture(t)
+	v := f.schedulable(t, "u:a", "u:a", "bu1", "pending")
+	f.act(t, "u:a", v.ID, todo.ActionTransfer, TodoActionInput{Reason: "x", TargetUnit: "u:b/bu2"})
+	b, err := f.svc.TodoBatchCreate(context.Background(), "u:a", "u:a", "bu1", "source batch")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = f.svc.TodoBatchAct(context.Background(), "u:a", b.ID, BatchAdd, TodoBatchInput{MemberIDs: []string{v.ID}})
+	p, ok := asProblem(err)
+	if !ok || p.Code != CodeTodoTransfer || p.Params["side"] != "source" {
+		t.Fatalf("source side conflict = %v", err)
+	}
+}
+
+func TestTodoHistory_OwnershipChain(t *testing.T) {
+	f := newTodoFixture(t)
+	v := f.schedulable(t, "u:a", "u:a", "bu1", "chain")
+	f.act(t, "u:a", v.ID, todo.ActionTransfer, TodoActionInput{Reason: "one", TargetUnit: "u:b/bu2"})
+	f.act(t, "u:b", v.ID, todo.ActionReturn, TodoActionInput{Reason: "back"})
+	f.act(t, "u:a", v.ID, todo.ActionTransfer, TodoActionInput{Reason: "two", TargetUnit: "u:b/bu2"})
+	f.act(t, "u:b", v.ID, todo.ActionAccept, TodoActionInput{})
+	rows, err := f.svc.TodoHistory(context.Background(), "u:b", v.ID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ownership := 0
+	for _, row := range rows {
+		if row.Kind == "ownership" {
+			ownership++
+		}
+	}
+	if ownership != 4 {
+		t.Fatalf("ownership rows = %d, want 4", ownership)
+	}
+	// Both references resolve to the same document.
+	ref := "u:a/bu1 #" + itoa(v.Number)
+	byRef, err := f.svc.TodoHistory(context.Background(), "u:b", v.ID, ref)
+	if err != nil {
+		t.Fatalf("origin reference %q: %v", ref, err)
+	}
+	byCurrent, err := f.svc.TodoHistory(context.Background(), "u:b", v.ID, itoa(v.Number))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(byRef) != len(byCurrent) {
+		t.Fatalf("the two references resolved differently")
+	}
+}
+
+func itoa(n int) string {
+	if n == 0 {
+		return "0"
+	}
+	out := ""
+	for n > 0 {
+		out = string(rune('0'+n%10)) + out
+		n /= 10
+	}
+	return out
+}

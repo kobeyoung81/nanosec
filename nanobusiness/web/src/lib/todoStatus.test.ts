@@ -1,0 +1,26 @@
+import { describe, expect, it } from 'vitest'
+import { STATUSES, actionLabelKey, isDecision, isTodoStatus, statusLabelKey, statusTone } from './todoStatus'
+
+describe('todo statuses', () => {
+  it('has the ten states the service writes', () => {
+    expect(STATUSES).toHaveLength(10)
+    expect(new Set(STATUSES).size).toBe(10)
+    for (const status of STATUSES) {
+      expect(statusLabelKey(status)).toBe(`bu.todo.status.${status}`)
+      expect(statusTone(status)).toBeTruthy()
+    }
+  })
+
+  it('does not mistake an arbitrary string for a state', () => {
+    expect(isTodoStatus('schedulable')).toBe(true)
+    expect(isTodoStatus('archived ')).toBe(false)
+  })
+
+  it('names the six decisions and labels every action', () => {
+    for (const action of ['schedule', 'defer', 'decline', 'merge', 'transfer', 'batch']) {
+      expect(isDecision(action)).toBe(true)
+      expect(actionLabelKey(action)).toBe(`bu.todo.action.${action}`)
+    }
+    expect(isDecision('triage')).toBe(false)
+  })
+})

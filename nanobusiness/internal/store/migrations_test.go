@@ -27,8 +27,8 @@ func loadMigrations(t *testing.T) map[string]collection {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(files) != 9 {
-		t.Fatalf("want 9 migration files, got %d", len(files))
+	if len(files) != 10 {
+		t.Fatalf("want 10 migration files, got %d", len(files))
 	}
 	all := map[string]collection{}
 	for _, f := range files {
@@ -74,6 +74,7 @@ func TestMigrations_CoverTheCard(t *testing.T) {
 		"bu_assets", "bu_asset_revisions", "bu_approvals",
 		"bu_events", "bu_check_reports", "bu_subscriptions", "bu_blobs",
 		"bu_role_aliases",
+		"bu_todos", "bu_todo_members", "bu_todo_batches", "bu_todo_counters",
 	}
 	if len(all) != len(want) {
 		t.Fatalf("want %d collections, got %d", len(want), len(all))
@@ -82,6 +83,11 @@ func TestMigrations_CoverTheCard(t *testing.T) {
 		coll, ok := all[name]
 		if !ok {
 			t.Fatalf("missing collection %s", name)
+		}
+		// The counter is addressed by its _id ("<org>/<bu>") alone; a second
+		// index would only cost writes.
+		if name == "bu_todo_counters" {
+			continue
 		}
 		if len(coll.Indexes) == 0 {
 			t.Fatalf("%s has no indexes", name)

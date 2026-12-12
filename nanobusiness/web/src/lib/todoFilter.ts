@@ -1,0 +1,57 @@
+// The list filter: the one structure that turns controls into a query string.
+//
+// The statistics page links to the list with archived=include and the list
+// clears back to the same defaults, so "statistics == the list under the same
+// filter" stays true on screen as well as in the service.
+
+export type ArchivedMode = 'exclude' | 'only' | 'include'
+
+export type TodoFilter = {
+  view: string
+  status: string[]
+  type: string[]
+  source: string[]
+  assignee: string[]
+  keyword: string
+  archived: ArchivedMode
+}
+
+export function defaultFilter(view = 'default'): TodoFilter {
+  return { view, status: [], type: [], source: [], assignee: [], keyword: '', archived: 'exclude' }
+}
+
+export function isFilterEmpty(f: TodoFilter): boolean {
+  return (
+    f.status.length === 0 &&
+    f.type.length === 0 &&
+    f.source.length === 0 &&
+    f.assignee.length === 0 &&
+    f.keyword.trim() === '' &&
+    f.archived === 'exclude'
+  )
+}
+
+export function filterToQuery(f: TodoFilter): Record<string, string> {
+  const q: Record<string, string> = { view: f.view }
+  if (f.status.length) q.state = f.status.join(',')
+  if (f.type.length) q.type = f.type.join(',')
+  if (f.source.length) q.source = f.source.join(',')
+  if (f.assignee.length) q.assignee = f.assignee.join(',')
+  if (f.keyword.trim()) q.q = f.keyword.trim()
+  if (f.archived !== 'exclude') q.archived = f.archived
+  return q
+}
+
+export function clearFilter(f: TodoFilter): TodoFilter {
+  return defaultFilter(f.view)
+}
+
+// statsFilter is what the statistics view counts: the same conditions, with the
+// archive included and shown apart.
+export function statsFilter(): TodoFilter {
+  return { ...defaultFilter(), archived: 'include' }
+}
+
+export function toggleValue(list: string[], value: string): string[] {
+  return list.includes(value) ? list.filter((v) => v !== value) : [...list, value]
+}

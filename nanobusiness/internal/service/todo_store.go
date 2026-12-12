@@ -1,0 +1,353 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"regexp"
+
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
+
+	"github.com/kobeyoung81/nanosec/nanobusiness/internal/store"
+	"github.com/kobeyoung81/nanosec/nanobusiness/internal/todo"
+)
+
+// todoRepo is the backlog's storage. It is one document per write with a
+// compare-and-set on rev, because the deployment has no replica set and thus no
+// multi-document transaction. A unit test injects the in-memory implementation,
+// which enforces the same rev window under one mutex.
+type todoRepo interface {
+	Create(ctx context.Context, t *store.Todo) error
+	Load(ctx context.Context, id string) (*store.Todo, error)
+	CAS(ctx context.Context, id string, rev int64, mutate func(*store.Todo)) error
+	List(ctx context.Context, f bson.M, sort bson.D, skip, limit int64) ([]store.Todo, error)
+	Count(ctx context.Context, f bson.M) (int64, error)
+	All(ctx context.Context, f bson.M) ([]store.Todo, error)
+	NextNumber(ctx context.Context, orgID, buID string) (int64, error)
+
+	SaveBatch(ctx context.Context, b *store.TodoBatch) error
+	LoadBatch(ctx context.Context, id string) (*store.TodoBatch, error)
+	CASBatch(ctx context.Context, id string, rev int64, mutate func(*store.TodoBatch)) error
+	ListBatches(ctx context.Context, f bson.M, sort bson.D) ([]store.TodoBatch, error)
+	BatchByInstance(ctx context.Context, instanceID string) (*store.TodoBatch, error)
+
+	Members(ctx context.Context, orgID, buID string) ([]store.TodoMember, error)
+	Member(ctx context.Context, orgID, buID, principal string) (*store.TodoMember, error)
+	PutMember(ctx context.Context, m *store.TodoMember) error
+	DeleteMember(ctx context.Context, orgID, buID, principal string) error
+	UnitsOf(ctx context.Context, principal string) ([]store.TodoMember, error)
+}
+
+// todos returns the configured repository or builds the Mongo one. A nil
+// database leaves it nil and every backlog route answers storage_unavailable.
+func (s *Service) todosRepo() todoRepo {
+	if s.todos != nil {
+		return s.todos
+	}
+	if s.DB == nil {
+		return nil
+	}
+	s.todos = &mongoTodoRepo{db: s.DB}
+	return s.todos
+}
+
+type mongoTodoRepo struct {
+	db *mongo.Database
+}
+
+func (r *mongoTodoRepo) coll() *mongo.Collection { return r.db.Collection("bu_todos") }
+
+func (r *mongoTodoRepo) Create(ctx context.Context, t *store.Todo) error {
+	_, err := r.coll().InsertOne(ctx, t)
+	if mongo.IsDuplicateKeyError(err) {
+		return ErrConflict
+	}
+	return err
+}
+
+func (r *mongoTodoRepo) Load(ctx context.Context, id string) (*store.Todo, error) {
+	var t store.Todo
+	err := r.coll().FindOne(ctx, bson.M{"_id": id}).Decode(&t)
+	if errors.Is(err, mongo.ErrNoDocuments) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &t, nil
+}
+
+func (r *mongoTodoRepo) CAS(ctx context.Context, id string, rev int64, mutate func(*store.Todo)) error {
+	cur, err := r.Load(ctx, id)
+	if err != nil {
+		return err
+	}
+	if cur.Rev != rev {
+		return todoStateChanged()
+	}
+	next := *cur
+	mutate(&next)
+	next.Rev = rev + 1
+	res, err := r.coll().ReplaceOne(ctx, bson.M{"_id": id, "rev": rev}, &next)
+	if err != nil {
+		return err
+	}
+	if res.MatchedCount == 0 {
+		return todoStateChanged()
+	}
+	return nil
+}
+
+func (r *mongoTodoRepo) List(ctx context.Context, f bson.M, sort bson.D, skip, limit int64) ([]store.Todo, error) {
+	opts := options.Find().SetSort(sort)
+	if limit > 0 {
+		opts.SetLimit(limit)
+	}
+	if skip > 0 {
+		opts.SetSkip(skip)
+	}
+	cur, err := r.coll().Find(ctx, f, opts)
+	if err != nil {
+		return nil, err
+	}
+	defer cur.Close(ctx)
+	out := []store.Todo{}
+	for cur.Next(ctx) {
+		var t store.Todo
+		if err := cur.Decode(&t); err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, cur.Err()
+}
+
+func (r *mongoTodoRepo) Count(ctx context.Context, f bson.M) (int64, error) {
+	return r.coll().CountDocuments(ctx, f)
+}
+
+func (r *mongoTodoRepo) All(ctx context.Context, f bson.M) ([]store.Todo, error) {
+	return r.List(ctx, f, bson.D{{Key: "number", Value: 1}}, 0, 0)
+}
+
+func (r *mongoTodoRepo) NextNumber(ctx context.Context, orgID, buID string) (int64, error) {
+	opts := options.FindOneAndUpdate().SetUpsert(true).SetReturnDocument(options.After)
+	var c store.TodoCounter
+	err := r.db.Collection("bu_todo_counters").FindOneAndUpdate(ctx,
+		bson.M{"_id": orgID + "/" + buID},
+		bson.M{"$inc": bson.M{"next": 1}},
+		opts,
+	).Decode(&c)
+	if err != nil {
+		return 0, err
+	}
+	return c.Next, nil
+}
+
+func (r *mongoTodoRepo) batches() *mongo.Collection { return r.db.Collection("bu_todo_batches") }
+
+func (r *mongoTodoRepo) SaveBatch(ctx context.Context, b *store.TodoBatch) error {
+	_, err := r.batches().InsertOne(ctx, b)
+	return err
+}
+
+func (r *mongoTodoRepo) LoadBatch(ctx context.Context, id string) (*store.TodoBatch, error) {
+	var b store.TodoBatch
+	err := r.batches().FindOne(ctx, bson.M{"_id": id}).Decode(&b)
+	if errors.Is(err, mongo.ErrNoDocuments) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &b, nil
+}
+
+func (r *mongoTodoRepo) CASBatch(ctx context.Context, id string, rev int64, mutate func(*store.TodoBatch)) error {
+	cur, err := r.LoadBatch(ctx, id)
+	if err != nil {
+		return err
+	}
+	if cur.Rev != rev {
+		return todoStateChanged()
+	}
+	next := *cur
+	mutate(&next)
+	next.Rev = rev + 1
+	res, err := r.batches().ReplaceOne(ctx, bson.M{"_id": id, "rev": rev}, &next)
+	if err != nil {
+		return err
+	}
+	if res.MatchedCount == 0 {
+		return todoStateChanged()
+	}
+	return nil
+}
+
+func (r *mongoTodoRepo) ListBatches(ctx context.Context, f bson.M, sort bson.D) ([]store.TodoBatch, error) {
+	cur, err := r.batches().Find(ctx, f, options.Find().SetSort(sort))
+	if err != nil {
+		return nil, err
+	}
+	defer cur.Close(ctx)
+	out := []store.TodoBatch{}
+	for cur.Next(ctx) {
+		var b store.TodoBatch
+		if err := cur.Decode(&b); err != nil {
+			return nil, err
+		}
+		out = append(out, b)
+	}
+	return out, cur.Err()
+}
+
+func (r *mongoTodoRepo) BatchByInstance(ctx context.Context, instanceID string) (*store.TodoBatch, error) {
+	var b store.TodoBatch
+	err := r.batches().FindOne(ctx, bson.M{"instance_id": instanceID}).Decode(&b)
+	if errors.Is(err, mongo.ErrNoDocuments) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &b, nil
+}
+
+func (r *mongoTodoRepo) members() *mongo.Collection { return r.db.Collection("bu_todo_members") }
+
+func (r *mongoTodoRepo) Members(ctx context.Context, orgID, buID string) ([]store.TodoMember, error) {
+	cur, err := r.members().Find(ctx, bson.M{"org_id": orgID, "bu_id": buID},
+		options.Find().SetSort(bson.D{{Key: "added_at", Value: 1}}))
+	if err != nil {
+		return nil, err
+	}
+	defer cur.Close(ctx)
+	out := []store.TodoMember{}
+	for cur.Next(ctx) {
+		var m store.TodoMember
+		if err := cur.Decode(&m); err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	return out, cur.Err()
+}
+
+func (r *mongoTodoRepo) Member(ctx context.Context, orgID, buID, principal string) (*store.TodoMember, error) {
+	var m store.TodoMember
+	err := r.members().FindOne(ctx, bson.M{"org_id": orgID, "bu_id": buID, "principal": principal}).Decode(&m)
+	if errors.Is(err, mongo.ErrNoDocuments) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &m, nil
+}
+
+func (r *mongoTodoRepo) PutMember(ctx context.Context, m *store.TodoMember) error {
+	_, err := r.members().ReplaceOne(ctx,
+		bson.M{"org_id": m.OrgID, "bu_id": m.BUID, "principal": m.Principal}, m,
+		options.Replace().SetUpsert(true))
+	return err
+}
+
+func (r *mongoTodoRepo) DeleteMember(ctx context.Context, orgID, buID, principal string) error {
+	_, err := r.members().DeleteOne(ctx, bson.M{"org_id": orgID, "bu_id": buID, "principal": principal})
+	return err
+}
+
+func (r *mongoTodoRepo) UnitsOf(ctx context.Context, principal string) ([]store.TodoMember, error) {
+	cur, err := r.members().Find(ctx, bson.M{"principal": principal},
+		options.Find().SetSort(bson.D{{Key: "added_at", Value: 1}}))
+	if err != nil {
+		return nil, err
+	}
+	defer cur.Close(ctx)
+	out := []store.TodoMember{}
+	for cur.Next(ctx) {
+		var m store.TodoMember
+		if err := cur.Decode(&m); err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	return out, cur.Err()
+}
+
+// todoFilterDoc is the one query builder the list and the statistics share.
+// Derived from todo.Filter, field for field, so "statistics == the list under
+// the same filter" is an equation rather than two similar queries.
+func todoFilterDoc(f todo.Filter) bson.M {
+	q := bson.M{"deleted_at": nil}
+	switch f.View {
+	case todo.ViewPending:
+		q = bson.M{
+			"transfer.state":      "pending",
+			"transfer.target_org": f.OrgID,
+			"transfer.target_bu":  f.BUID,
+		}
+	case todo.ViewTransferred:
+		q = bson.M{
+			"transfer.state":      "accepted",
+			"transfer.source_org": f.OrgID,
+			"transfer.source_bu":  f.BUID,
+		}
+	case todo.ViewTriage:
+		q["org_id"], q["bu_id"] = f.OrgID, f.BUID
+		q["triage.open"] = true
+	default:
+		q["org_id"], q["bu_id"] = f.OrgID, f.BUID
+	}
+	switch f.Archived {
+	case todo.ArchivedOnly:
+		q["status"] = todo.StatusArchived
+	case todo.ArchivedExclude:
+		q["status"] = bson.M{"$ne": todo.StatusArchived}
+	}
+	if len(f.Status) > 0 {
+		q["status"] = bson.M{"$in": f.Status}
+	}
+	if len(f.Type) > 0 {
+		q["type"] = bson.M{"$in": f.Type}
+	}
+	if len(f.Source) > 0 {
+		q["source"] = bson.M{"$in": f.Source}
+	}
+	if len(f.Assignee) > 0 {
+		q["assignee"] = bson.M{"$in": f.Assignee}
+	}
+	if f.Keyword != "" {
+		needle := bson.M{"$regex": regexp.QuoteMeta(f.Keyword), "$options": "i"}
+		q["$or"] = []bson.M{
+			{"title": needle}, {"problem": needle}, {"deferral.review_condition": needle},
+		}
+	}
+	return q
+}
+
+// todoItem projects the storage document onto the pure rules' view.
+func todoItem(t store.Todo) todo.Item {
+	it := todo.Item{
+		ID: t.ID, OrgID: t.OrgID, BUID: t.BUID, Number: t.Number,
+		Status: todo.Status(t.Status), Type: t.Type, Source: t.Source, Assignee: t.Assignee,
+		Title: t.Title, Problem: t.Problem, Restricted: t.Restricted,
+		Deleted: t.DeletedAt != nil, BatchID: t.BatchID,
+	}
+	if t.Deferral != nil {
+		it.ReviewCondition = t.Deferral.ReviewCondition
+	}
+	if t.Triage != nil {
+		it.TriageOpen = t.Triage.Open
+	}
+	if t.Transfer != nil {
+		it.TransferState = t.Transfer.State
+		it.TransferFromOrg, it.TransferFromBU = t.Transfer.SourceOrg, t.Transfer.SourceBU
+		it.TransferToOrg, it.TransferToBU = t.Transfer.TargetOrg, t.Transfer.TargetBU
+	}
+	if t.MergedInto != nil {
+		it.MergedIntoID = t.MergedInto.ID
+	}
+	return it
+}

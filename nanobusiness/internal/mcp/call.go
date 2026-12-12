@@ -9,6 +9,7 @@ import (
 
 	"github.com/kobeyoung81/nanosec/nanobusiness/internal/service"
 	"github.com/kobeyoung81/nanosec/nanobusiness/internal/spec"
+	"github.com/kobeyoung81/nanosec/nanobusiness/internal/todo"
 )
 
 // Identity is what a tool call acts on behalf of: the agent id is the actor, the
@@ -31,6 +32,10 @@ func serviceError(err error) string {
 	var gp *service.GateProblem
 	if errors.As(err, &gp) {
 		return gp.Code + ": " + gp.Text
+	}
+	var tp *service.Problem
+	if errors.As(err, &tp) {
+		return tp.Code + ": " + tp.Text
 	}
 	code := ""
 	switch {
@@ -272,9 +277,141 @@ func (s *rpcServer) callExecution(ctx context.Context, agent, org string, raw js
 		}
 		return toolResult(map[string]any{"removed": removed, "bindings": bindingRows(rows)})
 
+	case "todo_list":
+		return s.callTodo(ctx, agent, org, call)
+	case "todo_get":
+		return s.callTodo(ctx, agent, org, call)
+	case "todo_add":
+		return s.callTodo(ctx, agent, org, call)
+	case "todo_suggest":
+		return s.callTodo(ctx, agent, org, call)
+	case "todo_candidate":
+		return s.callTodo(ctx, agent, org, call)
+	case "todo_decide":
+		return s.callTodo(ctx, agent, org, call)
+
 	default:
 		return toolError(call.Name + ": unknown tool on this endpoint")
 	}
+}
+
+// callTodo is the backlog's agent surface. Reading and adding are allowed; every
+// decision is refused with agent_not_allowed — the tool exists so the refusal is
+// a permission answer, not a missing entry (AC-13).
+func (s *rpcServer) callTodo(ctx context.Context, agent, org string, call toolCall) map[string]any {
+	if org == "" {
+		return toolError("org_required: send X-Nanowork-Org-ID to say which account the backlog belongs to")
+	}
+	principal := "agent:" + agent
+	switch call.Name {
+	case "todo_list":
+		var args struct {
+			BUID     string `json:"bu_id"`
+			View     string `json:"view"`
+			State    string `json:"state"`
+			Q        string `json:"q"`
+			Archived string `json:"archived"`
+			Page     int    `json:"page"`
+			Limit    int    `json:"limit"`
+		}
+		_ = json.Unmarshal(call.Arguments, &args)
+		if args.BUID == "" {
+			return toolError("bad arguments: bu_id is required")
+		}
+		var states []string
+		if args.State != "" {
+			states = []string{args.State}
+		}
+		page, err := s.svc.TodoList(ctx, principal, org, args.BUID, todo.Filter{
+			View: todo.View(args.View), Status: states, Keyword: args.Q,
+			Archived: todo.ArchivedMode(args.Archived), Page: args.Page, Limit: args.Limit,
+		})
+		if err != nil {
+			return toolError(serviceError(err))
+		}
+		return toolResult(page)
+
+	case "todo_get":
+		var args struct {
+			TodoID string `json:"todo_id"`
+		}
+		_ = json.Unmarshal(call.Arguments, &args)
+		view, err := s.svc.TodoGet(ctx, principal, args.TodoID)
+		if err != nil {
+			return toolError(serviceError(err))
+		}
+		return toolResult(view)
+
+	case "todo_add":
+		var args struct {
+			BUID     string `json:"bu_id"`
+			Title    string `json:"title"`
+			Problem  string `json:"problem"`
+			Type     string `json:"type"`
+			Source   string `json:"source"`
+			Assignee string `json:"assignee"`
+			Details  string `json:"details"`
+		}
+		_ = json.Unmarshal(call.Arguments, &args)
+		if args.BUID == "" {
+			return toolError("bad arguments: bu_id is required")
+		}
+		view, err := s.svc.TodoCreate(ctx, principal, org, args.BUID, service.TodoInput{
+			Title: args.Title, Problem: args.Problem, Type: args.Type,
+			Source: args.Source, Assignee: args.Assignee, Details: args.Details,
+		})
+		if err != nil {
+			return toolError(serviceError(err))
+		}
+		return toolResult(view)
+
+	case "todo_suggest":
+		var args struct {
+			TodoID          string          `json:"todo_id"`
+			Rationale       string          `json:"rationale"`
+			SuggestedAction string          `json:"suggested_action"`
+			Evidence        []todo.Evidence `json:"evidence"`
+		}
+		_ = json.Unmarshal(call.Arguments, &args)
+		view, err := s.svc.TodoAct(ctx, principal, args.TodoID, todo.ActionSuggest, service.TodoActionInput{
+			Rationale: args.Rationale, SuggestedAction: args.SuggestedAction, Evidence: args.Evidence,
+		})
+		if err != nil {
+			return toolError(serviceError(err))
+		}
+		return toolResult(view)
+
+	case "todo_candidate":
+		var args struct {
+			TodoID       string `json:"todo_id"`
+			TargetNumber int    `json:"target_number"`
+			Rationale    string `json:"rationale"`
+		}
+		_ = json.Unmarshal(call.Arguments, &args)
+		view, err := s.svc.TodoAct(ctx, principal, args.TodoID, todo.ActionCandidate, service.TodoActionInput{
+			TargetNumber: args.TargetNumber, Rationale: args.Rationale,
+		})
+		if err != nil {
+			return toolError(serviceError(err))
+		}
+		return toolResult(view)
+
+	case "todo_decide":
+		var args struct {
+			TodoID string `json:"todo_id"`
+			Action string `json:"action"`
+		}
+		_ = json.Unmarshal(call.Arguments, &args)
+		switch args.Action {
+		case "schedule", "defer", "decline", "merge", "transfer", "batch":
+		default:
+			return toolError("bad_parameter: action must be one of schedule|defer|decline|merge|transfer|batch")
+		}
+		// The decision is refused before the todo is even loaded: an agent never
+		// owns it, whatever state it is in.
+		return toolError("agent_not_allowed: this identity may not perform that action")
+	}
+	return toolError(call.Name + ": unknown tool on this endpoint")
 }
 
 // callAuthoring is the editing surface. It never bypasses the checks: activate

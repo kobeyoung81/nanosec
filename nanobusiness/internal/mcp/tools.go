@@ -82,8 +82,8 @@ func bindingSchema() map[string]any {
 	}
 }
 
-// Tools is the execution server's fourteen tools, ordered look → start → work →
-// deliver.
+// Tools is the execution server's twenty tools, ordered look → start → work →
+// deliver, then the backlog's six.
 func Tools() []Tool {
 	str := map[string]any{"type": "string"}
 	return []Tool{
@@ -138,6 +138,34 @@ func Tools() []Tool {
 				"task_id": str, "outcome": str, "assets": map[string]any{"type": "array", "items": str},
 				"comment": str, "idempotency_key": str,
 			}, "task_id", "outcome")},
+		{Name: "todo_list", Description: "List one unit's backlog: view=default|pending|transferred|triage, optional state/q/archived/page/limit",
+			InputSchema: obj(map[string]any{
+				"bu_id": str, "view": str, "state": str, "q": str, "archived": str,
+				"page": map[string]any{"type": "integer"}, "limit": map[string]any{"type": "integer"},
+			}, "bu_id")},
+		{Name: "todo_get", Description: "Read one backlog item: status, fields, history pointer and allowed_actions",
+			InputSchema: obj(map[string]any{"todo_id": str}, "todo_id")},
+		{Name: "todo_add", Description: "Add an item to a unit's backlog (title and problem are required); it starts in triage",
+			InputSchema: obj(map[string]any{
+				"bu_id": str, "title": str, "problem": str, "type": str, "source": str, "assignee": str, "details": str,
+			}, "bu_id", "title", "problem")},
+		{Name: "todo_suggest", Description: "File a triage suggestion with evidence; it moves the item to triaged but never to a decision",
+			InputSchema: obj(map[string]any{
+				"todo_id": str, "rationale": str, "suggested_action": str,
+				"evidence": map[string]any{"type": "array", "items": map[string]any{
+					"type": "object", "properties": map[string]any{"kind": str, "ref": str, "note": str},
+				}},
+			}, "todo_id", "evidence")},
+		{Name: "todo_candidate", Description: "Propose a duplicate: names the target number, leaves the status alone",
+			InputSchema: obj(map[string]any{
+				"todo_id": str, "target_number": map[string]any{"type": "integer"}, "rationale": str,
+			}, "todo_id", "target_number")},
+		{Name: "todo_decide", Description: "Refused for agents: scheduling, deferring, declining, merging, transferring and batching are a person's decision",
+			InputSchema: obj(map[string]any{
+				"todo_id": str, "action": map[string]any{"type": "string", "enum": []string{
+					"schedule", "defer", "decline", "merge", "transfer", "batch",
+				}},
+			}, "todo_id", "action")},
 	}
 }
 

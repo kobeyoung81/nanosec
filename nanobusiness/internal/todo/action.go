@@ -9,27 +9,28 @@ import (
 type Action string
 
 const (
-	ActionTriage    Action = "triage"    // triage -> triaged: a person confirms the request
-	ActionSchedule  Action = "schedule"  // triaged -> schedulable
-	ActionDefer     Action = "defer"     // triaged -> deferred (reason + review condition)
-	ActionDecline   Action = "decline"   // triaged -> declined (reason)
-	ActionMerge     Action = "merge"     // triaged -> merged (target)
-	ActionReopen    Action = "reopen"    // deferred|declined -> triage (reason)
-	ActionReview    Action = "review"    // done -> reviewed
-	ActionArchive   Action = "archive"   // reviewed -> archived
-	ActionRestrict  Action = "restrict"  // visibility of a restricted todo
-	ActionTransfer  Action = "transfer"  // hand the todo to another unit
-	ActionAccept    Action = "accept"    // target unit takes it over
-	ActionReturn    Action = "return"    // target unit sends it back (reason)
-	ActionSuggest   Action = "suggest"   // an agent (or a person) files a suggestion
-	ActionCandidate Action = "candidate" // an agent proposes a duplicate
-	ActionBatchAdd  Action = "batch_add"
-	ActionCreate    Action = "create"
-	ActionEdit      Action = "edit"
-	ActionDelete    Action = "delete"
-	ActionView      Action = "view"
-	ActionHistory   Action = "history"
-	ActionMember    Action = "member"
+	ActionTriage        Action = "triage"         // triage -> triaged: a person confirms the request
+	ActionSchedule      Action = "schedule"       // triaged -> schedulable
+	ActionDefer         Action = "defer"          // triaged -> deferred (reason + review condition)
+	ActionDecline       Action = "decline"        // triaged -> declined (reason)
+	ActionMerge         Action = "merge"          // triaged -> merged (target)
+	ActionReopen        Action = "reopen"         // deferred|declined -> triage (reason)
+	ActionReview        Action = "review"         // done -> reviewed
+	ActionArchive       Action = "archive"        // reviewed -> archived
+	ActionRestrict      Action = "restrict"       // visibility of a restricted todo
+	ActionTransfer      Action = "transfer"       // hand the todo to another unit
+	ActionAccept        Action = "accept"         // target unit takes it over
+	ActionReturn        Action = "return"         // target unit sends it back (reason)
+	ActionRequestTriage Action = "request_triage" // a member asks the triage queue to look at it
+	ActionSuggest       Action = "suggest"        // an agent (or a person) files a suggestion
+	ActionCandidate     Action = "candidate"      // an agent proposes a duplicate
+	ActionBatchAdd      Action = "batch_add"
+	ActionCreate        Action = "create"
+	ActionEdit          Action = "edit"
+	ActionDelete        Action = "delete"
+	ActionView          Action = "view"
+	ActionHistory       Action = "history"
+	ActionMember        Action = "member"
 )
 
 // AllActions is every action a role can be asked about.
@@ -37,7 +38,7 @@ func AllActions() []Action {
 	return []Action{
 		ActionTriage, ActionSchedule, ActionDefer, ActionDecline, ActionMerge,
 		ActionReopen, ActionReview, ActionArchive, ActionRestrict, ActionTransfer,
-		ActionAccept, ActionReturn, ActionSuggest, ActionCandidate, ActionBatchAdd,
+		ActionAccept, ActionReturn, ActionRequestTriage, ActionSuggest, ActionCandidate, ActionBatchAdd,
 		ActionCreate, ActionEdit, ActionDelete, ActionView, ActionHistory, ActionMember,
 	}
 }

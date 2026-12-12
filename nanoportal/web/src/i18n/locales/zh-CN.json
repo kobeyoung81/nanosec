@@ -2462,6 +2462,7 @@
       },
       "action": {
         "triage": "确认分诊",
+        "request_triage": "请求分诊",
         "schedule": "可排期",
         "defer": "暂缓",
         "decline": "不做",

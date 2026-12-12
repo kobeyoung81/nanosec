@@ -40,13 +40,13 @@ func Can(r Role, a Action) error {
 		return nil
 	case RoleTriage:
 		switch a {
-		case ActionView, ActionHistory, ActionCreate, ActionEdit, ActionTriage, ActionSuggest, ActionCandidate, ActionMember:
+		case ActionView, ActionHistory, ActionCreate, ActionEdit, ActionRequestTriage, ActionSuggest, ActionCandidate, ActionMember:
 			return nil
 		}
 		return ErrForbidden
 	case RoleMember:
 		switch a {
-		case ActionView, ActionHistory, ActionCreate, ActionEdit:
+		case ActionView, ActionHistory, ActionCreate, ActionEdit, ActionRequestTriage:
 			return nil
 		}
 		return ErrForbidden

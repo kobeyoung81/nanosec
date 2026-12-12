@@ -18,7 +18,7 @@ func TestCan_MemberOwnerTriageAgent(t *testing.T) {
 		{RoleOwner, ActionSchedule, true, nil},
 		{RoleOwner, ActionTransfer, true, nil},
 		{RoleOwner, ActionMember, true, nil},
-		{RoleTriage, ActionTriage, true, nil},
+		{RoleTriage, ActionTriage, false, ErrForbidden}, // FR-10: only the owner confirms triage
 		{RoleTriage, ActionSuggest, true, nil},
 		{RoleTriage, ActionSchedule, false, ErrForbidden},
 		{RoleTriage, ActionTransfer, false, ErrForbidden},
@@ -26,6 +26,8 @@ func TestCan_MemberOwnerTriageAgent(t *testing.T) {
 		{RoleMember, ActionCreate, true, nil},
 		{RoleMember, ActionEdit, true, nil},
 		{RoleMember, ActionTriage, false, ErrForbidden},
+		{RoleMember, ActionRequestTriage, true, nil},
+		{RoleTriage, ActionRequestTriage, true, nil},
 		{RoleMember, ActionSchedule, false, ErrForbidden},
 		{RoleAgent, ActionView, true, nil},
 		{RoleAgent, ActionCreate, true, nil},

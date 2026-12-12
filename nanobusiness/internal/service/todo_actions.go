@@ -72,6 +72,8 @@ func (s *Service) TodoAct(ctx context.Context, principal, id string, a todo.Acti
 	}
 
 	switch a {
+	case todo.ActionRequestTriage:
+		return s.todoRequestTriage(ctx, t, principal, role)
 	case todo.ActionSuggest:
 		return s.todoSuggest(ctx, t, principal, role, in)
 	case todo.ActionCandidate:
@@ -188,6 +190,23 @@ func adoptLatest(t *store.Todo) int {
 
 // openTriage overwrites the pending request instead of appending one: a repeat
 // request is the same request (AC-17).
+// todoRequestTriage is a member's ask: it fills the triage queue and leaves the
+// status alone, so a repeated request still holds one open row (FR-4, AC-17).
+func (s *Service) todoRequestTriage(ctx context.Context, t *store.Todo, principal string, role todo.Role) (*TodoView, error) {
+	repo := s.todosRepo()
+	now := s.todoClock()
+	err := repo.CAS(ctx, t.ID, t.Rev, func(cur *store.Todo) {
+		status := cur.Status
+		openTriage(cur, principal, now)
+		cur.UpdatedBy, cur.UpdatedAt = principal, now
+		appendChange(cur, now, "triage", string(todo.ActionRequestTriage), principal, "", status, status, nil)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return s.TodoGet(ctx, principal, t.ID)
+}
+
 func openTriage(t *store.Todo, by string, at time.Time) {
 	if t.Triage == nil {
 		t.Triage = &store.TodoTriage{}
@@ -255,6 +274,11 @@ func (s *Service) todoCandidate(ctx context.Context, t *store.Todo, principal st
 // (AC-22). A candidate is optional: the owner may merge without one (AC-23).
 func (s *Service) todoMerge(ctx context.Context, t *store.Todo, principal string, role todo.Role, in TodoActionInput) (*TodoView, error) {
 	repo := s.todosRepo()
+	// Merge is the triaged -> merged edge and nothing else; going around the
+	// machine was a second write path (FR-3).
+	if todo.Status(t.Status) != todo.StatusTriaged {
+		return nil, todoIllegal(t.Status, string(todo.ActionMerge))
+	}
 	target, err := s.todoByNumber(ctx, t.OrgID, t.BUID, in.TargetNumber)
 	if err != nil {
 		return nil, err

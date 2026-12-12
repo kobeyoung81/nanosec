@@ -19,8 +19,11 @@ func (s *Service) todoTransfer(ctx context.Context, t *store.Todo, principal str
 	if t.BatchID != "" {
 		return nil, todoTransferConflict("source", "in_batch")
 	}
+	// Only a row still in front of a decision can change units: triage, triaged
+	// or schedulable. Everything else keeps its status and its owner (FR-7).
 	switch todo.Status(t.Status) {
-	case todo.StatusDelivering, todo.StatusMerged, todo.StatusArchived:
+	case todo.StatusTriage, todo.StatusTriaged, todo.StatusSchedulable:
+	default:
 		return nil, todoIllegal(t.Status, string(todo.ActionTransfer))
 	}
 	unit := strings.SplitN(strings.TrimSpace(in.TargetUnit), "/", 2)

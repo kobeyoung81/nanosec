@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 
@@ -542,3 +543,69 @@ func TestTodoChangeKinds_AreAllRecordedWithActorAndTime(t *testing.T) {
 }
 
 func boolPtr(b bool) *bool { return &b }
+
+// F3: a merge is the triaged -> merged edge, not a second write path. Any other
+// status is refused by the machine and leaves rev and the log alone (FR-3,
+// AC-10).
+func TestTodoMerge_OnlyFromTriaged(t *testing.T) {
+	f := newTodoFixture(t)
+	target := f.create(t, "u:a", "u:a", "bu1", "canonical")
+	for _, from := range []todo.Status{todo.StatusTriage, todo.StatusDeferred, todo.StatusDeclined, todo.StatusDone} {
+		source := f.create(t, "u:a", "u:a", "bu1", "from "+string(from))
+		row, _ := f.repo.Load(context.Background(), source.ID)
+		row.Status = string(from)
+		f.repo.todos[source.ID] = *row
+		before := clone(*row)
+		_, err := f.svc.TodoAct(context.Background(), "u:a", source.ID, todo.ActionMerge, TodoActionInput{TargetNumber: target.Number})
+		wantCode(t, err, CodeTodoIllegal)
+		after, _ := f.repo.Load(context.Background(), source.ID)
+		if after.Rev != before.Rev || after.Status != before.Status || len(after.ChangeLog) != len(before.ChangeLog) {
+			t.Fatalf("a refused merge from %s moved the row: rev %d->%d status %s->%s", from, before.Rev, after.Rev, before.Status, after.Status)
+		}
+	}
+	got, _ := f.svc.TodoGet(context.Background(), "u:a", target.ID)
+	if len(got.MergedFrom) != 0 || got.Status != string(todo.StatusTriage) {
+		t.Fatalf("a refused merge still wrote the target: %+v", got.MergedFrom)
+	}
+}
+
+// F6: a member (neither owner nor triage) asks for triage; the request lands in
+// the triage queue as one row, and the status does not move (FR-4, AC-17).
+func TestTodoRequestTriage_MemberFilesOneRow(t *testing.T) {
+	f := newTodoFixture(t)
+	if err := f.svc.TodoAddMember(context.Background(), "u:a", "u:a", "bu1", "u:kim"); err != nil {
+		t.Fatal(err)
+	}
+	v := f.create(t, "u:a", "u:a", "bu1", "member asks")
+	first := f.act(t, "u:kim", v.ID, todo.ActionRequestTriage, TodoActionInput{})
+	if first.Status != string(todo.StatusTriage) {
+		t.Fatalf("a request moved the todo to %s", first.Status)
+	}
+	if first.Triage == nil || !first.Triage.Open || first.Triage.RequestedBy != "u:kim" {
+		t.Fatalf("triage request = %+v", first.Triage)
+	}
+	if !strings.Contains(strings.Join(first.AllowedActions, ","), string(todo.ActionRequestTriage)) {
+		t.Fatalf("the member sees no request entry: %v", first.AllowedActions)
+	}
+	second := f.act(t, "u:kim", v.ID, todo.ActionRequestTriage, TodoActionInput{})
+	if second.Status != string(todo.StatusTriage) || second.Rev != first.Rev+1 {
+		t.Fatalf("a repeat request = %s rev %d", second.Status, second.Rev)
+	}
+	queue, err := f.svc.TodoList(context.Background(), "u:a", "u:a", "bu1", todo.Filter{View: todo.ViewTriage})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if queue.Total != 1 {
+		t.Fatalf("the triage queue has %d rows, want 1", queue.Total)
+	}
+	row, _ := f.repo.Load(context.Background(), v.ID)
+	found := 0
+	for _, c := range row.ChangeLog {
+		if c.Action == string(todo.ActionRequestTriage) {
+			found++
+		}
+	}
+	if found != 2 {
+		t.Fatalf("requests logged = %d, want 2", found)
+	}
+}

@@ -626,6 +626,11 @@ func allowedActions(t store.Todo, role todo.Role, home string) []string {
 	if todo.Can(role, todo.ActionTriage) == nil {
 		add(todo.ActionTriage, status == todo.StatusTriage)
 	}
+	// A member who may not confirm triage can still ask for it (FR-4). The
+	// triage person answers with a suggestion, so the request is not offered.
+	if role == todo.RoleMember {
+		add(todo.ActionRequestTriage, status == todo.StatusTriage)
+	}
 	for _, a := range []todo.Action{todo.ActionSchedule, todo.ActionDefer, todo.ActionDecline, todo.ActionMerge} {
 		if todo.Can(role, a) == nil {
 			_, next := todo.Next(status, a)

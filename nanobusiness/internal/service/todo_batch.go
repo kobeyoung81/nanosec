@@ -425,7 +425,13 @@ func (s *Service) settleTodoBatch(ctx context.Context, instanceID string) {
 	if err != nil || b.State != "running" {
 		return
 	}
-	state, _ := s.todoInstanceStateOf(ctx, instanceID)
+	state, ok := s.todoInstanceStateOf(ctx, instanceID)
+	// Only a terminal run settles the batch. The sweep runs every second, so
+	// reading "not completed" as "cancelled" would kill a batch one tick after
+	// it started (FR-9).
+	if !ok || !instanceSettled(state) {
+		return
+	}
 	completed := state == "completed"
 	now := s.todoClock()
 	target := "cancelled"
@@ -509,4 +515,14 @@ func newTodoID(prefix string) string {
 		return newID(prefix)
 	}
 	return prefix + "_" + hex.EncodeToString(b[:])
+}
+
+// instanceSettled reports the run states that end a batch. "running", "blocked"
+// and "waiting_child" are alive; an unknown state is not a reason to cancel.
+func instanceSettled(state string) bool {
+	switch state {
+	case "completed", "failed", "cancelled":
+		return true
+	}
+	return false
 }

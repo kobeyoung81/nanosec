@@ -249,3 +249,46 @@ func TestTodoDelete_BlockedInsideABatch(t *testing.T) {
 	err := f.svc.TodoDelete(context.Background(), "u:a", v.ID)
 	wantCode(t, err, CodeTodoBatch)
 }
+
+// F1: the sweep runs every second, so it must not touch a batch whose run is
+// still alive. "Whatever is not completed" would cancel the batch within a tick
+// of starting it (FR-9 / AC-33/35/36).
+func TestTodoSettle_LeavesLiveRunsAlone(t *testing.T) {
+	f := newTodoFixture(t)
+	v := f.schedulable(t, "u:a", "u:a", "bu1", "still running")
+	b := f.batchWith(t, "u:a", "u:a", "bu1", v)
+	if _, err := f.svc.TodoBatchAct(context.Background(), "u:a", b.ID, BatchFreeze, TodoBatchInput{}); err != nil {
+		t.Fatal(err)
+	}
+	started, err := f.svc.TodoBatchAct(context.Background(), "u:a", b.ID, BatchStart, TodoBatchInput{WorkflowID: "wf"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, live := range []string{"running", "blocked", "waiting_child", ""} {
+		f.instances[started.InstanceID] = live
+		f.svc.settleTodoBatch(context.Background(), started.InstanceID)
+		got, _ := f.svc.TodoBatchGet(context.Background(), "u:a", b.ID)
+		if got.State != "running" {
+			t.Fatalf("a %q run settled the batch to %s", live, got.State)
+		}
+		member, _ := f.repo.Load(context.Background(), v.ID)
+		if member.Status != string(todo.StatusDelivering) {
+			t.Fatalf("a %q run moved the member to %s", live, member.Status)
+		}
+	}
+	// The fallback sweep must not repair what is not broken either.
+	f.svc.sweepTodos(context.Background())
+	if got, _ := f.svc.TodoBatchGet(context.Background(), "u:a", b.ID); got.State != "running" {
+		t.Fatalf("the sweep settled a live batch to %s", got.State)
+	}
+	// A failed run is terminal, and not "completed", so its members go back.
+	f.instances[started.InstanceID] = "failed"
+	f.svc.settleTodoBatch(context.Background(), started.InstanceID)
+	if got, _ := f.svc.TodoBatchGet(context.Background(), "u:a", b.ID); got.State != "cancelled" || got.EndReason != "instance_failed" {
+		t.Fatalf("a failed run = %s %q", got.State, got.EndReason)
+	}
+	member, _ := f.repo.Load(context.Background(), v.ID)
+	if member.Status != string(todo.StatusSchedulable) {
+		t.Fatalf("a failed run left the member %s", member.Status)
+	}
+}

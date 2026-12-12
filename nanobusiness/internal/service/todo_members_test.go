@@ -98,7 +98,16 @@ func TestTodoMembers_TriageSeat(t *testing.T) {
 	if got.Role != string(todo.RoleTriage) {
 		t.Fatalf("role = %s", got.Role)
 	}
-	f.act(t, "u:kim", secret.ID, todo.ActionTriage, TodoActionInput{})
+	// FR-10: confirming triage is the owner's move; the triage seat files a
+	// suggestion instead, and that suggestion is what advances the row.
+	_, err = f.svc.TodoAct(context.Background(), "u:kim", secret.ID, todo.ActionTriage, TodoActionInput{})
+	wantCode(t, err, CodeTodoNotOwner)
+	suggested := f.act(t, "u:kim", secret.ID, todo.ActionSuggest, TodoActionInput{
+		SuggestedAction: "schedule", Rationale: "one-off", Evidence: []todo.Evidence{{Kind: "url", Ref: "https://example.test/issue/1"}},
+	})
+	if suggested.Status != string(todo.StatusTriaged) {
+		t.Fatalf("the triage suggestion left the row %s", suggested.Status)
+	}
 	_, err = f.svc.TodoAct(context.Background(), "u:kim", secret.ID, todo.ActionSchedule, TodoActionInput{})
 	wantCode(t, err, CodeTodoNotOwner)
 

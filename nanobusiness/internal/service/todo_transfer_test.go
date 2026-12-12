@@ -209,3 +209,21 @@ func itoa(n int) string {
 	}
 	return out
 }
+
+// F4: only triage, triaged and schedulable may be handed over. A settled or
+// deferred row keeps its status and its unit (FR-7).
+func TestTodoTransfer_RejectsSettledStates(t *testing.T) {
+	f := newTodoFixture(t)
+	for _, from := range []todo.Status{todo.StatusDone, todo.StatusReviewed, todo.StatusDeferred, todo.StatusDeclined} {
+		v := f.create(t, "u:a", "u:a", "bu1", "cannot move "+string(from))
+		row, _ := f.repo.Load(context.Background(), v.ID)
+		row.Status = string(from)
+		f.repo.todos[v.ID] = *row
+		_, err := f.svc.TodoAct(context.Background(), "u:a", v.ID, todo.ActionTransfer, TodoActionInput{Reason: "why not", TargetUnit: "u:b/bu2"})
+		wantCode(t, err, CodeTodoIllegal)
+		after, _ := f.repo.Load(context.Background(), v.ID)
+		if after.Status != string(from) || after.OrgID != "u:a" || after.BUID != "bu1" || after.Transfer != nil {
+			t.Fatalf("a %s todo moved: status %s unit %s/%s transfer %+v", from, after.Status, after.OrgID, after.BUID, after.Transfer)
+		}
+	}
+}

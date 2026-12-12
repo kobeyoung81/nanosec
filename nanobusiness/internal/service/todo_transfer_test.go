@@ -166,6 +166,12 @@ func TestTodoBatchAdd_PendingBothSides(t *testing.T) {
 func TestTodoHistory_OwnershipChain(t *testing.T) {
 	f := newTodoFixture(t)
 	v := f.schedulable(t, "u:a", "u:a", "bu1", "chain")
+	// The target unit is not empty. Without three rows ahead of the accepted one
+	// its current number would equal its origin number, and a reference test
+	// could not tell the origin path from the current-number path (AC-48).
+	for i := 0; i < 3; i++ {
+		f.create(t, "u:b", "u:b", "bu2", "target row")
+	}
 	f.act(t, "u:a", v.ID, todo.ActionTransfer, TodoActionInput{Reason: "one", TargetUnit: "u:b/bu2"})
 	f.act(t, "u:b", v.ID, todo.ActionReturn, TodoActionInput{Reason: "back"})
 	f.act(t, "u:a", v.ID, todo.ActionTransfer, TodoActionInput{Reason: "two", TargetUnit: "u:b/bu2"})
@@ -183,18 +189,26 @@ func TestTodoHistory_OwnershipChain(t *testing.T) {
 	if ownership != 4 {
 		t.Fatalf("ownership rows = %d, want 4", ownership)
 	}
-	// Both references resolve to the same document.
+	// Both references resolve to the same document, and they are different
+	// numbers: the row was renumbered on accept.
+	after, err := f.svc.TodoGet(context.Background(), "u:b", v.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.Origin == nil || after.Origin.Number == after.Number {
+		t.Fatalf("accept kept the origin number: number=%d origin=%+v", after.Number, after.Origin)
+	}
 	ref := "u:a/bu1 #" + itoa(v.Number)
 	byRef, err := f.svc.TodoHistory(context.Background(), "u:b", v.ID, ref)
 	if err != nil {
 		t.Fatalf("origin reference %q: %v", ref, err)
 	}
-	byCurrent, err := f.svc.TodoHistory(context.Background(), "u:b", v.ID, itoa(v.Number))
+	byCurrent, err := f.svc.TodoHistory(context.Background(), "u:b", v.ID, itoa(after.Number))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(byRef) != len(byCurrent) {
-		t.Fatalf("the two references resolved differently")
+		t.Fatalf("the two references resolved differently: origin %d, current %d", len(byRef), len(byCurrent))
 	}
 }
 

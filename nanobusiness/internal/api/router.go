@@ -29,12 +29,23 @@ type server struct {
 	// readAsset is the one call the task-asset route makes; a test swaps it
 	// so the handler's answer is pinned without a database.
 	readAsset assetReader
+	// identityFn replaces the JWT check in unit tests; nil verifies the token.
+	identityFn func(*http.Request) (string, error)
 }
 
 // New builds the handler. route labels are coarse on purpose: the metric counts
 // the surface, the access log carries the path.
 func New(cfg config.Config, reg *metrics.Registry) http.Handler {
 	return NewWithService(cfg, reg, nil, "")
+}
+
+// registerTodo mounts the three backlog prefixes. It is its own method so a
+// handler test can build the surface without the rest of the router.
+func (s *server) registerTodo(mux *http.ServeMux) {
+	for _, prefix := range todoRoutePrefixes {
+		mux.HandleFunc(prefix, s.todoDispatch)
+		mux.HandleFunc(prefix+"/", s.todoDispatch)
+	}
 }
 
 // NewWithService is New plus the storage-backed service and the JWKS endpoint.
@@ -50,10 +61,7 @@ func NewWithService(cfg config.Config, reg *metrics.Registry, svc *service.Servi
 	mux.HandleFunc("/healthz", s.healthz)
 	mux.HandleFunc("/metrics", s.metricsHandler)
 	s.registerBusiness(mux)
-	for _, prefix := range todoRoutePrefixes {
-		mux.HandleFunc(prefix, s.todoDispatch)
-		mux.HandleFunc(prefix+"/", s.todoDispatch)
-	}
+	s.registerTodo(mux)
 	s.registerUIRoutes(mux, cfg.UIDir)
 	// The catch-all keeps unknown business paths inside the module's error
 	// shape instead of a bare 404 from the mux.

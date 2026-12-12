@@ -111,3 +111,34 @@ func TestTodoPathParsers(t *testing.T) {
 		}
 	}
 }
+
+// handlerSurface builds the backlog routes with a fixed caller and a service
+// that has no storage. A handler that parsed the path correctly reaches the
+// service and answers storage_unavailable; one that did not answers bad_path.
+// This is what the route-table test could not see (review B2).
+func handlerSurface(t *testing.T) http.Handler {
+	t.Helper()
+	s := &server{
+		cfg: config.Defaults(), reg: metrics.New(), svc: &service.Service{},
+		identityFn: func(*http.Request) (string, error) { return "u:a", nil },
+	}
+	mux := http.NewServeMux()
+	s.registerTodo(mux)
+	return mux
+}
+
+func TestTodoHistory_ReachesTheService(t *testing.T) {
+	h := handlerSurface(t)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/bu/todos/td_1/history", nil))
+	if rec.Code == http.StatusBadRequest {
+		t.Fatalf("history answered bad_path for a well-formed path: %s", rec.Body.String())
+	}
+	var body struct {
+		Code string `json:"code"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &body)
+	if body.Code != "storage_unavailable" {
+		t.Fatalf("history did not reach the service: %d %s", rec.Code, rec.Body.String())
+	}
+}

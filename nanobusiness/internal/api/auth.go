@@ -86,6 +86,15 @@ var errNoToken = errors.New("missing token")
 
 // identity resolves the caller from the Authorization header. Only the user's
 // subject is used: the module keeps its own organisation field.
+// caller is requireUser's one identity source: the JWT in production, a fixed
+// principal in a handler test.
+func (s *server) caller(r *http.Request) (string, error) {
+	if s.identityFn != nil {
+		return s.identityFn(r)
+	}
+	return s.identity(r)
+}
+
 func (s *server) identity(r *http.Request) (string, error) {
 	raw := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 	if raw == "" || s.keys == nil {

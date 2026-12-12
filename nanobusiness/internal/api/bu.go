@@ -21,7 +21,7 @@ func (s *server) requireUser(w http.ResponseWriter, r *http.Request) (string, bo
 		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"code": "storage_unavailable"})
 		return "", false
 	}
-	org, err := s.identity(r)
+	org, err := s.caller(r)
 	if err != nil {
 		writeJSON(w, http.StatusUnauthorized, map[string]any{"code": "unauthenticated"})
 		return "", false

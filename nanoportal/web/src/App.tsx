@@ -85,9 +85,11 @@ function App() {
         {/* Files are the workspace module's page (it ships at
             /plugins/workspace/); the shell keeps no copy of the browser. */}
         <Route path="/files" element={<PluginPage />} />
-        {/* The business console is the nanobusiness module's page; the shell
-            only frames the route. */}
-        <Route path="/business" element={<PluginPage />} />
+        {/* The business console and the backlog are the nanobusiness module's
+            pages; the shell only frames the route. The splat matters: PluginPage
+            matches the manifest's page path, so /business/todos needs a route
+            that spans more than one segment. */}
+        <Route path="/business/*" element={<PluginPage />} />
         {/* The library is its own front end, served by nanoartifacts. The plugin
             claims the path; the shell only frames the route. */}
         <Route

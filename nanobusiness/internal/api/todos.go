@@ -241,7 +241,7 @@ func (s *server) hTodoHistory(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	id, ok := todoIDFrom(r)
+	id, ok := todoHistoryIDFrom(r)
 	if !ok {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"code": "bad_path"})
 		return
@@ -284,6 +284,17 @@ func todoIDFrom(r *http.Request) (string, bool) {
 	}
 	switch seg[0] {
 	case "units", "stats", "by-number":
+		return "", false
+	}
+	return seg[0], true
+}
+
+// todoHistoryIDFrom reads /api/v1/bu/todos/{id}/history. It is its own parser
+// because todoIDFrom reads exactly one segment, and reusing it made every
+// history read answer bad_path (the review's B2).
+func todoHistoryIDFrom(r *http.Request) (string, bool) {
+	seg := segments(r.URL.Path, "/api/v1/bu/todos/")
+	if len(seg) != 2 || seg[0] == "" || seg[1] != "history" {
 		return "", false
 	}
 	return seg[0], true

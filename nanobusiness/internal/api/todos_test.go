@@ -81,3 +81,33 @@ func TestTodoErrors_MapCodes(t *testing.T) {
 		}
 	}
 }
+
+// B2: the history route is two segments; the handler must read the id from that
+// shape. It used the one-segment parser and answered bad_path for every read.
+func TestTodoPathParsers(t *testing.T) {
+	req := func(path string) *http.Request {
+		return httptest.NewRequest(http.MethodGet, path, nil)
+	}
+	cases := []struct {
+		name   string
+		parse  func(*http.Request) (string, bool)
+		path   string
+		want   string
+		wantOK bool
+	}{
+		{"get one", todoIDFrom, "/api/v1/bu/todos/td_1", "td_1", true},
+		{"get refuses history", todoIDFrom, "/api/v1/bu/todos/td_1/history", "", false},
+		{"get refuses the literal units", todoIDFrom, "/api/v1/bu/todos/units", "", false},
+		{"history", todoHistoryIDFrom, "/api/v1/bu/todos/td_1/history", "td_1", true},
+		{"history refuses one segment", todoHistoryIDFrom, "/api/v1/bu/todos/td_1", "", false},
+		{"history refuses another tail", todoHistoryIDFrom, "/api/v1/bu/todos/td_1/schedule", "", false},
+		{"action", func(r *http.Request) (string, bool) { id, a, ok := todoActionFrom(r); return id, ok && a == "schedule" }, "/api/v1/bu/todos/td_1/schedule", "td_1", true},
+		{"action refuses history", func(r *http.Request) (string, bool) { id, _, ok := todoActionFrom(r); return id, ok }, "/api/v1/bu/todos/td_1/history", "", false},
+	}
+	for _, c := range cases {
+		got, ok := c.parse(req(c.path))
+		if ok != c.wantOK || (ok && got != c.want) {
+			t.Fatalf("%s: %s -> (%q,%v), want (%q,%v)", c.name, c.path, got, ok, c.want, c.wantOK)
+		}
+	}
+}

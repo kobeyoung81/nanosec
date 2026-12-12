@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { localizedTitle, panelIDOf, parseRemoteManifest } from './remote'
 
@@ -248,5 +249,24 @@ describe('pages-only plugins', () => {
     if (!parsed.ok) {
       expect(parsed.error).toContain('at least one panel or page')
     }
+  })
+})
+
+// The business plugin ships its own manifest; the shell parses it as a whole, so
+// one bad nav icon takes the plugin (and the existing console) offline. This
+// reads the real file rather than a fixture: a fixture is what let `icon: "list"`
+// reach dev and break the console (review B1).
+describe('the shipped business manifest', () => {
+  it('parses, so its pages and panels can register', () => {
+    const raw = readFileSync(
+      new URL('../../../../nanobusiness/web/public/plugin.json', import.meta.url),
+      'utf8',
+    )
+    const parsed = parseRemoteManifest(JSON.parse(raw), 'business')
+    if (!parsed.ok) {
+      throw new Error(parsed.error)
+    }
+    expect(parsed.value.pages.map((page) => page.id)).toContain('todos')
+    expect(parsed.value.nav.map((entry) => entry.id)).toContain('todos')
   })
 })

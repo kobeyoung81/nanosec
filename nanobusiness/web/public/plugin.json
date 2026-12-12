@@ -64,7 +64,7 @@
         "zh-CN": "待办",
         "en": "Backlog"
       },
-      "icon": "list",
+      "icon": "scroll-text",
       "order": 16
     }
   ]

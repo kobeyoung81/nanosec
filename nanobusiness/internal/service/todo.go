@@ -411,12 +411,16 @@ func (s *Service) TodoGetByNumber(ctx context.Context, principal, orgID, buID st
 	if rows, err := repo.List(ctx, byNumber, bson.D{{Key: "number", Value: 1}}, 0, 1); err == nil && len(rows) > 0 {
 		return s.todoGet(ctx, principal, rows[0].ID, true)
 	}
-	// A number may also point at an item that was handed in from another unit.
-	byOrigin := bson.M{}
-	for k, v := range base {
-		byOrigin[k] = v
+	// A number may also point at an item that was handed in from another unit:
+	// the row is stored under the target's org_id/bu_id, so the source reads it
+	// through origin.*. Copying the list filter here queried the target unit with
+	// the source number and could never match (AC-25/48); deleted_at stays out of
+	// this one lookup for the same reason it does above (AC-7).
+	byOrigin := bson.M{
+		"origin.org_id": orgID,
+		"origin.bu_id":  buID,
+		"origin.number": number,
 	}
-	byOrigin["origin.number"] = number
 	rows, err := repo.List(ctx, byOrigin, bson.D{{Key: "number", Value: 1}}, 0, 1)
 	if err != nil {
 		return nil, err

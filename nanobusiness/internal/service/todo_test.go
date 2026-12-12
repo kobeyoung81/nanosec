@@ -675,6 +675,47 @@ func TestTodoStats_CountsTheArchive(t *testing.T) {
 	}
 }
 
+// AC-25/48: an accepted row is renumbered in the target unit, and the source
+// number still resolves — through origin.*, not through the target's numbering.
+func TestTodoGetByNumber_ResolvesTheOriginAfterARenumber(t *testing.T) {
+	f := newTodoFixture(t)
+	var last *TodoView
+	for i := 0; i < 7; i++ {
+		last = f.create(t, "u:a", "u:a", "bu1", "a row")
+	}
+	// The target already has three rows, so the accepted one lands on number 4
+	// while its origin number stays 7: the two must not be the same number, or
+	// this test cannot tell the origin branch from the current-number one.
+	for i := 0; i < 3; i++ {
+		f.create(t, "u:b", "u:b", "bu2", "b row")
+	}
+	f.act(t, "u:a", last.ID, todo.ActionTransfer, TodoActionInput{Reason: "x", TargetUnit: "u:b/bu2"})
+	accepted := f.act(t, "u:b", last.ID, todo.ActionAccept, TodoActionInput{})
+	if accepted.Number != 4 || accepted.Origin == nil || accepted.Origin.Number != 7 {
+		t.Fatalf("accept did not renumber: number=%d origin=%+v", accepted.Number, accepted.Origin)
+	}
+
+	// The target reads it by the number it now has.
+	if _, err := f.svc.TodoGetByNumber(context.Background(), "u:b", "u:b", "bu2", 4); err != nil {
+		t.Fatalf("target by-number 4: %v", err)
+	}
+	// The source still reads it by the number it had, read-only.
+	origin, err := f.svc.TodoGetByNumber(context.Background(), "u:a", "u:a", "bu1", 7)
+	if err != nil {
+		t.Fatalf("source by-number 7: %v", err)
+	}
+	if origin.Number != 4 {
+		t.Fatalf("source view = number %d, want the target's 4", origin.Number)
+	}
+	if len(origin.AllowedActions) != 0 {
+		t.Fatalf("the source keeps buttons on an accepted row: %v", origin.AllowedActions)
+	}
+	// And nobody else resolves that number.
+	if _, err := f.svc.TodoGetByNumber(context.Background(), "u:c", "u:c", "bu3", 7); err == nil {
+		t.Fatal("an unrelated unit resolved the source number")
+	}
+}
+
 // AC-7: a delete takes the row out of the list, but its number still answers so
 // the change record (created + deleted, with who and when) stays reachable.
 func TestTodoGetByNumber_DeletedStaysTraceable(t *testing.T) {

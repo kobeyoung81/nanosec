@@ -227,3 +227,49 @@ func TestTodoTransfer_RejectsSettledStates(t *testing.T) {
 		}
 	}
 }
+
+// F2: while a hand-over is pending the source unit keeps the row readable and
+// nothing else. Every entrance names the source side, not a generic 404.
+func TestTodoTransfer_PendingIsReadOnlyOnTheSource(t *testing.T) {
+	f := newTodoFixture(t)
+	v := f.schedulable(t, "u:a", "u:a", "bu1", "frozen while in flight")
+	f.act(t, "u:a", v.ID, todo.ActionTransfer, TodoActionInput{Reason: "belongs there", TargetUnit: "u:b/bu2"})
+	yes := true
+	title := "renamed in flight"
+	entrances := []struct {
+		name string
+		run  func() error
+	}{
+		{"triage", func() error {
+			_, err := f.svc.TodoAct(context.Background(), "u:a", v.ID, todo.ActionTriage, TodoActionInput{})
+			return err
+		}},
+		{"schedule", func() error {
+			_, err := f.svc.TodoAct(context.Background(), "u:a", v.ID, todo.ActionSchedule, TodoActionInput{})
+			return err
+		}},
+		{"merge", func() error {
+			_, err := f.svc.TodoAct(context.Background(), "u:a", v.ID, todo.ActionMerge, TodoActionInput{TargetNumber: 99})
+			return err
+		}},
+		{"restrict", func() error {
+			_, err := f.svc.TodoAct(context.Background(), "u:a", v.ID, todo.ActionRestrict, TodoActionInput{Restricted: &yes})
+			return err
+		}},
+		{"edit", func() error {
+			_, err := f.svc.TodoEdit(context.Background(), "u:a", v.ID, TodoPatch{Title: &title})
+			return err
+		}},
+		{"delete", func() error { return f.svc.TodoDelete(context.Background(), "u:a", v.ID) }},
+	}
+	for _, e := range entrances {
+		p, ok := asProblem(e.run())
+		if !ok || p.Code != CodeTodoTransfer || p.Params["side"] != "source" {
+			t.Fatalf("%s on a pending row = %v, want %s/source", e.name, e.run(), CodeTodoTransfer)
+		}
+	}
+	row, _ := f.repo.Load(context.Background(), v.ID)
+	if row.DeletedAt != nil || row.Restricted || row.Status != string(todo.StatusTriage) {
+		t.Fatalf("a refused move changed the row: %s deleted=%v restricted=%v", row.Status, row.DeletedAt != nil, row.Restricted)
+	}
+}

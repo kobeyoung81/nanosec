@@ -129,6 +129,19 @@ const countTexts = (page) =>
     .locator(`${CH} [data-object-kind="channel"] [data-object-count]`)
     .evaluateAll((els) => els.map((el) => el.textContent?.trim() ?? ''))
 
+// The regression NFR-1 guards is "opening the group refetches the channel list or
+// rewrites the pins". The page has its own 10s attention poll and a 30s session
+// poll, so counting every request would fail on a timer; only these two
+// addresses count, and only inside the window the click is made in.
+const refetchesList = (request) => /\/(conv\/channels|agent-pins)(\?|$)/.test(request.url())
+const countRefetches = (page, sink) => {
+  const onRequest = (request) => {
+    if (refetchesList(request)) sink.count += 1
+  }
+  page.on('request', onRequest)
+  return () => page.off('request', onRequest)
+}
+
 const sameSet = (left, right) =>
   left.length === right.length && [...left].sort().every((value, index) => value === [...right].sort()[index])
 const sameOrder = (left, right) => left.length === right.length && left.every((value, index) => value === right[index])
@@ -200,21 +213,16 @@ async function runScale(browser) {
     const collapsed = await rowsIn(page).count()
     check('TP-29 折叠 196 行', collapsed === 196, { rows: collapsed })
     const order = await groupChatIDs(page)
-    let requests = 0
-    const onRequest = () => { requests += 1 }
-    page.on('request', onRequest)
-    await settle(page, 700)
-    const baseline = requests
+    const refetches = { count: 0 }
+    const stopCounting = countRefetches(page, refetches)
     await expandDMs(page)
     const expanded = await rowsIn(page).count()
     const dmShown = await dmRowIDs(page)
     await collapseDMs(page)
-    await settle(page, 700)
-    page.off('request', onRequest)
+    stopCounting()
     check('TP-29 展开 201 行', expanded === 201, { rows: expanded })
-    check('TP-29 展开收起不加请求、群聊顺序不变', requests === baseline && sameOrder(await groupChatIDs(page), order), {
-      baseline,
-      after: requests,
+    check('TP-29 展开收起不重拉列表、群聊顺序不变', refetches.count === 0 && sameOrder(await groupChatIDs(page), order), {
+      refetches: refetches.count,
       dmShown: dmShown.length,
       dmIDs: dmIDs.length,
     })
@@ -223,10 +231,7 @@ async function runScale(browser) {
   }
 }
 
-// ---- the run --------------------------------------------------------------
-
-const browser = await chromium.launch({ args: ['--no-sandbox'] })
-try {
+async function runFolded(browser) {
   // account A: channels only, so the group must not exist at all (AC-11)
   const solo = await register('solo')
   for (let i = 1; i <= 4; i += 1) await createChannel(solo.client, `验收频道 ${i}`)
@@ -409,15 +414,10 @@ try {
         expanded: await expandedOf(page),
       })
 
-      // TP-25: the click is local — fast, and it asks the server for nothing.
+      // TP-25: the click is local — fast, and it refetches nothing.
       await home()
-      // A background poll may be in flight; what the toggle must not do is add
-      // requests of its own, so the quiet window just before it is the baseline.
-      let requests = 0
-      const onRequest = () => { requests += 1 }
-      page.on('request', onRequest)
-      await settle(page, 700)
-      const baseline = requests
+      const refetches25 = { count: 0 }
+      const stopCounting25 = countRefetches(page, refetches25)
       const elapsed = await page.evaluate(async () => {
         const button = [...document.querySelectorAll('[data-object-section="channels"] [data-object-dm-group]')]
           .find((el) => el.offsetParent !== null)
@@ -428,9 +428,9 @@ try {
         }
         return performance.now() - started
       })
-      await settle(page, 700)
-      page.off('request', onRequest)
-      check('TP-25 展开 ≤300ms 且不加请求', elapsed <= 300 && requests === baseline, { elapsed, baseline, after: requests })
+      await settle(page, 300)
+      stopCounting25()
+      check('TP-25 展开 ≤300ms 且不重拉列表', elapsed <= 300 && refetches25.count === 0, { elapsed, refetches: refetches25.count })
       await collapseDMs(page)
 
       // TP-26: the group is a real button, for the keyboard too.
@@ -513,8 +513,17 @@ try {
   } finally {
     await view.ctx.close()
   }
+}
 
+// ---- the run --------------------------------------------------------------
+
+const browser = await chromium.launch({ args: ['--no-sandbox'] })
+try {
+  // --scale is a run of its own: 195 channels + 5 DMs is a different account and
+  // a different shape, and the folded-list scenario would only add rows and time
+  // to it (design §10.1).
   if (SCALE) await runScale(browser)
+  else await runFolded(browser)
 } finally {
   await browser.close()
 }

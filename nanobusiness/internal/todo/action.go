@@ -73,6 +73,7 @@ const (
 	FieldUnit            Field = "target_unit"
 	FieldEvidence        Field = "evidence"
 	FieldName            Field = "name"
+	FieldAssignee        Field = "assignee"
 )
 
 // RequiredFields is what an action cannot run without. Text actions are checked

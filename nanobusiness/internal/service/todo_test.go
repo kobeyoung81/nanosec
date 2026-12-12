@@ -99,6 +99,10 @@ func TestTodoCreate_NumberPerUnit(t *testing.T) {
 
 func TestTodoCreate_FullForm(t *testing.T) {
 	f := newTodoFixture(t)
+	// FR-1: an assignee is a member of the unit, so the fixture joins first.
+	if err := f.svc.TodoAddMember(context.Background(), "u:a", "u:a", "bu1", "u:kim"); err != nil {
+		t.Fatal(err)
+	}
 	view, err := f.svc.TodoCreate(context.Background(), "u:a", "u:a", "bu1", TodoInput{
 		Title: "Full", Problem: "form", Type: "bug", Source: "support", Assignee: "u:kim", Details: "steps",
 	})
@@ -607,5 +611,34 @@ func TestTodoRequestTriage_MemberFilesOneRow(t *testing.T) {
 	}
 	if found != 2 {
 		t.Fatalf("requests logged = %d, want 2", found)
+	}
+}
+
+// F12 / FR-1: the assignee is a note, but it still has to name somebody in the
+// unit. A stranger is a field error, not a silently stored id.
+func TestTodoAssignee_MustBeAUnitMember(t *testing.T) {
+	f := newTodoFixture(t)
+	_, err := f.svc.TodoCreate(context.Background(), "u:a", "u:a", "bu1", TodoInput{Title: "x", Problem: "y", Assignee: "u:ghost"})
+	p, ok := asProblem(err)
+	if !ok || p.Code != CodeTodoField || p.Params["field"] != "assignee" {
+		t.Fatalf("create with a stranger = %v", err)
+	}
+	if err := f.svc.TodoAddMember(context.Background(), "u:a", "u:a", "bu1", "u:kim"); err != nil {
+		t.Fatal(err)
+	}
+	v, err := f.svc.TodoCreate(context.Background(), "u:a", "u:a", "bu1", TodoInput{Title: "x", Problem: "y", Assignee: "u:kim"})
+	if err != nil || v.Assignee != "u:kim" {
+		t.Fatalf("create with a member = %v %q", err, v.Assignee)
+	}
+	ghost := "u:ghost"
+	_, err = f.svc.TodoEdit(context.Background(), "u:a", v.ID, TodoPatch{Assignee: &ghost})
+	p, ok = asProblem(err)
+	if !ok || p.Code != CodeTodoField || p.Params["field"] != "assignee" {
+		t.Fatalf("edit to a stranger = %v", err)
+	}
+	owner := "u:a"
+	edited, err := f.svc.TodoEdit(context.Background(), "u:a", v.ID, TodoPatch{Assignee: &owner})
+	if err != nil || edited.Assignee != "u:a" {
+		t.Fatalf("edit to the owner = %v %q", err, edited.Assignee)
 	}
 }

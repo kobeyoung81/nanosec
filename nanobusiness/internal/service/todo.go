@@ -104,6 +104,27 @@ func (s *Service) todoClock() time.Time {
 // todoRole answers the caller's standing in one unit. The creator of the unit
 // is an implicit owner: an empty member table still has someone who can decide
 // (AC-43). An agent is never an owner, however its header is spelled.
+// todoAssigneeInUnit reports whether an assignee can be written on a todo of
+// this unit: the owner is always valid, everyone else must be on the member
+// list (FR-1). An empty assignee clears the field.
+func (s *Service) todoAssigneeInUnit(ctx context.Context, orgID, buID, assignee string) (bool, error) {
+	if assignee == "" || assignee == orgID {
+		return true, nil
+	}
+	repo := s.todosRepo()
+	if repo == nil {
+		return false, problem("storage_unavailable", "the backlog has no storage", nil)
+	}
+	_, err := repo.Member(ctx, orgID, buID, assignee)
+	switch {
+	case err == nil:
+		return true, nil
+	case errors.Is(err, ErrNotFound):
+		return false, nil
+	}
+	return false, err
+}
+
 func (s *Service) todoRole(ctx context.Context, principal, orgID, buID string) (todo.Role, error) {
 	repo := s.todosRepo()
 	if repo == nil {
@@ -274,6 +295,11 @@ func (s *Service) TodoCreate(ctx context.Context, principal, orgID, buID string,
 	if in.Restricted && role != todo.RoleOwner {
 		return nil, todoNotOwner()
 	}
+	if ok, err := s.todoAssigneeInUnit(ctx, orgID, buID, strings.TrimSpace(in.Assignee)); err != nil {
+		return nil, err
+	} else if !ok {
+		return nil, todoField(string(todo.FieldAssignee))
+	}
 	number, err := repo.NextNumber(ctx, orgID, buID)
 	if err != nil {
 		return nil, err
@@ -436,6 +462,13 @@ func (s *Service) TodoEdit(ctx context.Context, principal, id string, in TodoPat
 	}
 	if problemText == "" {
 		return nil, todoField("problem")
+	}
+	if in.Assignee != nil {
+		if ok, err := s.todoAssigneeInUnit(ctx, t.OrgID, t.BUID, strings.TrimSpace(*in.Assignee)); err != nil {
+			return nil, err
+		} else if !ok {
+			return nil, todoField(string(todo.FieldAssignee))
+		}
 	}
 	var from, to map[string]any
 	err = repo.CAS(ctx, id, t.Rev, func(cur *store.Todo) {

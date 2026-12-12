@@ -431,6 +431,11 @@ func (s *Service) TodoEdit(ctx context.Context, principal, id string, in TodoPat
 	if err != nil {
 		return nil, err
 	}
+	// The source of an accepted hand-over reads a mirror row; its RoleMember is
+	// visibility, not a write grant (FR-7 keeps the source read-only).
+	if t.Transfer != nil && t.Transfer.State == "accepted" && home == t.Transfer.SourceOrg+"/"+t.Transfer.SourceBU {
+		return nil, todoNotOwner()
+	}
 	if err := todoAccess(role, todo.ActionEdit); err != nil {
 		return nil, err
 	}

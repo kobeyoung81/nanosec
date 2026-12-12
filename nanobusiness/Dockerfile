@@ -1,7 +1,7 @@
 # The business-unit module: one Go binary plus the business-console front end.
 # The front end is a module-federation remote the portal loads from
 # /plugins/business/; the service serves the same dist as its static root.
-FROM kobeyoung81/base-node:26.13.1-alpine3.24-r3 AS web
+FROM kobeyoung81/base-node:26.13.1-alpine3.24-r4 AS web
 
 WORKDIR /src/nanobusiness/web
 COPY nanobusiness/web/package.json nanobusiness/web/package-lock.json ./
@@ -10,7 +10,7 @@ RUN --mount=type=cache,id=nanosec-npm,target=/root/.npm \
 COPY nanobusiness/web/ ./
 RUN npm run build
 
-FROM kobeyoung81/base-go:1.27.4-alpine3.24-r3 AS builder
+FROM kobeyoung81/base-go:1.27.4-alpine3.24-r4 AS builder
 
 WORKDIR /src
 # go.sum is required now that the module imports nanoprotocol.
@@ -31,12 +31,11 @@ RUN --mount=type=cache,id=nanosec-gomod,target=/root/go/pkg/mod \
     --mount=type=cache,id=nanosec-gocache,target=/root/.cache/go-build \
     CGO_ENABLED=0 go build -trimpath -ldflags "${LDFLAGS}" -o /bin/nanobusiness ./nanobusiness/cmd/nanobusiness
 
-FROM kobeyoung81/base-runtime:alpine3.24.4-r3
+FROM kobeyoung81/base-runtime:alpine3.24.4-r4
 
 ARG VERSION=dev
 ARG COMMIT=none
 ARG BUILD_DATE=unknown
-RUN apk add --no-cache git
 LABEL org.opencontainers.image.title="nanobusiness" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.revision="${COMMIT}" \

@@ -1,4 +1,4 @@
-FROM kobeyoung81/base-node:26.13.1-alpine3.24-r3 AS web-build
+FROM kobeyoung81/base-node:26.13.1-alpine3.24-r4 AS web-build
 
 WORKDIR /src/nanoportal/web
 
@@ -9,7 +9,7 @@ RUN --mount=type=cache,id=nanosec-npm,target=/root/.npm \
 COPY nanoportal/web/ ./
 RUN npm run build
 
-FROM kobeyoung81/base-go:1.27.4-alpine3.24-r3 AS server-build
+FROM kobeyoung81/base-go:1.27.4-alpine3.24-r4 AS server-build
 
 WORKDIR /src
 
@@ -25,7 +25,7 @@ RUN --mount=type=cache,id=nanosec-gomod,target=/root/go/pkg/mod \
     --mount=type=cache,id=nanosec-gocache,target=/root/.cache/go-build \
     go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o /out/nanoportal-server ./nanoportal/server/cmd/nanoportal
 
-FROM kobeyoung81/base-runtime:alpine3.24.4-r3 AS runtime
+FROM kobeyoung81/base-runtime:alpine3.24.4-r4 AS runtime
 
 # The portal is the one service that serves its own front end, so it is the one
 # service that installs a package of its own (the runtime base already brings

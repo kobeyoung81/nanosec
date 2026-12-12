@@ -31,6 +31,25 @@ func TestAllowed_OnlyTheDeclaredEdges(t *testing.T) {
 	}
 }
 
+// TestNext_OnlyTheDeclaredEdges walks the action table the same way: every pair
+// that is not an edge must report false.
+func TestNext_OnlyTheDeclaredEdges(t *testing.T) {
+	for _, from := range AllStatuses() {
+		for _, a := range AllActions() {
+			to, ok := Next(from, a)
+			if !ok {
+				if to != from {
+					t.Fatalf("Next(%s,%s) refused but returned %s", from, a, to)
+				}
+				continue
+			}
+			if !Allowed(from, to) {
+				t.Fatalf("Next(%s,%s)=%s, which Allowed refuses", from, a, to)
+			}
+		}
+	}
+}
+
 func TestNext_HandActions(t *testing.T) {
 	cases := []struct {
 		from Status

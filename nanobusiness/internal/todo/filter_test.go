@@ -71,6 +71,22 @@ func TestMatch_Views(t *testing.T) {
 	}
 }
 
+// TestMatch_TransferredView is the design's name for the read-only mirror.
+func TestMatch_TransferredView(t *testing.T) {
+	f := Normalize(Filter{OrgID: "u:a", BUID: "bu1", View: ViewTransferred})
+	accepted := item(7, func(it *Item) {
+		it.TransferState = "accepted"
+		it.TransferFromOrg, it.TransferFromBU = "u:a", "bu1"
+	})
+	if !Match(accepted, f) {
+		t.Fatal("an accepted hand-over must stay in the source's transferred view")
+	}
+	pending := item(8, func(it *Item) { it.TransferState = "pending" })
+	if Match(pending, f) {
+		t.Fatal("a pending hand-over is not a transferred record yet")
+	}
+}
+
 func TestMatch_KeywordFields(t *testing.T) {
 	f := Normalize(Filter{OrgID: "u:a", BUID: "bu1", Keyword: "  BUDGET "})
 	if !Match(item(1, func(it *Item) { it.Problem = "waiting for the Budget approval" }), f) {

@@ -238,7 +238,7 @@ func (s *Service) TodoList(ctx context.Context, principal, orgID, buID string, f
 	}
 	page := &TodoPage{Todos: make([]TodoView, 0, len(rows)), Total: total, Page: f.Page, Limit: f.Limit, Role: string(role)}
 	for _, row := range rows {
-		page.Todos = append(page.Todos, todoView(row, role))
+		page.Todos = append(page.Todos, todoView(row, role, orgID+"/"+buID))
 	}
 	return page, nil
 }
@@ -293,7 +293,7 @@ func (s *Service) TodoCreate(ctx context.Context, principal, orgID, buID string,
 	if err := repo.Create(ctx, t); err != nil {
 		return nil, err
 	}
-	view := todoView(*t, role)
+	view := todoView(*t, role, orgID+"/"+buID)
 	return &view, nil
 }
 
@@ -301,58 +301,62 @@ func (s *Service) TodoCreate(ctx context.Context, principal, orgID, buID string,
 // cannot see answers exactly like a missing one, so the answer never leaks the
 // row's existence (AC-39).
 func (s *Service) loadForRead(ctx context.Context, principal, id string) (*store.Todo, todo.Role, error) {
-	return s.loadTodo(ctx, principal, id, false)
+	t, role, _, err := s.loadTodo(ctx, principal, id, false)
+	return t, role, err
 }
 
 // loadTodo resolves the caller's role and visibility. allowDeleted is for the
 // change register only: AC-7 keeps the history readable after a soft delete.
-func (s *Service) loadTodo(ctx context.Context, principal, id string, allowDeleted bool) (*store.Todo, todo.Role, error) {
+func (s *Service) loadTodo(ctx context.Context, principal, id string, allowDeleted bool) (*store.Todo, todo.Role, string, error) {
 	repo := s.todosRepo()
 	if repo == nil {
-		return nil, todo.RoleNone, problem("storage_unavailable", "the backlog has no storage", nil)
+		return nil, todo.RoleNone, "", problem("storage_unavailable", "the backlog has no storage", nil)
 	}
 	t, err := repo.Load(ctx, id)
 	if err != nil {
 		if errors.Is(err, ErrNotFound) {
-			return nil, todo.RoleNone, todoNotFound()
+			return nil, todo.RoleNone, "", todoNotFound()
 		}
-		return nil, todo.RoleNone, err
+		return nil, todo.RoleNone, "", err
 	}
+	home := t.OrgID + "/" + t.BUID
 	role, err := s.todoRole(ctx, principal, t.OrgID, t.BUID)
 	if err != nil {
-		return nil, todo.RoleNone, err
+		return nil, todo.RoleNone, "", err
 	}
 	// A pending hand-over is readable from the target unit too: that is where the
 	// person who accepts it sits.
 	if role == todo.RoleNone && t.Transfer != nil && t.Transfer.State == "pending" {
-		if target, err := s.todoRole(ctx, principal, t.Transfer.TargetOrg, t.Transfer.TargetBU); err == nil {
+		if target, err := s.todoRole(ctx, principal, t.Transfer.TargetOrg, t.Transfer.TargetBU); err == nil && target != todo.RoleNone {
 			role = target
+			home = t.Transfer.TargetOrg + "/" + t.Transfer.TargetBU
 		}
 	}
 	// An accepted hand-over stays readable from the unit that gave it away, as a
 	// read-only record (AC-25).
 	if role == todo.RoleNone && t.Transfer != nil && t.Transfer.State == "accepted" && t.Transfer.SourceOrg == principal {
 		role = todo.RoleMember
+		home = t.Transfer.SourceOrg + "/" + t.Transfer.SourceBU
 	}
 	if role == todo.RoleNone {
-		return nil, todo.RoleNone, todoNotFound()
+		return nil, todo.RoleNone, "", todoNotFound()
 	}
 	if !todo.Visible(t.Restricted, role) {
-		return nil, todo.RoleNone, todoNotFound()
+		return nil, todo.RoleNone, "", todoNotFound()
 	}
 	if t.DeletedAt != nil && !allowDeleted {
-		return nil, todo.RoleNone, todoNotFound()
+		return nil, todo.RoleNone, "", todoNotFound()
 	}
-	return t, role, nil
+	return t, role, home, nil
 }
 
 // TodoGet reads one todo by id.
 func (s *Service) TodoGet(ctx context.Context, principal, id string) (*TodoView, error) {
-	t, role, err := s.loadForRead(ctx, principal, id)
+	t, role, home, err := s.loadTodo(ctx, principal, id, false)
 	if err != nil {
 		return nil, err
 	}
-	view := todoView(*t, role)
+	view := todoView(*t, role, home)
 	return &view, nil
 }
 
@@ -400,6 +404,10 @@ func (s *Service) TodoEdit(ctx context.Context, principal, id string, in TodoPat
 	}
 	if t.DeletedAt != nil {
 		return nil, todoNotFound()
+	}
+	if t.Transfer != nil && t.Transfer.State == "pending" {
+		// The row is read-only on both sides until the hand-over ends.
+		return nil, todoTransferConflict("source", "pending")
 	}
 	role, err := s.todoRole(ctx, principal, t.OrgID, t.BUID)
 	if err != nil {
@@ -507,7 +515,7 @@ func (s *Service) TodoDelete(ctx context.Context, principal, id string) error {
 // "<origin unit> #<original number>"; both resolve to the same document
 // (AC-48).
 func (s *Service) TodoHistory(ctx context.Context, principal, id, ref string) ([]store.TodoChange, error) {
-	t, _, err := s.loadTodo(ctx, principal, id, true)
+	t, _, _, err := s.loadTodo(ctx, principal, id, true)
 	if err != nil {
 		return nil, err
 	}
@@ -585,13 +593,24 @@ func (s *Service) TodoStats(ctx context.Context, principal, orgID, buID string) 
 }
 
 // todoView attaches the caller's role and the buttons it may press.
-func todoView(t store.Todo, role todo.Role) TodoView {
-	return TodoView{Todo: t, Role: string(role), AllowedActions: allowedActions(t, role)}
+func todoView(t store.Todo, role todo.Role, home string) TodoView {
+	return TodoView{Todo: t, Role: string(role), AllowedActions: allowedActions(t, role, home)}
 }
 
-func allowedActions(t store.Todo, role todo.Role) []string {
+// allowedActions answers the buttons. A hand-over in flight is read-only for
+// both units except for the two moves that finish it: the target unit's owner
+// accepts or returns it, and nobody decides anything else until they do
+// (AC-24).
+func allowedActions(t store.Todo, role todo.Role, home string) []string {
 	out := []string{}
 	status := todo.Status(t.Status)
+	if t.Transfer != nil && t.Transfer.State == "pending" {
+		target := t.Transfer.TargetOrg + "/" + t.Transfer.TargetBU
+		if home == target && role == todo.RoleOwner {
+			return []string{string(todo.ActionAccept), string(todo.ActionReturn)}
+		}
+		return out
+	}
 	add := func(a todo.Action, ok bool) {
 		if ok {
 			out = append(out, string(a))
@@ -621,12 +640,6 @@ func allowedActions(t store.Todo, role todo.Role) []string {
 	add(todo.ActionRestrict, role == todo.RoleOwner)
 	add(todo.ActionSuggest, todo.Can(role, todo.ActionSuggest) == nil)
 	add(todo.ActionCandidate, todo.Can(role, todo.ActionCandidate) == nil)
-	if t.Transfer != nil && t.Transfer.State == "pending" && role == todo.RoleOwner {
-		add(todo.ActionReturn, true)
-	}
-	if t.Transfer != nil && t.Transfer.State == "pending" {
-		add(todo.ActionAccept, role == todo.RoleOwner)
-	}
 	return out
 }
 

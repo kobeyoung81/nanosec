@@ -54,7 +54,7 @@ func (s *Service) todoTransfer(ctx context.Context, t *store.Todo, principal str
 	if err != nil {
 		return nil, err
 	}
-	return s.todoViewDirect(ctx, t.ID, role)
+	return s.todoViewDirect(ctx, t.ID, role, t.OrgID+"/"+t.BUID)
 }
 
 // todoAccept moves the todo into the target unit: new owner, new number, and
@@ -89,7 +89,7 @@ func (s *Service) todoAccept(ctx context.Context, t *store.Todo, principal strin
 	if err != nil {
 		return nil, err
 	}
-	return s.todoViewDirect(ctx, t.ID, role)
+	return s.todoViewDirect(ctx, t.ID, role, t.OrgID+"/"+t.BUID)
 }
 
 // todoReturn sends a pending hand-over back to its unit with a reason.
@@ -113,5 +113,5 @@ func (s *Service) todoReturn(ctx context.Context, t *store.Todo, principal strin
 	if err != nil {
 		return nil, err
 	}
-	return s.todoViewDirect(ctx, t.ID, role)
+	return s.todoViewDirect(ctx, t.ID, role, t.OrgID+"/"+t.BUID)
 }

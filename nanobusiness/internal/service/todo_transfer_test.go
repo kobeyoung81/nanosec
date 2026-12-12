@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/kobeyoung81/nanosec/nanobusiness/internal/todo"
@@ -24,6 +25,14 @@ func TestTodoTransfer_PendingSourceAndTargetViews(t *testing.T) {
 	if source.Total != 1 || source.Todos[0].Transfer == nil {
 		t.Fatalf("the source's default list must keep the row with a marker: %+v", source.Todos)
 	}
+	if len(source.Todos[0].AllowedActions) != 0 {
+		t.Fatalf("the source's pending row is not read-only: %v", source.Todos[0].AllowedActions)
+	}
+	// The source may not decide it while it is in flight.
+	_, err = f.svc.TodoAct(context.Background(), "u:a", v.ID, todo.ActionTriage, TodoActionInput{})
+	if p, ok := asProblem(err); !ok || p.Code != CodeTodoTransfer || p.Params["side"] != "source" {
+		t.Fatalf("source action during a hand-over = %v", err)
+	}
 	target, err := f.svc.TodoList(context.Background(), "u:b", "u:b", "bu2", todo.Filter{View: todo.ViewPending})
 	if err != nil {
 		t.Fatal(err)
@@ -31,10 +40,18 @@ func TestTodoTransfer_PendingSourceAndTargetViews(t *testing.T) {
 	if target.Total != 1 {
 		t.Fatalf("the target's pending view has %d rows", target.Total)
 	}
-	// The target may read the detail (to accept it), the source still decides
-	// nothing while it is pending.
-	if _, err := f.svc.TodoGet(context.Background(), "u:b", v.ID); err != nil {
+	// The target may read the detail and is offered the two moves that end the
+	// hand-over, nothing else.
+	pending, err := f.svc.TodoGet(context.Background(), "u:b", v.ID)
+	if err != nil {
 		t.Fatalf("target cannot read the pending todo: %v", err)
+	}
+	if strings.Join(pending.AllowedActions, ",") != "accept,return" {
+		t.Fatalf("target's allowed actions = %v", pending.AllowedActions)
+	}
+	title := "changed while in flight"
+	if _, err := f.svc.TodoEdit(context.Background(), "u:a", v.ID, TodoPatch{Title: &title}); err == nil {
+		t.Fatal("an edit went through during a hand-over")
 	}
 }
 

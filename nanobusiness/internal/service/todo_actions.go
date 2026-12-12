@@ -23,6 +23,18 @@ func (s *Service) TodoAct(ctx context.Context, principal, id string, a todo.Acti
 	if err != nil {
 		return nil, mapLoadErr(err)
 	}
+	// A hand-over in flight freezes every other move on both sides: the source
+	// may not decide or batch it, and the target may not either until it accepts
+	// or returns it (AC-24/27).
+	if t.Transfer != nil && t.Transfer.State == "pending" && a != todo.ActionAccept && a != todo.ActionReturn {
+		if r, _ := s.todoRole(ctx, principal, t.Transfer.SourceOrg, t.Transfer.SourceBU); r != todo.RoleNone {
+			return nil, todoTransferConflict("source", "pending")
+		}
+		if r, _ := s.todoRole(ctx, principal, t.Transfer.TargetOrg, t.Transfer.TargetBU); r != todo.RoleNone {
+			return nil, todoTransferConflict("target", "pending")
+		}
+		return nil, todoNotFound()
+	}
 	// Accepting and returning are the target unit's moves: the caller's standing
 	// is read where the todo is going, not where it is.
 	roleOrg, roleBU := t.OrgID, t.BUID
@@ -300,12 +312,12 @@ func (s *Service) todoRestrict(ctx context.Context, t *store.Todo, principal str
 // as. Return needs it: the row has just gone back to the source unit, so a
 // second visibility lookup would answer "missing" for the very person who
 // pressed the button.
-func (s *Service) todoViewDirect(ctx context.Context, id string, role todo.Role) (*TodoView, error) {
+func (s *Service) todoViewDirect(ctx context.Context, id string, role todo.Role, home string) (*TodoView, error) {
 	t, err := s.todosRepo().Load(ctx, id)
 	if err != nil {
 		return nil, mapLoadErr(err)
 	}
-	view := todoView(*t, role)
+	view := todoView(*t, role, home)
 	return &view, nil
 }
 

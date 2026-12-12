@@ -611,6 +611,13 @@ func allowedActions(t store.Todo, role todo.Role, home string) []string {
 		}
 		return out
 	}
+	// The unit that handed an accepted todo away keeps a read-only record, even
+	// for its owner: the buttons belong to the unit that now owns it (AC-25).
+	if t.Transfer != nil && t.Transfer.State == "accepted" {
+		if home == t.Transfer.SourceOrg+"/"+t.Transfer.SourceBU {
+			return out
+		}
+	}
 	add := func(a todo.Action, ok bool) {
 		if ok {
 			out = append(out, string(a))

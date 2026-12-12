@@ -108,6 +108,9 @@ func TestTodoAccept_RenumbersAndKeepsTheOrigin(t *testing.T) {
 	if mirror.Total != 1 {
 		t.Fatalf("the source's transferred view has %d rows", mirror.Total)
 	}
+	if len(mirror.Todos[0].AllowedActions) != 0 {
+		t.Fatalf("the source's mirrored record offers %v", mirror.Todos[0].AllowedActions)
+	}
 }
 
 func TestTodoAccept_BatchNeedsSchedulable(t *testing.T) {

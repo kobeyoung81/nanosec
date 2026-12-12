@@ -1,4 +1,4 @@
-FROM kobeyoung81/base-go:1.27.4-alpine3.24-r3 AS builder
+FROM kobeyoung81/base-go:1.27.4-alpine3.24-r4 AS builder
 
 WORKDIR /src
 COPY go.mod go.sum ./
@@ -18,7 +18,7 @@ RUN --mount=type=cache,id=nanosec-gomod,target=/root/go/pkg/mod \
     --mount=type=cache,id=nanosec-gocache,target=/root/.cache/go-build \
     go build -trimpath -ldflags "${LDFLAGS}" -o /bin/nanobus ./nanobus/cmd/nanobus
 
-FROM kobeyoung81/base-runtime:alpine3.24.4-r3
+FROM kobeyoung81/base-runtime:alpine3.24.4-r4
 
 # Build metadata. All three come from the tagged commit (the version tag, the
 # commit sha, and that commit's time), so two builds of one tag describe the same

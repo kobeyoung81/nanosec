@@ -22,7 +22,7 @@ ARG GO_ALPINE
 
 LABEL org.opencontainers.image.title="nanosec-base-go" \
       org.opencontainers.image.version="${GO_VERSION}-alpine${GO_ALPINE}" \
-      org.opencontainers.image.source="https://gitee.com/kobeyoung81/nanosec" \
+      org.opencontainers.image.source="https://github.com/kobeyoung81/nanosec" \
       org.opencontainers.image.licenses="AGPL-3.0-only"
 
 # One RUN, so the package index and cache never reach a committed layer.
@@ -35,7 +35,13 @@ RUN set -eux; \
 # GOFLAGS=-buildvcs=false: the version and commit are injected through -ldflags,
 #   so a VCS stamp would only invalidate the build cache on every commit.
 # CGO_ENABLED=0: every service builds a static binary on purpose.
+# GOMODCACHE: the upstream golang image sets GOPATH=/go, so its module cache
+#   lands in /go/pkg/mod — but the service Dockerfiles and the L1 step mount
+#   their `nanosec-gomod` cache at /root/go/pkg/mod. Without this line every
+#   build re-downloads the whole module graph into the image instead of reading
+#   the mount, which measured 61 `go: downloading` lines per build.
 ENV GOPROXY=https://goproxy.cn,direct \
     GO111MODULE=on \
     GOFLAGS=-buildvcs=false \
-    CGO_ENABLED=0
+    CGO_ENABLED=0 \
+    GOMODCACHE=/root/go/pkg/mod

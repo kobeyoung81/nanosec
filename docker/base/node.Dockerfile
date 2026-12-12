@@ -15,7 +15,7 @@ ARG NODE_ALPINE
 
 LABEL org.opencontainers.image.title="nanosec-base-node" \
       org.opencontainers.image.version="${NODE_VERSION}-alpine${NODE_ALPINE}" \
-      org.opencontainers.image.source="https://gitee.com/kobeyoung81/nanosec" \
+      org.opencontainers.image.source="https://github.com/kobeyoung81/nanosec" \
       org.opencontainers.image.licenses="AGPL-3.0-only"
 
 RUN set -eux; \

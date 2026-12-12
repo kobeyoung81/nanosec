@@ -674,3 +674,43 @@ func TestTodoStats_CountsTheArchive(t *testing.T) {
 		t.Fatalf("default list = %d, want 1", page.Total)
 	}
 }
+
+// AC-7: a delete takes the row out of the list, but its number still answers so
+// the change record (created + deleted, with who and when) stays reachable.
+func TestTodoGetByNumber_DeletedStaysTraceable(t *testing.T) {
+	f := newTodoFixture(t)
+	v := f.create(t, "u:a", "u:a", "bu1", "trace the delete")
+	if err := f.svc.TodoDelete(context.Background(), "u:a", v.ID); err != nil {
+		t.Fatal(err)
+	}
+	page, err := f.svc.TodoList(context.Background(), "u:a", "u:a", "bu1", todo.Filter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page.Total != 0 {
+		t.Fatalf("a deleted row is still listed (%d)", page.Total)
+	}
+	if _, err := f.svc.TodoGet(context.Background(), "u:a", v.ID); err == nil {
+		t.Fatal("the detail route still serves a deleted row")
+	}
+	got, err := f.svc.TodoGetByNumber(context.Background(), "u:a", "u:a", "bu1", v.Number)
+	if err != nil {
+		t.Fatalf("by-number lost the deleted row: %v", err)
+	}
+	if got.DeletedAt == nil || got.Status != v.Status {
+		t.Fatalf("by-number = deleted %v status %s", got.DeletedAt, got.Status)
+	}
+	kinds := map[string]bool{}
+	for _, c := range got.ChangeLog {
+		kinds[c.Kind] = true
+		if c.Actor == "" || c.At.IsZero() {
+			t.Fatalf("a change record lost its actor or time: %+v", c)
+		}
+	}
+	if !kinds["created"] || !kinds["edit"] {
+		t.Fatalf("the record after a delete = %v", kinds)
+	}
+	if len(got.AllowedActions) != 0 {
+		t.Fatalf("a deleted row offers buttons: %v", got.AllowedActions)
+	}
+}

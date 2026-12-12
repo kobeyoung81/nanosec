@@ -378,7 +378,14 @@ func (s *Service) loadTodo(ctx context.Context, principal, id string, allowDelet
 
 // TodoGet reads one todo by id.
 func (s *Service) TodoGet(ctx context.Context, principal, id string) (*TodoView, error) {
-	t, role, home, err := s.loadTodo(ctx, principal, id, false)
+	return s.todoGet(ctx, principal, id, false)
+}
+
+// todoGet is the read path with the deleted question left to the caller. A
+// deleted row is gone from lists and search, but its number still resolves so
+// the change record stays traceable (AC-7).
+func (s *Service) todoGet(ctx context.Context, principal, id string, allowDeleted bool) (*TodoView, error) {
+	t, role, home, err := s.loadTodo(ctx, principal, id, allowDeleted)
 	if err != nil {
 		return nil, err
 	}
@@ -393,13 +400,16 @@ func (s *Service) TodoGetByNumber(ctx context.Context, principal, orgID, buID st
 		return nil, problem("storage_unavailable", "the backlog has no storage", nil)
 	}
 	base := todoFilterDoc(todo.Filter{OrgID: orgID, BUID: buID, Archived: todo.ArchivedInclude})
+	// A number keeps resolving after a delete: the row is out of the list but its
+	// change record must stay reachable (AC-7).
+	delete(base, "deleted_at")
 	byNumber := bson.M{}
 	for k, v := range base {
 		byNumber[k] = v
 	}
 	byNumber["number"] = number
 	if rows, err := repo.List(ctx, byNumber, bson.D{{Key: "number", Value: 1}}, 0, 1); err == nil && len(rows) > 0 {
-		return s.TodoGet(ctx, principal, rows[0].ID)
+		return s.todoGet(ctx, principal, rows[0].ID, true)
 	}
 	// A number may also point at an item that was handed in from another unit.
 	byOrigin := bson.M{}
@@ -412,7 +422,7 @@ func (s *Service) TodoGetByNumber(ctx context.Context, principal, orgID, buID st
 		return nil, err
 	}
 	if len(rows) > 0 {
-		return s.TodoGet(ctx, principal, rows[0].ID)
+		return s.todoGet(ctx, principal, rows[0].ID, true)
 	}
 	return nil, todoNotFound()
 }
@@ -628,6 +638,10 @@ func (s *Service) TodoStats(ctx context.Context, principal, orgID, buID string) 
 
 // todoView attaches the caller's role and the buttons it may press.
 func todoView(t store.Todo, role todo.Role, home string) TodoView {
+	if t.DeletedAt != nil {
+		// A deleted row answers by number for its record only; it has no buttons.
+		return TodoView{Todo: t, Role: string(role), AllowedActions: []string{}}
+	}
 	return TodoView{Todo: t, Role: string(role), AllowedActions: allowedActions(t, role, home)}
 }
 

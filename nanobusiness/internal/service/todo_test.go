@@ -642,3 +642,35 @@ func TestTodoAssignee_MustBeAUnitMember(t *testing.T) {
 		t.Fatalf("edit to the owner = %v %q", err, edited.Assignee)
 	}
 }
+
+// F21: the service-level tally must count the archive itself, not rely on the
+// pure domain being called somewhere else.
+func TestTodoStats_CountsTheArchive(t *testing.T) {
+	f := newTodoFixture(t)
+	open := f.create(t, "u:a", "u:a", "bu1", "open")
+	archivedA := f.create(t, "u:a", "u:a", "bu1", "old a")
+	archivedB := f.create(t, "u:a", "u:a", "bu1", "old b")
+	for _, v := range []*TodoView{archivedA, archivedB} {
+		row, _ := f.repo.Load(context.Background(), v.ID)
+		row.Status = string(todo.StatusArchived)
+		f.repo.todos[v.ID] = *row
+	}
+	stats, err := f.svc.TodoStats(context.Background(), "u:a", "u:a", "bu1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stats.Archived != 2 || stats.ByStatus[string(todo.StatusArchived)] != 2 {
+		t.Fatalf("archived=%d by_status=%v", stats.Archived, stats.ByStatus)
+	}
+	if stats.Total != 3 || stats.ByStatus[string(todo.StatusTriage)] != 1 || open.Status != string(todo.StatusTriage) {
+		t.Fatalf("total=%d by_status=%v", stats.Total, stats.ByStatus)
+	}
+	// The default list leaves them out; the tally is what includes them.
+	page, err := f.svc.TodoList(context.Background(), "u:a", "u:a", "bu1", todo.Filter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page.Total != 1 {
+		t.Fatalf("default list = %d, want 1", page.Total)
+	}
+}

@@ -421,7 +421,9 @@ func equalValue(got, want any) bool {
 	case int64:
 		return numberValue(got) == float64(w)
 	}
-	return false
+	// Named string types (todo.Status, store.TaskState, ...) reach here; Mongo
+	// compares them as their underlying string, and so must the double.
+	return fmt.Sprint(got) == fmt.Sprint(want)
 }
 
 func numberValue(v any) float64 {

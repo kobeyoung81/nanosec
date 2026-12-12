@@ -23,41 +23,49 @@ func (s *Service) TodoAct(ctx context.Context, principal, id string, a todo.Acti
 	if err != nil {
 		return nil, mapLoadErr(err)
 	}
-	// A hand-over in flight freezes every other move on both sides: the source
-	// may not decide or batch it, and the target may not either until it accepts
-	// or returns it (AC-24/27).
-	if t.Transfer != nil && t.Transfer.State == "pending" && a != todo.ActionAccept && a != todo.ActionReturn {
-		if r, _ := s.todoRole(ctx, principal, t.Transfer.SourceOrg, t.Transfer.SourceBU); r != todo.RoleNone {
-			return nil, todoTransferConflict("source", "pending")
-		}
-		if r, _ := s.todoRole(ctx, principal, t.Transfer.TargetOrg, t.Transfer.TargetBU); r != todo.RoleNone {
-			return nil, todoTransferConflict("target", "pending")
-		}
-		return nil, todoNotFound()
-	}
 	// Accepting and returning are the target unit's moves: the caller's standing
 	// is read where the todo is going, not where it is.
+	handover := a == todo.ActionAccept || a == todo.ActionReturn
+	pending := t.Transfer != nil && t.Transfer.State == "pending"
 	roleOrg, roleBU := t.OrgID, t.BUID
-	if a == todo.ActionAccept || a == todo.ActionReturn {
-		if t.Transfer == nil || t.Transfer.State != "pending" {
-			return nil, todoTransferConflict("target", "not_pending")
-		}
+	if handover && pending {
 		roleOrg, roleBU = t.Transfer.TargetOrg, t.Transfer.TargetBU
 	}
 	role, err := s.todoRole(ctx, principal, roleOrg, roleBU)
 	if err != nil {
 		return nil, err
 	}
+	// A pending row is also visible to the target unit; if the caller stands
+	// there, authorization answers from that standing (a member gets
+	// todo_not_owner for an owner-only move, not a missing-row answer).
+	if role == todo.RoleNone && pending && !handover {
+		if r, rerr := s.todoRole(ctx, principal, t.Transfer.TargetOrg, t.Transfer.TargetBU); rerr == nil && r != todo.RoleNone {
+			role, roleOrg, roleBU = r, t.Transfer.TargetOrg, t.Transfer.TargetBU
+		}
+	}
 	if role == todo.RoleNone {
 		return nil, todoNotFound()
 	}
-	if !todo.Visible(t.Restricted, role) && !(a == todo.ActionAccept || a == todo.ActionReturn) {
+	if !todo.Visible(t.Restricted, role) && !handover {
 		return nil, todoNotFound()
 	}
 	// Authorization first, state second: AC-13 counts a state-shaped refusal of
-	// an unauthorized action as a failure of the check.
+	// an unauthorized action as a failure of the check. Only after the caller is
+	// known to be allowed does a hand-over in flight turn the answer into a
+	// conflict, so a stranger never learns the row exists (AC-39) and a member
+	// never gets a state code for an owner-only move (AC-13).
 	if err := todoAccess(role, a); err != nil {
 		return nil, err
+	}
+	if handover && !pending {
+		return nil, todoTransferConflict("target", "not_pending")
+	}
+	if pending && !handover {
+		side := "source"
+		if roleOrg == t.Transfer.TargetOrg && roleBU == t.Transfer.TargetBU {
+			side = "target"
+		}
+		return nil, todoTransferConflict(side, "pending")
 	}
 	input := todo.Input{
 		Reason: in.Reason, ReviewCondition: in.ReviewCondition, TargetNumber: in.TargetNumber,

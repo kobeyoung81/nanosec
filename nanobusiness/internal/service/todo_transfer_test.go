@@ -273,3 +273,56 @@ func TestTodoTransfer_PendingIsReadOnlyOnTheSource(t *testing.T) {
 		t.Fatalf("a refused move changed the row: %s deleted=%v restricted=%v", row.Status, row.DeletedAt != nil, row.Restricted)
 	}
 }
+
+// F19: an unrelated account must get the same 404 from PATCH as from GET on a
+// row that is in a hand-over. A state-shaped answer would leak its existence
+// (AC-39).
+func TestTodoEdit_PendingDoesNotLeakToAStranger(t *testing.T) {
+	f := newTodoFixture(t)
+	v := f.schedulable(t, "u:a", "u:a", "bu1", "in flight")
+	f.act(t, "u:a", v.ID, todo.ActionTransfer, TodoActionInput{Reason: "belongs there", TargetUnit: "u:b/bu2"})
+	title := "changed"
+	if _, err := f.svc.TodoEdit(context.Background(), "u:mallory", v.ID, TodoPatch{Title: &title}); err == nil {
+		t.Fatal("a stranger edited a row in a hand-over")
+	} else if p, ok := asProblem(err); !ok || p.Code != CodeTodoNotFound {
+		t.Fatalf("stranger PATCH = %v, want todo_not_found like GET", err)
+	}
+	if _, err := f.svc.TodoGet(context.Background(), "u:mallory", v.ID); err == nil {
+		t.Fatal("a stranger read a row in a hand-over")
+	} else if p, ok := asProblem(err); !ok || p.Code != CodeTodoNotFound {
+		t.Fatalf("stranger GET = %v", err)
+	}
+	// The two units that may see it get their own side.
+	if _, err := f.svc.TodoEdit(context.Background(), "u:a", v.ID, TodoPatch{Title: &title}); err == nil {
+		t.Fatal("the source edited a pending row")
+	} else if p, ok := asProblem(err); !ok || p.Params["side"] != "source" {
+		t.Fatalf("source PATCH = %v", err)
+	}
+	if _, err := f.svc.TodoEdit(context.Background(), "u:b", v.ID, TodoPatch{Title: &title}); err == nil {
+		t.Fatal("the target edited a pending row")
+	} else if p, ok := asProblem(err); !ok || p.Params["side"] != "target" {
+		t.Fatalf("target PATCH = %v", err)
+	}
+}
+
+// F20: authorization comes before the hand-over state, so the target's plain
+// member gets todo_not_owner for an owner-only move, not a transfer code
+// (AC-13).
+func TestTodoAct_PendingAuthorizationBeforeState(t *testing.T) {
+	f := newTodoFixture(t)
+	if err := f.svc.TodoAddMember(context.Background(), "u:b", "u:b", "bu2", "u:kim"); err != nil {
+		t.Fatal(err)
+	}
+	v := f.schedulable(t, "u:a", "u:a", "bu1", "in flight for a member")
+	f.act(t, "u:a", v.ID, todo.ActionTransfer, TodoActionInput{Reason: "belongs there", TargetUnit: "u:b/bu2"})
+	_, err := f.svc.TodoAct(context.Background(), "u:kim", v.ID, todo.ActionAccept, TodoActionInput{})
+	if p, ok := asProblem(err); !ok || p.Code != CodeTodoNotOwner {
+		t.Fatalf("target member accept = %v, want todo_not_owner", err)
+	}
+	// The target's member can see the pending row, so the answer is the
+	// authorization one, never a transfer state code (AC-13).
+	_, err = f.svc.TodoAct(context.Background(), "u:kim", v.ID, todo.ActionTriage, TodoActionInput{})
+	if p, ok := asProblem(err); !ok || p.Code != CodeTodoNotOwner {
+		t.Fatalf("target member triage = %v, want todo_not_owner", err)
+	}
+}

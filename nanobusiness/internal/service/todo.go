@@ -424,26 +424,22 @@ func (s *Service) TodoEdit(ctx context.Context, principal, id string, in TodoPat
 	if repo == nil {
 		return nil, problem("storage_unavailable", "the backlog has no storage", nil)
 	}
-	t, err := repo.Load(ctx, id)
-	if err != nil {
-		return nil, mapLoadErr(err)
-	}
-	if t.DeletedAt != nil {
-		return nil, todoNotFound()
-	}
-	if t.Transfer != nil && t.Transfer.State == "pending" {
-		// The row is read-only on both sides until the hand-over ends.
-		return nil, todoTransferConflict("source", "pending")
-	}
-	role, err := s.todoRole(ctx, principal, t.OrgID, t.BUID)
+	// Visibility is resolved before anything answers differently from 404: an
+	// unrelated account must not learn that a row exists just because it is in a
+	// hand-over (AC-39). Authorization comes next, the hand-over state last.
+	t, role, home, err := s.loadTodo(ctx, principal, id, false)
 	if err != nil {
 		return nil, err
-	}
-	if role == todo.RoleNone || !todo.Visible(t.Restricted, role) {
-		return nil, todoNotFound()
 	}
 	if err := todoAccess(role, todo.ActionEdit); err != nil {
 		return nil, err
+	}
+	if t.Transfer != nil && t.Transfer.State == "pending" {
+		side := "source"
+		if home == t.Transfer.TargetOrg+"/"+t.Transfer.TargetBU {
+			side = "target"
+		}
+		return nil, todoTransferConflict(side, "pending")
 	}
 	if in.Restricted != nil && *in.Restricted != t.Restricted && role != todo.RoleOwner {
 		return nil, todoNotOwner()

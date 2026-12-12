@@ -24,11 +24,16 @@ echo "browser: chromium $chrome"
 # --allowed-hosts '*' because nothing proxies the port: the Host header is
 # whatever the caller sent.
 #
+# --no-sandbox: the container runs as root, and Chromium refuses to start a
+# sandboxed renderer as root. The old entrypoint passed it to the Chromium it
+# launched by hand; now the server launches the browser, so it has to be here.
+#
 # exec: if the server dies the container restarts instead of leaving a shell
 # holding a dead port.
 exec playwright-mcp \
   --host 0.0.0.0 \
   --port "$port" \
   --isolated \
+  --no-sandbox \
   --allowed-hosts '*' \
   --executable-path "$chrome"

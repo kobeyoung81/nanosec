@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react'
-import { AlertTriangle, ArrowDown, ArrowLeftRight, Bot, Brain, Brush, Command, Cpu, FolderOpen, FolderPlus, GitBranch, Hash, HelpCircle, Inbox as ImagePlus, Lightbulb, Loader2, MessageSquare, MessageSquarePlus, MessagesSquare, Mic, Minimize2, Paperclip, Pin as PinIcon, Plus, RefreshCw, Send, Settings, Sparkles, Square, SquareTerminal, Target, X, XCircle, Zap } from 'lucide-react'
+import { AlertTriangle, ArrowDown, Bot, Brain, Brush, Command, Cpu, FolderOpen, FolderPlus, GitBranch, Hash, HelpCircle, Inbox as ImagePlus, Lightbulb, Loader2, MessageSquare, MessageSquarePlus, MessagesSquare, Mic, Minimize2, Paperclip, Plus, RefreshCw, Send, Settings, Sparkles, Square, SquareTerminal, Target, X, XCircle, Zap } from 'lucide-react'
 import { Navigate, useNavigate, useSearchParams } from '../router'
 import { toast } from '../lib/toast'
 import { useTranslation } from 'react-i18next'
@@ -18,6 +18,8 @@ import { AgentFormDialog } from '../components/agent-form-dialog'
 import { AgentGroupDialog } from '../components/agent/AgentGroupDialog'
 import { AgentGroupSection } from '../components/agent/AgentGroupSection'
 import { AgentListItem, type AgentRowExtras } from '../components/agent/AgentListItem'
+import { ChannelDMGroup } from '../components/agent/ChannelDMGroup'
+import { ChannelRow } from '../components/agent/ChannelRow'
 import { InlineAgentSessions } from '../components/agent/InlineAgentSessions'
 import { PinnedSection } from '../components/agent/PinnedSection'
 import { ChannelView } from '../components/channel/ChannelView'
@@ -84,17 +86,16 @@ import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso'
 import { GATEWAY_URL, listAgents, type Agent } from '../lib/agentApi'
 import { bucketAgents } from '../lib/agentGrouping'
 import {
-  channelsWithoutPinned,
   isPinned,
   listAgentPins,
   pinnedAgents,
-  pinnedChannels,
   setAgentPins as saveAgentPins,
   togglePin as togglePinIn,
   withoutPinned,
   type Pin,
   type PinKind,
 } from '../lib/agentPins'
+import { channelSections } from '../lib/channelSections'
 import { listThreads, type Thread } from '../lib/threads'
 import { groupPlacement, moveGroupOrder } from '../lib/agentDrag'
 import { usePointerDrag, type PointerDrag } from '../hooks/usePointerDrag'
@@ -1588,73 +1589,6 @@ function mergeReadAt(fresh: ReadAt | null, next: ReadAt, previous: ReadAt | null
   void previous
   return out
 }
-// ChannelRow is one channel in the sidebar. It is the same row in the pinned
-// section and in the channel list: an object moves between them, it does not
-// change shape. data-object-kind is what tells the two kinds apart in one list.
-function ChannelRow({
-  thread,
-  selected,
-  pinned,
-  onOpen,
-  onTogglePin,
-}: {
-  thread: Thread
-  selected: boolean
-  pinned: boolean
-  onOpen: () => void
-  onTogglePin: () => void
-}) {
-  const { t } = useTranslation()
-  const count = thread.members.length
-  return (
-    <div
-      className={
-        selected
-          ? 'mb-0.5 flex w-full items-center gap-1 rounded-md bg-primary/10 pl-2.5 text-left text-sm text-primary'
-          : 'mb-0.5 flex w-full items-center gap-1 rounded-md pl-2.5 text-left text-sm text-muted-foreground hover:bg-accent hover:text-foreground'
-      }
-      data-channel-row={thread.id}
-      data-object="channel"
-      data-object-kind="channel"
-    >
-      <button type="button" onClick={onOpen} className="flex min-w-0 flex-1 items-center gap-2 py-1.5 text-left">
-        {/* A channel is a room; a direct message is a line between two agents.
-            The icon is what tells them apart before the title is read. */}
-        {thread.dm ? (
-          <ArrowLeftRight className="h-3.5 w-3.5 shrink-0" data-object-dm-icon="" />
-        ) : (
-          <Hash className="h-3.5 w-3.5 shrink-0" />
-        )}
-        <span className="min-w-0 flex-1 truncate">{thread.title || t('channel.untitled')}</span>
-        {thread.unread && !selected ? (
-          <span data-channel-unread="" aria-label={t('channel.unread', { defaultValue: '未读' })} className="size-1.5 shrink-0 rounded-full bg-success" />
-        ) : null}
-        {thread.dm ? (
-          <span
-            className="shrink-0 rounded bg-muted px-1 text-[10px] text-muted-foreground"
-            data-object-dm=""
-          >
-            {t('channel.dm', { defaultValue: '私聊' })}
-          </span>
-        ) : null}
-        <span className="shrink-0 text-[11px] tabular-nums" data-object-count={count}>
-          {thread.muted_at ? t('channel.mutedShort') : t('channel.memberCount', { count })}
-        </span>
-      </button>
-      <button
-        type="button"
-        onClick={onTogglePin}
-        aria-pressed={pinned}
-        aria-label={pinned ? t('agent.unpin') : t('agent.pin')}
-        title={pinned ? t('agent.unpin') : t('agent.pin')}
-        className={pinned ? 'flex h-7 w-7 shrink-0 items-center justify-center rounded text-primary' : 'flex h-7 w-7 shrink-0 items-center justify-center rounded text-muted-foreground/60 hover:text-foreground'}
-      >
-        <PinIcon className="h-3.5 w-3.5" />
-      </button>
-    </div>
-  )
-}
-
 function AgentsPanel() {
   const {
     agents,
@@ -1709,8 +1643,23 @@ function AgentsPanel() {
   const currentThread = localParams.get('thread') ?? ''
   const [threadRows, setThreadRows] = useState<Thread[]>([])
   const [channelCreating, setChannelCreating] = useState(false)
-  const pinnedThreadRows = useMemo(() => pinnedChannels(threadRows, pins), [threadRows, pins])
-  const workThreadRows = useMemo(() => channelsWithoutPinned(threadRows, pins), [threadRows, pins])
+  // The DM group folds on first sight, and folds again whenever the panel loses
+  // its box. The workbench keeps an unshown panel mounted in a display:none
+  // vault, so a teardown never happens and useIsLaidOut is what tells the panel
+  // "this is a fresh look" — the sidebar is asked to remember nothing.
+  const asideRef = useRef<HTMLElement | null>(null)
+  const sidebarLaidOut = useIsLaidOut(asideRef)
+  const [dmOpen, setDmOpen] = useState(false)
+  useEffect(() => {
+    if (!sidebarLaidOut) setDmOpen(false)
+  }, [sidebarLaidOut])
+  // One cut of the channel list: pinned channels, the work items, and the DMs
+  // that live in their own folded group. The page does not filter pins itself —
+  // saving a filtered list would drop the user's older DM pins.
+  const channelRows = useMemo(() => channelSections(threadRows, pins), [threadRows, pins])
+  const pinnedThreadRows = channelRows.pinned
+  const workThreadRows = channelRows.rest
+  const dmThreadRows = channelRows.dms
   useEffect(() => {
     listThreads()
       .then((rows) => setThreadRows(rows))
@@ -1815,7 +1764,7 @@ function AgentsPanel() {
   })
 
   return (
-    <aside className="flex h-full min-h-0 flex-col bg-card">
+    <aside ref={asideRef} className="flex h-full min-h-0 flex-col bg-card">
       <div className="flex h-full min-h-0 flex-col">
             {/* The count belongs to the heading, and "new agent" sits next to it;
                 "new group" is a group-level action, so it is pushed to the right
@@ -1929,9 +1878,19 @@ function AgentsPanel() {
                         onTogglePin={() => togglePin('channel', thread.id)}
                       />
                     ))}
-                    {workThreadRows.length === 0 ? (
+                    {workThreadRows.length === 0 && dmThreadRows.length === 0 ? (
                       <p className="px-2 py-1 text-[11px] text-muted-foreground">{t('channel.emptyListHint')}</p>
                     ) : null}
+                    <ChannelDMGroup
+                      rows={dmThreadRows}
+                      selectedId={currentThread}
+                      expanded={dmOpen}
+                      onToggle={() => setDmOpen((open) => !open)}
+                      onOpen={(thread) => {
+                        navigate(`/agent?thread=${encodeURIComponent(thread.id)}`)
+                        ops.activatePanel('channel')
+                      }}
+                    />
                     <CreateChannelDialog
                       open={channelCreating}
                       agents={agents}

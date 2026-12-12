@@ -1,5 +1,5 @@
-import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import businessManifest from '../../../../nanobusiness/web/public/plugin.json?raw'
 import { localizedTitle, panelIDOf, parseRemoteManifest } from './remote'
 
 const valid = {
@@ -258,15 +258,11 @@ describe('pages-only plugins', () => {
 // reach dev and break the console (review B1).
 describe('the shipped business manifest', () => {
   it('parses, so its pages and panels can register', () => {
-    const raw = readFileSync(
-      new URL('../../../../nanobusiness/web/public/plugin.json', import.meta.url),
-      'utf8',
-    )
-    const parsed = parseRemoteManifest(JSON.parse(raw), 'business')
+    const parsed = parseRemoteManifest(JSON.parse(businessManifest), 'business')
     if (!parsed.ok) {
       throw new Error(parsed.error)
     }
-    expect(parsed.value.pages.map((page) => page.id)).toContain('todos')
-    expect(parsed.value.nav.map((entry) => entry.id)).toContain('todos')
+    expect((parsed.value.pages ?? []).map((page) => page.id)).toContain('todos')
+    expect((parsed.value.nav ?? []).map((entry) => entry.id)).toContain('todos')
   })
 })

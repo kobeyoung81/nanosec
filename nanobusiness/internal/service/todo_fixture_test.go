@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"regexp"
 	"sort"
 	"strings"
@@ -151,6 +152,28 @@ func (r *memTodoRepo) All(_ context.Context, f bson.M) ([]store.Todo, error) {
 		if matchDoc(doc, f) {
 			out = append(out, clone(t))
 		}
+	}
+	return out, nil
+}
+
+// Group is the same tally the Mongo pipeline computes: match, then count by one
+// field. Empty and missing values land in the "" bucket, as they do there.
+func (r *memTodoRepo) Group(ctx context.Context, field string, f bson.M) (map[string]int64, error) {
+	rows, err := r.All(ctx, f)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]int64{}
+	for _, t := range rows {
+		raw, _ := bson.Marshal(t)
+		var doc bson.M
+		_ = bson.Unmarshal(raw, &doc)
+		value, _ := lookup(doc, field)
+		key := ""
+		if value != nil {
+			key = fmt.Sprint(value)
+		}
+		out[key]++
 	}
 	return out, nil
 }

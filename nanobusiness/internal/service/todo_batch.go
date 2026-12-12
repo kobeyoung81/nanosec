@@ -166,6 +166,9 @@ func (s *Service) TodoBatchAct(ctx context.Context, principal, id string, a Batc
 			return nil, err
 		}
 	case BatchStart:
+		if b.State == "running" {
+			return nil, todoBatchConflict("started")
+		}
 		if b.State != "frozen" {
 			return nil, todoBatchConflict("not_frozen")
 		}
@@ -202,11 +205,16 @@ func (s *Service) batchAdd(ctx context.Context, b *store.TodoBatch, principal st
 		if err != nil {
 			return mapLoadErr(err)
 		}
+		// A hand-over in flight blocks both sides: the source may not freeze it
+		// into a batch, and the target may not either until it accepts (AC-27).
+		if t.Transfer != nil && t.Transfer.State == "pending" {
+			if t.Transfer.TargetOrg == b.OrgID && t.Transfer.TargetBU == b.BUID {
+				return todoTransferConflict("target", "pending")
+			}
+			return todoTransferConflict("source", "pending")
+		}
 		if t.OrgID != b.OrgID || t.BUID != b.BUID || t.DeletedAt != nil {
 			return todoNotFound()
-		}
-		if t.Transfer != nil && t.Transfer.State == "pending" {
-			return todoTransferConflict("source", "pending")
 		}
 		if !todo.IsBatchable(todo.Status(t.Status)) {
 			return todoBatchConflict("not_schedulable:" + t.Status)

@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"regexp"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
@@ -24,6 +25,7 @@ type todoRepo interface {
 	List(ctx context.Context, f bson.M, sort bson.D, skip, limit int64) ([]store.Todo, error)
 	Count(ctx context.Context, f bson.M) (int64, error)
 	All(ctx context.Context, f bson.M) ([]store.Todo, error)
+	Group(ctx context.Context, field string, f bson.M) (map[string]int64, error)
 	NextNumber(ctx context.Context, orgID, buID string) (int64, error)
 
 	SaveBatch(ctx context.Context, b *store.TodoBatch) error
@@ -129,6 +131,35 @@ func (r *mongoTodoRepo) Count(ctx context.Context, f bson.M) (int64, error) {
 
 func (r *mongoTodoRepo) All(ctx context.Context, f bson.M) ([]store.Todo, error) {
 	return r.List(ctx, f, bson.D{{Key: "number", Value: 1}}, 0, 0)
+}
+
+// Group is the statistics read: one pass per dimension on the server, instead of
+// pulling every row into the process.
+func (r *mongoTodoRepo) Group(ctx context.Context, field string, f bson.M) (map[string]int64, error) {
+	cur, err := r.coll().Aggregate(ctx, mongo.Pipeline{
+		{{Key: "$match", Value: f}},
+		{{Key: "$group", Value: bson.M{"_id": "$" + field, "n": bson.M{"$sum": 1}}}},
+	})
+	if err != nil {
+		return nil, err
+	}
+	defer cur.Close(ctx)
+	out := map[string]int64{}
+	for cur.Next(ctx) {
+		var row struct {
+			ID any   `bson:"_id"`
+			N  int64 `bson:"n"`
+		}
+		if err := cur.Decode(&row); err != nil {
+			return nil, err
+		}
+		key := ""
+		if row.ID != nil {
+			key = fmt.Sprint(row.ID)
+		}
+		out[key] += row.N
+	}
+	return out, cur.Err()
 }
 
 func (r *mongoTodoRepo) NextNumber(ctx context.Context, orgID, buID string) (int64, error) {

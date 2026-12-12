@@ -362,20 +362,27 @@ func (s *Service) TodoGetByNumber(ctx context.Context, principal, orgID, buID st
 	if repo == nil {
 		return nil, problem("storage_unavailable", "the backlog has no storage", nil)
 	}
-	rows, err := repo.All(ctx, todoFilterDoc(todo.Filter{OrgID: orgID, BUID: buID, Archived: todo.ArchivedInclude}))
+	base := todoFilterDoc(todo.Filter{OrgID: orgID, BUID: buID, Archived: todo.ArchivedInclude})
+	byNumber := bson.M{}
+	for k, v := range base {
+		byNumber[k] = v
+	}
+	byNumber["number"] = number
+	if rows, err := repo.List(ctx, byNumber, bson.D{{Key: "number", Value: 1}}, 0, 1); err == nil && len(rows) > 0 {
+		return s.TodoGet(ctx, principal, rows[0].ID)
+	}
+	// A number may also point at an item that was handed in from another unit.
+	byOrigin := bson.M{}
+	for k, v := range base {
+		byOrigin[k] = v
+	}
+	byOrigin["origin.number"] = number
+	rows, err := repo.List(ctx, byOrigin, bson.D{{Key: "number", Value: 1}}, 0, 1)
 	if err != nil {
 		return nil, err
 	}
-	for _, row := range rows {
-		if row.Number == number && row.DeletedAt == nil {
-			return s.TodoGet(ctx, principal, row.ID)
-		}
-	}
-	// A number may also point at an item that was handed in from another unit.
-	for _, row := range rows {
-		if row.Origin != nil && row.Origin.Number == number {
-			return s.TodoGet(ctx, principal, row.ID)
-		}
+	if len(rows) > 0 {
+		return s.TodoGet(ctx, principal, rows[0].ID)
 	}
 	return nil, todoNotFound()
 }
@@ -542,16 +549,39 @@ func (s *Service) TodoStats(ctx context.Context, principal, orgID, buID string) 
 	if !todoVisibleTo(role) {
 		q["restricted"] = bson.M{"$ne": true}
 	}
-	rows, err := repo.All(ctx, q)
+	total, err := repo.Count(ctx, q)
 	if err != nil {
 		return nil, err
 	}
-	items := make([]todo.Item, 0, len(rows))
-	for _, row := range rows {
-		items = append(items, todoItem(row))
+	archivedFilter := bson.M{}
+	for k, v := range q {
+		archivedFilter[k] = v
 	}
-	stats := todo.Summarize(items, role, f)
-	return &stats, nil
+	archivedFilter["status"] = string(todo.StatusArchived)
+	archived, err := repo.Count(ctx, archivedFilter)
+	if err != nil {
+		return nil, err
+	}
+	stats := &todo.Stats{
+		Total: int(total), Archived: int(archived),
+		ByStatus: map[string]int{}, ByType: map[string]int{},
+		BySource: map[string]int{}, ByAssignee: map[string]int{},
+	}
+	// One grouped count per dimension: the server does the tally, so the page
+	// never depends on how many rows the unit has (NFR-1).
+	for field, into := range map[string]map[string]int{
+		"status": stats.ByStatus, "type": stats.ByType,
+		"source": stats.BySource, "assignee": stats.ByAssignee,
+	} {
+		counts, err := repo.Group(ctx, field, q)
+		if err != nil {
+			return nil, err
+		}
+		for key, n := range counts {
+			into[key] = int(n)
+		}
+	}
+	return stats, nil
 }
 
 // todoView attaches the caller's role and the buttons it may press.

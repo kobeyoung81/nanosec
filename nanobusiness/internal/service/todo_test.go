@@ -407,6 +407,18 @@ func TestTodoStats_RestrictedHiddenAndEqualToTheList(t *testing.T) {
 	if ownerStats.Total != 2 {
 		t.Fatalf("the owner counted %d, want 2", ownerStats.Total)
 	}
+	// The four dimensions are grouped on the server, not derived from a full
+	// scan: the counts must still add up.
+	if ownerStats.ByStatus[string(todo.StatusTriage)] != 2 {
+		t.Fatalf("by_status = %v", ownerStats.ByStatus)
+	}
+	sum := 0
+	for _, n := range ownerStats.ByStatus {
+		sum += n
+	}
+	if sum != ownerStats.Total {
+		t.Fatalf("status buckets add up to %d, total is %d", sum, ownerStats.Total)
+	}
 }
 
 func TestTodoConcurrentDecision_OneWins(t *testing.T) {

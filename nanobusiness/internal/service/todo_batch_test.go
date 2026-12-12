@@ -48,6 +48,23 @@ func TestTodoBatch_OneUncancelled(t *testing.T) {
 	wantCode(t, err, CodeTodoBatch)
 }
 
+// AC-27 asks for two different answers: the unit giving the todo away and the
+// unit it is going to both fail, but with their own side.
+func TestTodoBatchAdd_PendingTargetSide(t *testing.T) {
+	f := newTodoFixture(t)
+	v := f.schedulable(t, "u:a", "u:a", "bu1", "pending to b")
+	f.act(t, "u:a", v.ID, todo.ActionTransfer, TodoActionInput{Reason: "belongs there", TargetUnit: "u:b/bu2"})
+	b, err := f.svc.TodoBatchCreate(context.Background(), "u:b", "u:b", "bu2", "target batch")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = f.svc.TodoBatchAct(context.Background(), "u:b", b.ID, BatchAdd, TodoBatchInput{MemberIDs: []string{v.ID}})
+	p, ok := asProblem(err)
+	if !ok || p.Code != CodeTodoTransfer || p.Params["side"] != "target" {
+		t.Fatalf("target side conflict = %v", err)
+	}
+}
+
 func TestTodoBatch_FrozenIsImmutable(t *testing.T) {
 	f := newTodoFixture(t)
 	v := f.schedulable(t, "u:a", "u:a", "bu1", "freeze me")
@@ -146,9 +163,12 @@ func TestTodoBatch_StartSetsDeliveringAndSettlesToDone(t *testing.T) {
 	if got.Status != string(todo.StatusDelivering) || got.Delivery == nil || got.Delivery.InstanceID != started.InstanceID {
 		t.Fatalf("member after start = %s %+v", got.Status, got.Delivery)
 	}
-	// Starting again is refused and never produces a second run.
+	// Starting again is refused and never produces a second run. The reason says
+	// "started", so the UI can point at the run instead of "not frozen".
 	_, err = f.svc.TodoBatchAct(context.Background(), "u:a", b.ID, BatchStart, TodoBatchInput{WorkflowID: "prd_delivery"})
-	wantCode(t, err, CodeTodoBatch)
+	if p, ok := asProblem(err); !ok || p.Code != CodeTodoBatch || p.Params["reason"] != "started" {
+		t.Fatalf("second start = %v", err)
+	}
 	if f.startCalls != 1 {
 		t.Fatal("the second start ran the starter")
 	}

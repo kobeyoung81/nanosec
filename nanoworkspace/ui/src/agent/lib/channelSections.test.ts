@@ -33,6 +33,14 @@ describe('channelSections', () => {
     expect(ids(sections.rest)).toEqual(['b'])
   })
 
+  it('ignores an agent pin on the channel list', () => {
+    const rows = [row('a'), row('b', true)]
+    const sections = channelSections(rows, [{ kind: 'agent', id: 'a' }])
+    expect(ids(sections.pinned)).toEqual([])
+    expect(ids(sections.rest)).toEqual(['a'])
+    expect(ids(sections.dms)).toEqual(['b'])
+  })
+
   it('drops a pin whose row is gone instead of failing', () => {
     const rows = [row('a')]
     const sections = channelSections(rows, [pin('gone')])

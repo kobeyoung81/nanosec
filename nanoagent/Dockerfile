@@ -31,6 +31,16 @@ RUN --mount=type=cache,id=nanosec-gomod,target=/root/go/pkg/mod \
 # — agents/, sharedspace/ and the profile files live there directly.
 FROM kobeyoung81/nanoagent-runtime:24.04-node26.13.1-go1.27.4-r3
 
+# CodeGraph CLI: the code index an agent queries instead of reading files one by
+# one. Pinned here rather than in runtime-base on purpose — the dev build already
+# rebuilds this layer, so a tool change does not need a hand-built base image.
+#
+# The index is per worktree and never shared: `codegraph init` writes .codegraph/
+# (96 MB, ~14 s on this repository), and two trees sharing one index corrupt each
+# other. .gitignore keeps it out of commits.
+RUN npm install --global --no-audit --no-fund @colbymchenry/codegraph@1.6.7 \
+ && npm cache clean --force
+
 # Build metadata. All three come from the tagged commit (the version tag, the
 # commit sha, and that commit's time), so two builds of one tag describe the same
 # moment. `created` must be RFC 3339; the build script passes the commit time.

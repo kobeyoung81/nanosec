@@ -39,7 +39,7 @@ export function batchActions(batch: ApiBatch): string[] {
   }
 }
 
-export type StatsRow = { key: string; labelKey: string; count: number }
+export type StatsRow = { key: string; dimension: string; value: string; labelKey: string; count: number }
 
 export function statsRows(stats: ApiStats): StatsRow[] {
   const dimensions: Array<[string, Record<string, number>]> = [
@@ -51,7 +51,9 @@ export function statsRows(stats: ApiStats): StatsRow[] {
   const rows: StatsRow[] = []
   for (const [dimension, counts] of dimensions) {
     for (const [value, count] of Object.entries(counts).sort(([a], [b]) => a.localeCompare(b))) {
-      rows.push({ key: `${dimension}:${value}`, labelKey: `bu.todo.stat.${dimension}`, count })
+      // The value is kept apart: an assignee like "u:kim" contains a colon, so
+      // splitting the key back apart would cut it in half.
+      rows.push({ key: `${dimension}:${value}`, dimension, value, labelKey: `bu.todo.stat.${dimension}`, count })
     }
   }
   return rows

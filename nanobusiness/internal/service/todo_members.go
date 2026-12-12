@@ -60,8 +60,9 @@ func (s *Service) TodoAddMember(ctx context.Context, principal, orgID, buID, tar
 		return todoNotOwner()
 	}
 	target = strings.TrimSpace(target)
-	if target == "" {
-		return todoMemberInvalid("empty")
+	if !isUserPrincipal(target) {
+		// Only a platform user id is a member (G-1: no e-mail -> id lookup).
+		return todoMemberInvalid("principal")
 	}
 	if target == orgID {
 		return todoMemberInvalid("already_owner")
@@ -120,8 +121,8 @@ func (s *Service) TodoSetTriage(ctx context.Context, principal, orgID, buID, tar
 		return todoNotOwner()
 	}
 	target = strings.TrimSpace(target)
-	if target == "" {
-		return todoMemberInvalid("empty")
+	if !isUserPrincipal(target) {
+		return todoMemberInvalid("principal")
 	}
 	m, err := repo.Member(ctx, orgID, buID, target)
 	if err != nil {
@@ -139,4 +140,10 @@ func (s *Service) TodoSetTriage(ctx context.Context, principal, orgID, buID, tar
 	}
 	m.IsTriage = on
 	return repo.PutMember(ctx, m)
+}
+
+// isUserPrincipal is the member input's one rule: a platform user id ("u:<sub>"),
+// never an e-mail or a free-form name (G-1).
+func isUserPrincipal(principal string) bool {
+	return strings.HasPrefix(principal, "u:") && len(principal) > 2
 }

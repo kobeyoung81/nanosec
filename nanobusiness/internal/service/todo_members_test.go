@@ -111,6 +111,18 @@ func TestTodoMembers_TriageSeat(t *testing.T) {
 	}
 }
 
+func TestTodoMembers_OnlyAUserIDIsAMember(t *testing.T) {
+	f := newTodoFixture(t)
+	for _, bad := range []string{"", "kim@example.test", "agent:x", "u:"} {
+		if err := f.svc.TodoAddMember(context.Background(), "u:a", "u:a", "bu1", bad); err == nil {
+			t.Fatalf("member %q was accepted", bad)
+		}
+	}
+	if err := f.svc.TodoAddMember(context.Background(), "u:a", "u:a", "bu1", "u:kim"); err != nil {
+		t.Fatalf("a user id was refused: %v", err)
+	}
+}
+
 func TestTodoMembers_ListCarriesTheImplicitOwner(t *testing.T) {
 	f := newTodoFixture(t)
 	rows, err := f.svc.TodoMembers(context.Background(), "u:a", "u:a", "bu1")

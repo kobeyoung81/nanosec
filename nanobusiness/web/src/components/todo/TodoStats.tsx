@@ -34,11 +34,12 @@ export function TodoStats({ stats, onOpenList, t }: Props) {
         </thead>
         <tbody>
           {rows.map((row) => {
-            const [dimension, value] = row.key.split(':')
             return (
               <tr key={row.key} className="border-t border-border">
                 <td className="py-1">{t(row.labelKey)}</td>
-                <td className="py-1">{dimension === 'status' ? t(statusLabelKey(value)) : value || t('bu.todo.stat.empty')}</td>
+                <td className="py-1">
+                  {row.dimension === 'status' ? t(statusLabelKey(row.value)) : row.value || t('bu.todo.stat.empty')}
+                </td>
                 <td className="py-1 text-right">{row.count}</td>
               </tr>
             )

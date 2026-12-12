@@ -59,6 +59,8 @@ describe('todo data', () => {
     expect(rows).toHaveLength(6)
     expect(rows.some((row) => row.key === 'status:archived' && row.count === 1)).toBe(true)
     expect(rows.find((row) => row.key === 'type:bug')?.labelKey).toBe('bu.todo.stat.type')
+    // A colon inside the value must survive: splitting the key would cut it.
+    expect(rows.find((row) => row.key === 'assignee:u:kim')?.value).toBe('u:kim')
   })
 
   it('shows an unreadable date as nothing, not NaN', () => {

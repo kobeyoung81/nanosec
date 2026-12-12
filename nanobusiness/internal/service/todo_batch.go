@@ -321,7 +321,7 @@ func (s *Service) startBatch(ctx context.Context, b *store.TodoBatch, principal 
 	}
 	check := s.todoCheckStart
 	if check == nil {
-		check = s.checkStartInputs
+		check = s.CheckStartInputs
 	}
 	missingParams, missingBindings, err := check(ctx, b.OrgID, b.BUID, workflowID, in.Parameters, in.Bindings)
 	if err != nil {
@@ -372,10 +372,10 @@ func (s *Service) startBatch(ctx context.Context, b *store.TodoBatch, principal 
 	return nil
 }
 
-// checkStartInputs is the real check: declared parameters and their defaults,
-// then the asset bindings a run needs. Both lists are returned whole so a UI can
-// show them together.
-func (s *Service) checkStartInputs(ctx context.Context, orgID, buID, workflowID string, params map[string]any, bindings map[string]spec.AssetBinding) ([]string, []string, error) {
+// CheckStartInputs is the real check a batch start runs before it calls the
+// engine: declared parameters and their defaults, then the asset bindings a run
+// needs. Both lists come back whole so a UI can show them together.
+func (s *Service) CheckStartInputs(ctx context.Context, orgID, buID, workflowID string, params map[string]any, bindings map[string]spec.AssetBinding) ([]string, []string, error) {
 	decls, err := s.containerParameters(ctx, orgID, buID)
 	if err != nil {
 		return nil, nil, err

@@ -30,7 +30,7 @@ const (
 func Can(r Role, a Action) error {
 	if r == RoleAgent {
 		switch a {
-		case ActionView, ActionHistory, ActionCreate, ActionEdit, ActionSuggest, ActionCandidate, ActionMember:
+		case ActionView, ActionHistory, ActionCreate, ActionSuggest, ActionCandidate, ActionMember:
 			return nil
 		}
 		return ErrAgentNotAllowed

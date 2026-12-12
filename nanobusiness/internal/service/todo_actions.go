@@ -292,8 +292,11 @@ func (s *Service) todoMerge(ctx context.Context, t *store.Todo, principal string
 		cur.Status = string(todo.StatusMerged)
 		cur.MergedInto = &store.TodoTarget{ID: target.ID, OrgID: target.OrgID, BUID: target.BUID, Number: target.Number}
 		cur.UpdatedBy, cur.UpdatedAt = principal, now
-		appendChange(cur, now, "decision", string(todo.ActionMerge), principal, strings.TrimSpace(in.Reason), from, cur.Status,
-			map[string]any{"target_number": target.Number})
+		detail := map[string]any{"target_number": target.Number}
+		if seq := adoptLatest(cur); seq > 0 {
+			detail["adopted"] = seq
+		}
+		appendChange(cur, now, "decision", string(todo.ActionMerge), principal, strings.TrimSpace(in.Reason), from, cur.Status, detail)
 		appendChange(cur, now, "status", string(todo.ActionMerge), principal, strings.TrimSpace(in.Reason), from, cur.Status, nil)
 	})
 	if err != nil {

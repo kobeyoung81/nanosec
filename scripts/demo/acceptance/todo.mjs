@@ -97,6 +97,12 @@ async function create(title, problem, extra = {}) {
 
 const browser = await chromium.launch()
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+// The shell takes its language from the browser unless a preference is stored;
+// this account's assertions are the zh-CN strings, so store the preference
+// before the first document loads.
+await page.addInitScript(() => {
+  try { localStorage.setItem('nanoportal.lang', 'zh-CN') } catch { /* private mode */ }
+})
 const pageErrors = []
 page.on('pageerror', (e) => pageErrors.push(e.message))
 await login(page, BASE, EMAIL, PASSWORD)

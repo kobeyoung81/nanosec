@@ -302,9 +302,13 @@ type EditFileTool struct {
 
 func (t *EditFileTool) Name() string { return "edit" }
 func (t *EditFileTool) Description() string {
-	return `Edit a file by replacing an exact text match. The old_text must appear exactly once in the file — ` +
-		`keep it to the shortest unique fragment. One call carries at most 16 KiB in old_text and new_text; ` +
-		`a larger rewrite belongs in write (first chunk) followed by append=true.`
+	// The thresholds are rendered from the constants, never typed twice: a
+	// description that quotes a number it does not own drifts the moment the
+	// limit changes.
+	return fmt.Sprintf(`Edit a file by replacing exact text matches. Two shapes are accepted:
+- one edit: path / old_text / new_text — the original form, unchanged;
+- a batch: edits: [{path, old_text, new_text}, …] — every entry applied in request order, all or nothing.
+Every old_text must appear exactly once in its file — keep it to the shortest unique fragment. A batch suits a handful of places in a few files (say 5 edits across 3 files, each ≤1 KiB and ≤5 KiB in total); a bigger rewrite belongs in write (first chunk) followed by append=true. One call carries at most %d bytes in old_text and %d bytes in new_text, and never loads a file past %d bytes. Do not mix the two shapes in one call.`, maxInlineWriteBytes, maxInlineWriteBytes, editMaxBytes)
 }
 func (t *EditFileTool) Parameters() provider.ParameterSchema {
 	return provider.ParameterSchema{
@@ -317,60 +321,35 @@ func (t *EditFileTool) Parameters() provider.ParameterSchema {
 		Required: []string{"path", "old_text", "new_text"},
 	}
 }
+
+// RawParameters carries the shape the structured schema cannot express: the
+// optional edits array. Nothing is marked required — the flat three keys and the
+// container are alternatives, so requiring either would reject the other.
+func (t *EditFileTool) RawParameters() []byte {
+	return []byte(`{
+  "type": "object",
+  "properties": {
+    "path": { "type": "string", "description": "Path to the file to edit (single-edit shape)" },
+    "old_text": { "type": "string", "description": "Exact text to find; it must appear exactly once (single-edit shape)" },
+    "new_text": { "type": "string", "description": "Text to replace with; empty string deletes (single-edit shape)" },
+    "edits": {
+      "type": "array",
+      "description": "Edits to apply in request order, all or nothing (batch shape)",
+      "items": {
+        "type": "object",
+        "properties": {
+          "path": { "type": "string", "description": "Path to the file to edit" },
+          "old_text": { "type": "string", "description": "Exact text to find; it must appear exactly once in that file" },
+          "new_text": { "type": "string", "description": "Text to replace with; an empty string deletes" }
+        },
+        "required": ["path", "old_text", "new_text"]
+      }
+    }
+  }
+}`)
+}
 func (t *EditFileTool) Execute(ctx context.Context, params map[string]any) (string, error) {
-	path, ok := params["path"].(string)
-	if !ok {
-		return "", fmt.Errorf("missing path")
-	}
-	oldText, ok := params["old_text"].(string)
-	if !ok {
-		return "", fmt.Errorf("missing old_text")
-	}
-	newText, _ := params["new_text"].(string)
-
-	safe, err := safePathIn(t.Workspace, t.SharedWorkspace, path)
-	if err != nil {
-		return "", err
-	}
-
-	// A match or a replacement past the inline limit is a body that would have
-	// to travel in one response — the shape the upstream cuts in half. Name the
-	// smaller route instead.
-	if len(oldText) > maxInlineWriteBytes {
-		return "", fmt.Errorf("old_text is %d bytes, past the %d-byte limit for one call — match the shortest unique fragment instead",
-			len(oldText), maxInlineWriteBytes)
-	}
-	if len(newText) > maxInlineWriteBytes {
-		return "", fmt.Errorf("new_text is %d bytes, past the %d-byte limit for one call — rewrite the section with write (first chunk) followed by append=true",
-			len(newText), maxInlineWriteBytes)
-	}
-
-	// An edit loads the file to count and replace the match, so a file past the
-	// limit is refused with a route that does not need the whole body.
-	if info, err := os.Stat(safe); err == nil && info.Size() > editMaxBytes {
-		return "", fmt.Errorf("file is %d bytes, past the %d-byte edit limit — locate the text with grep/read and rewrite the section with write",
-			info.Size(), int64(editMaxBytes))
-	}
-
-	data, err := os.ReadFile(safe)
-	if err != nil {
-		return "", err
-	}
-	content := string(data)
-
-	count := strings.Count(content, oldText)
-	if count == 0 {
-		return "", fmt.Errorf("old_text not found in file")
-	}
-	if count > 1 {
-		return "", fmt.Errorf("old_text appears %d times — provide more context to make a unique match", count)
-	}
-
-	newContent := strings.Replace(content, oldText, newText, 1)
-	if err := os.WriteFile(safe, []byte(newContent), 0644); err != nil {
-		return "", err
-	}
-	return "File edited successfully", nil
+	return t.executeEdits(ctx, params)
 }
 
 // ListDirTool lists files in a directory.

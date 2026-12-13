@@ -142,6 +142,13 @@ describe('togglePlugin', () => {
     expect(layout.hiddenSlots).toEqual({ right: true })
   })
 
+  it('does not write the flag when the dock is already visible (T12)', () => {
+    const layout = makeLayout()
+    expect(togglePlugin(layout, 'git', defs)).toBe('right')
+    expect(layout.docks.right.tabs).toEqual(['git'])
+    expect('right' in layout.hiddenSlots).toBe(false)
+  })
+
   it('is a reveal on the first click and a removal on the second (T10)', () => {
     const layout = makeLayout({
       docks: { ...makeLayout().docks, right: { tabs: ['files'], active: 'files' } },

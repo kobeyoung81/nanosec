@@ -1174,13 +1174,8 @@ seat and may not submit a `preset=review` task.
 Blocked reasons are computed from the definition and the asset ledger
 (`waiting_join`, `inputs_missing`, `outputs_missing`, `intent_unknown`,
 `commitment_breached`); panels render them from `bu.block.*` with the service's
-sentence as fallback. Each tick returns expired leases, writes
-`commitment.breached` once per task, and retries failed dispatches. Every one of
-those responsibilities is a single indexed query (`bu_tasks.sweep_state_updated`,
-`bu_workflows.sweep_state`), not a per-instance scan of `bu_tasks`: the
-commitment check reads the candidates once, filters them against the running
-instances in memory, and reads each pinned version's commitment offsets once
-(cached). The predicates are unchanged — only where they run.
+sentence as fallback. A five-second sweep returns expired leases, writes
+`commitment.breached` once per task, and retries failed dispatches.
 
 The dispatch receipt window is `NANOSEC_BUSINESS_ACK_LEASE` (default `5m`; the
 value reaches both dispatch and redispatch, and the reason sentences quote it).

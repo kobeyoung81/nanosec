@@ -121,26 +121,6 @@ func (m *MongoPort) ListTasks(match func(*Task) bool) []*Task {
 	return out
 }
 
-// SweepTasks is one indexed read. A decode failure skips the row, the same way
-// ListTasks does, so one malformed document cannot stop the sweep.
-func (m *MongoPort) SweepTasks(q TaskSweep) ([]*Task, error) {
-	ctx := context.Background()
-	cur, err := m.db.Collection("bu_tasks").Find(ctx, q.Doc())
-	if err != nil {
-		return nil, err
-	}
-	defer cur.Close(ctx)
-	var out []*Task
-	for cur.Next(ctx) {
-		var t Task
-		if err := cur.Decode(&t); err != nil {
-			continue
-		}
-		out = append(out, &t)
-	}
-	return out, cur.Err()
-}
-
 func (m *MongoPort) CASUpdateTask(id, expectState string, expectSeq int64, mutate func(*Task)) error {
 	ctx := context.Background()
 	var cur Task

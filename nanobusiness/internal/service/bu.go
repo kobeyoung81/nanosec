@@ -67,13 +67,6 @@ type Service struct {
 	todoInstanceState func(ctx context.Context, id string) (string, bool)
 	todoUnitName      func(ctx context.Context, orgID, buID string) (string, bool, error)
 	todoCheckStart    func(ctx context.Context, orgID, buID, workflowID string, params map[string]any, bindings map[string]spec.AssetBinding) ([]string, []string, error)
-
-	// commitments caches "task key -> commitment offset" per version, so the
-	// sweep reads a definition once instead of once per running instance.
-	commitments *versionCommitments
-	// instances replaces the running-instances query in unit tests; nil reads
-	// bu_workflows. Without it Tick cannot be driven without a database.
-	instances func(ctx context.Context) ([]*store.Workflow, error)
 }
 
 type seams struct {
@@ -91,20 +84,13 @@ type seams struct {
 
 // New builds a service over a database.
 func New(db *mongo.Database) *Service {
-	return &Service{
-		DB:          db,
-		Now:         func() time.Time { return time.Now().UTC() },
-		commitments: newVersionCommitments(versionCacheCap),
-	}
+	return &Service{DB: db, Now: func() time.Time { return time.Now().UTC() }}
 }
 
 // WithPort gives the service its persistence port, which is what the runtime
 // half needs. The lifecycle half works on the database directly.
 func (s *Service) WithPort(p store.Port) *Service {
 	s.Store = store.New(p)
-	if s.commitments == nil {
-		s.commitments = newVersionCommitments(versionCacheCap)
-	}
 	return s
 }
 

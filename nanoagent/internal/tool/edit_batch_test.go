@@ -694,6 +694,31 @@ func TestEditBatch_PositionsFinalLines(t *testing.T) {
 	}
 }
 
+// TestEditBatch_EarlierEditFollowsLaterOne pins the offset bookkeeping: an edit
+// that landed early in the request can still be moved by a later edit above it,
+// and the reported line must describe the file that was written, not the buffer
+// the edit saw.
+func TestEditBatch_EarlierEditFollowsLaterOne(t *testing.T) {
+	dir := t.TempDir()
+	editFixture(t, dir, "a.txt", "l1\nl2\nl3\nKEEP\nMATCH\nEND\n", 0o644)
+
+	tool := &EditFileTool{Workspace: dir}
+	out, err := batchRun(t, tool, map[string]any{"edits": batchItems(
+		batchEdit(t, "a.txt", "MATCH", "M"),
+		batchEdit(t, "a.txt", "l1\nl2\nl3", "H"),
+	)})
+	if err != nil {
+		t.Fatalf("batch: %v", err)
+	}
+	want := "edited 2 of 2 edits\n1. a.txt:3\n2. a.txt:1"
+	if out != want {
+		t.Fatalf("result:\n%s\nwant:\n%s", out, want)
+	}
+	if got, want := readFixture(t, filepath.Join(dir, "a.txt")), "H\nKEEP\nM\nEND\n"; got != want {
+		t.Errorf("content = %q, want %q", got, want)
+	}
+}
+
 func TestEditBatch_Scale2000(t *testing.T) {
 	const lines = 2000
 	dir := t.TempDir()

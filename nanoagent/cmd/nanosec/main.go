@@ -44,6 +44,31 @@ var (
 	date    = "unknown"
 )
 
+// readWindowBudget is the read tool's per-call byte budget: a whole 64 KiB page
+// must fit, and a larger body budget raises it. It is a plain function so the
+// wiring below cannot drift without a test noticing.
+func readWindowBudget(maxToolResultChars int) int {
+	const floor = 64 << 10
+	if maxToolResultChars > floor {
+		return maxToolResultChars
+	}
+	return floor
+}
+
+// effectiveShellTimeout resolves the command limit for one tool registry: a
+// subagent profile's own value wins, then the agent's `shell_timeout`, then the
+// platform's tools.shell.timeout. Zero everywhere means "use the tool default".
+func effectiveShellTimeout(profile, agent, global time.Duration) time.Duration {
+	switch {
+	case profile > 0:
+		return profile
+	case agent > 0:
+		return agent
+	default:
+		return global
+	}
+}
+
 func main() {
 	setupLogger()
 	// The model client reports this build in its User-Agent; set it before any
@@ -417,10 +442,7 @@ func runAgent(userID string, bindingID int64, agentID, busURL string, readyFD in
 	// The read tool's window is its own budget, not a fraction of the total: it
 	// has to fit a whole 64 KiB body, and its paging footer has to survive the
 	// global safety net below (A-18).
-	readWindowBytes := 64 << 10
-	if n := merged.Agent.MaxToolResultChars; n > readWindowBytes {
-		readWindowBytes = n
-	}
+	readWindowBytes := readWindowBudget(merged.Agent.MaxToolResultChars)
 
 	// buildToolsWith builds a tool registry with optional per-profile overrides
 	// (shell timeout, workspace restriction). nil/zero means inherit the agent's
@@ -438,13 +460,8 @@ func runAgent(userID string, bindingID int64, agentID, busURL string, readyFD in
 		// live changes to the agent's effective settings: the agent's own
 		// shell_timeout wins, the global tools.shell.timeout is the fallback,
 		// and a subagent profile override wins over both.
-		shTimeout := agentsMap[defaultAgent].ShellTimeout()
-		if shTimeout <= 0 {
-			shTimeout = time.Duration(merged.Tools.Shell.Timeout)
-		}
-		if shellTimeout > 0 {
-			shTimeout = shellTimeout
-		}
+		shTimeout := effectiveShellTimeout(shellTimeout, agentsMap[defaultAgent].ShellTimeout(),
+			time.Duration(merged.Tools.Shell.Timeout))
 		shellRuntime := tool.Runtime{
 			Workspace: ws,
 			Shared:    sh,

@@ -309,7 +309,8 @@ func (c *Capture) Marker(fullPath string) string {
 	}
 	var b strings.Builder
 	if c.inline {
-		fmt.Fprintf(&b, "[truncated] 行内截断；已返回 %d / 总 %d 字节；全文：%s\n", c.returned, c.total, where)
+		fmt.Fprintf(&b, "[truncated] 行内截断；已返回 %d / 总 %d 字节（已省略 %d 字节）；全文：%s\n",
+			c.returned, c.total, c.total-int64(c.returned), where)
 	} else {
 		fmt.Fprintf(&b, "[truncated] 已省略 %d / 总 %d 行；全文：%s\n", c.omittedLines, c.totalLines, where)
 	}

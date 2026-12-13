@@ -125,7 +125,10 @@ func readLinesWindow(r io.Reader, countLines bool, offset, limit, capBytes int) 
 			}
 			if lineNo >= offset && !w.BodyFull && w.End < offset+limit-1 {
 				hasNewline := strings.HasSuffix(line, "\n")
-				text := strings.TrimSuffix(strings.TrimSuffix(line, "\n"), "\r")
+				// Only the newline ends the line: a CRLF file keeps its \r as
+				// content, so the pages join back to the source byte for byte
+				// (A-7, AC-30/AC-32).
+				text := strings.TrimSuffix(line, "\n")
 				if lineNo == offset {
 					text = strings.TrimPrefix(text, "\ufeff")
 				}
@@ -208,8 +211,8 @@ func windowResult(path string, size int64, kind contentKind, w lineWindow) strin
 	// that line cannot be reached with offset, so the marker names bytes and
 	// points at the file itself as the full text (FR-7).
 	if w.Inline {
-		fmt.Fprintf(&b, "[truncated] 行内截断；已返回 %d / 总 %d 字节；全文：%s（用 bash/head -c 读剩余）\n",
-			w.Returned, size, path)
+		fmt.Fprintf(&b, "[truncated] 行内截断；已返回 %d / 总 %d 字节（已省略 %d 字节）；全文：%s（用 bash/head -c 读剩余）\n",
+			w.Returned, size, size-int64(w.Returned), path)
 	} else {
 		switch {
 		case w.Start == 0:

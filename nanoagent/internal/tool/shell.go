@@ -98,13 +98,6 @@ func NewShellTool(rt Runtime) *ShellTool {
 	}
 }
 
-// WithSharedWorkspace returns a copy of the tool with a shared workspace set.
-func (t *ShellTool) WithSharedWorkspace(shared string) *ShellTool {
-	c := *t
-	c.SharedWorkspace = shared
-	return &c
-}
-
 func (t *ShellTool) Name() string {
 	return "bash"
 }
@@ -227,6 +220,15 @@ func execShell(ctx context.Context, cmdStr, workspace string, timeout time.Durat
 	return out, nil
 }
 
+// timeoutSeconds renders a limit the way the marker must read: whole seconds,
+// rounded up, so a sub-second test limit is "1s" rather than "0s" (N5).
+func timeoutSeconds(timeout time.Duration) int {
+	if timeout <= 0 {
+		return 0
+	}
+	return int((timeout + time.Second - 1) / time.Second)
+}
+
 // timeoutNote is the second half of a timeout result: the limit that fired,
 // that the command is not running any more, and where its full output lives —
 // the three things a caller needs to tell "timed out" from "finished".
@@ -236,5 +238,5 @@ func timeoutNote(timeout time.Duration, fullPath string) string {
 		where = "(本次调用未保存全文)"
 	}
 	return fmt.Sprintf("[timeout] 命令超过 %ds 上限，已终止；已产生的输出保留在上面；全文：%s\n",
-		int(timeout.Seconds()), where)
+		timeoutSeconds(timeout), where)
 }

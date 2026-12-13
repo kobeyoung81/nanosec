@@ -95,6 +95,40 @@ func TestRead_PagingIsNotTruncation(t *testing.T) {
 	}
 }
 
+// TestRead_CRLFPagesJoinBack pins A-7's encoding rule: \r is line content, not
+// a separator. Trimming it made paged reads of a CRLF file join to something
+// that is not the source (AC-30/AC-32 compare byte for byte).
+func TestRead_CRLFPagesJoinBack(t *testing.T) {
+	dir := t.TempDir()
+	var b strings.Builder
+	for i := 1; i <= 3000; i++ {
+		fmt.Fprintf(&b, "line %05d %s\r\n", i, strings.Repeat("w", 40))
+	}
+	src := b.String()
+	writeFixture(t, dir, "crlf.txt", []byte(src))
+
+	var joined strings.Builder
+	offset := 1
+	for page := 0; page < 20; page++ {
+		out := readFile(t, dir, "crlf.txt", map[string]any{"offset": offset})
+		body := out
+		if idx := strings.Index(out, "\n["); idx >= 0 {
+			body = out[:idx+1]
+		}
+		joined.WriteString(body)
+		if !strings.Contains(out, "continue with offset=") {
+			break
+		}
+		rest := out[strings.LastIndex(out, "continue with offset=")+len("continue with offset="):]
+		if _, err := fmt.Sscanf(rest, "%d", &offset); err != nil {
+			t.Fatalf("cannot parse the next offset from %q: %v", rest, err)
+		}
+	}
+	if joined.String() != src {
+		t.Errorf("the pages join to %d bytes, the source is %d (CRLF must survive)", joined.Len(), len(src))
+	}
+}
+
 // TestRead_FooterSurvivesANearlyFullBody is AC-31's third case: a page whose
 // body is close to the cap still carries its complete paging footer, so the
 // caller can continue.
@@ -175,7 +209,9 @@ func TestShellTool_TimeoutKeepsWhatItPrinted(t *testing.T) {
 	if strings.Contains(out, "after") {
 		t.Errorf("the terminated command must not print its tail, got %q", out)
 	}
-	for _, want := range []string{"[timeout]", "0s", "已终止", "全文："} {
+	// The limit reads in whole seconds rounded up, so a 300 ms test limit is
+	// "1s" — a sub-second limit must not claim "0s" (reviewer's N5).
+	for _, want := range []string{"[timeout]", "1s", "已终止", "全文："} {
 		if !strings.Contains(out, want) {
 			t.Errorf("timeout result is missing %q: %q", want, out)
 		}

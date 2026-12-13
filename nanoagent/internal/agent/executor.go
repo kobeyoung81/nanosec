@@ -72,8 +72,11 @@ type reactRequest struct {
 	temperature *float32
 	topP        float32
 	sessionID   string
-	tools       []provider.ToolDef
-	maxIter     int
+	// parentSessionID names the session that asked for this run; empty for the
+	// main conversation and the per-purpose calls.
+	parentSessionID string
+	tools           []provider.ToolDef
+	maxIter         int
 }
 
 func reactLoop(ctx context.Context, req reactRequest, hooks reactHooks) (string, string, *provider.ChatResponse, error) {
@@ -109,6 +112,7 @@ func reactLoop(ctx context.Context, req reactRequest, hooks reactHooks) (string,
 			Temperature:     req.temperature,
 			TopP:            req.topP,
 			SessionID:       req.sessionID,
+			ParentSessionID: req.parentSessionID,
 		}, messageID)
 		resp = r
 		// A response whose tool-call arguments are not usable JSON is not a

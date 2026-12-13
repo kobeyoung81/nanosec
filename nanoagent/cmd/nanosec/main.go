@@ -45,6 +45,9 @@ var (
 
 func main() {
 	setupLogger()
+	// The model client reports this build in its User-Agent; set it before any
+	// provider exists so the first request already carries the right value.
+	provider.SetClientVersion(version)
 
 	rootCmd := &cobra.Command{
 		Use:          "nanosec",

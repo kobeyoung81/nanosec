@@ -103,6 +103,24 @@ func sessionIDFromContext(ctx context.Context) string {
 	return id
 }
 
+// parentSessionIDKey carries the session that asked for a delegated call, so the
+// transport can emit it as X-Parent-Session-Id. Only subagents set it.
+type parentSessionIDKey struct{}
+
+// withParentSessionID attaches the parent session ID to ctx. A no-op for an
+// empty ID: the header is absent for main-conversation calls, not empty.
+func withParentSessionID(ctx context.Context, id string) context.Context {
+	if id == "" {
+		return ctx
+	}
+	return context.WithValue(ctx, parentSessionIDKey{}, id)
+}
+
+func parentSessionIDFromContext(ctx context.Context) string {
+	id, _ := ctx.Value(parentSessionIDKey{}).(string)
+	return id
+}
+
 // loggingTransport wraps http.RoundTripper to log every LLM HTTP exchange.
 // INFO level: method, URL, status, elapsed.
 // DEBUG level: full request and response bodies.
@@ -113,12 +131,12 @@ type loggingTransport struct {
 func (t *loggingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	start := time.Now()
 
-	// go-openai v1.41.2 has no per-request header API, so the session ID is
-	// carried on the request context and applied here. Gateways use X-Session-Id
-	// to keep prompt-cache/routing affinity stable across a conversation.
-	if sid := sessionIDFromContext(req.Context()); sid != "" {
-		req.Header.Set("X-Session-Id", sid)
-	}
+	// go-openai v1.41.2 has no per-request header API, so the labels are carried
+	// on the request context and applied here. This is the only place in the
+	// package that writes them; see applyClientLabels.
+	applyClientLabels(req,
+		sessionIDFromContext(req.Context()),
+		parentSessionIDFromContext(req.Context()))
 
 	// Capture request body without consuming it.
 	var reqBody string
@@ -184,6 +202,7 @@ func (t *loggingTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 
 func (p *OpenAIProvider) Chat(ctx context.Context, req ChatRequest) (*ChatResponse, error) {
 	ctx = withSessionID(ctx, req.SessionID)
+	ctx = withParentSessionID(ctx, req.ParentSessionID)
 	ctx = withExplicitTemperature(ctx, req.Temperature)
 	if p.requestTimeout > 0 {
 		var cancel context.CancelFunc
@@ -242,6 +261,7 @@ func (p *OpenAIProvider) Chat(ctx context.Context, req ChatRequest) (*ChatRespon
 // the full content, any accumulated tool calls, and usage.
 func (p *OpenAIProvider) ChatStream(ctx context.Context, req ChatRequest) (<-chan ChatStreamEvent, error) {
 	ctx = withSessionID(ctx, req.SessionID)
+	ctx = withParentSessionID(ctx, req.ParentSessionID)
 	ctx = withExplicitTemperature(ctx, req.Temperature)
 	openaiReq, err := buildChatRequest(req, p.defaultModel, true)
 	if err != nil {

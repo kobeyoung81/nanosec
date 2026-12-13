@@ -262,3 +262,19 @@ func TestProbeModel_EmptyVersionFallsBack(t *testing.T) {
 		t.Fatalf("user agent = %q, want %q", captures[0].ua, want)
 	}
 }
+
+// TestApplyLabels_NilHeader covers the defensive branch: a request built without
+// a header map must be labelled, not panic.
+func TestApplyLabels_NilHeader(t *testing.T) {
+	req := &http.Request{}
+	applyLabels(req, "dev-ed53dc9")
+	if req.Header == nil {
+		t.Fatal("applyLabels left the header map nil")
+	}
+	if got := req.Header.Get("User-Agent"); !strings.HasPrefix(got, "nanosec/dev-ed53dc9 (") {
+		t.Fatalf("user agent = %q", got)
+	}
+	if req.Header.Get(headerSessionID) == "" || req.Header.Get(headerRequestID) == "" {
+		t.Fatalf("labels missing: %v", req.Header)
+	}
+}

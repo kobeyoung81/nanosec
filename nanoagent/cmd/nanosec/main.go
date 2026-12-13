@@ -395,10 +395,15 @@ func runAgent(userID string, bindingID int64, agentID, busURL string, readyFD in
 	// later, once it is assigned.
 	var subMgr *agent.SubagentManager
 
-	// toolOutputDir is where a command's full output is saved. It sits inside the
-	// agent home and is created once, after the home is resolved; the tool
-	// closures below read it at call time.
-	toolOutputDir := ""
+	// agentHome, sharedWS and toolOutputDir are resolved after this point (the
+	// workspace manager needs the record first), and the tool closures below
+	// read them at call time. Declared here because a closure may only name
+	// variables that exist above it.
+	var (
+		agentHome     string
+		sharedWS      string
+		toolOutputDir string
+	)
 
 	// Skills are materialized into paths.SkillsDir by the hypervisor from the
 	// platform catalog; the agent process only reads them.
@@ -447,6 +452,8 @@ func runAgent(userID string, bindingID int64, agentID, busURL string, readyFD in
 			Guard:     tool.NewGuard(ws, sh),
 			Capture: tool.CaptureConfig{
 				Dir:     toolOutputDir,
+				Home:    agentHome,
+				Shared:  sharedWS,
 				BodyCap: merged.Agent.MaxToolResultChars,
 			},
 		}
@@ -596,8 +603,8 @@ func runAgent(userID string, bindingID int64, agentID, busURL string, readyFD in
 	if err := wsMgr.EnsureDirs(); err != nil {
 		return fmt.Errorf("create agent workspace: %w", err)
 	}
-	agentHome := wsMgr.AgentWorkspace()
-	sharedWS := wsMgr.SharedWorkspace()
+	agentHome = wsMgr.AgentWorkspace()
+	sharedWS = wsMgr.SharedWorkspace()
 
 	// Full command output lives inside the agent home and nowhere else: a path
 	// outside it could be a symlink into the shared workspace (FR-8, NFR-4).

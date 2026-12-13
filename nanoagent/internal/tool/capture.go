@@ -22,8 +22,16 @@ const (
 // CaptureConfig describes where one command's output is kept: the directory of
 // full-text files, the size of the body handed back to the model, and the size
 // of the saved full text.
+//
+// Home and Shared bound the directory: the resolved Dir must sit inside Home and
+// outside the shared workspace, or the capture degrades to body-only. `.nanosec`
+// is writable by the agent, and nothing in the delete guard or the read-only
+// whitelist stops `ln -s`, so a swapped directory would otherwise drop command
+// output — possibly sensitive — outside the home (FR-8, NFR-4).
 type CaptureConfig struct {
 	Dir     string
+	Home    string
+	Shared  string
 	BodyCap int
 	FullCap int64
 }
@@ -75,16 +83,51 @@ func NewCapture(cfg CaptureConfig) (*Capture, error) {
 	if err := os.MkdirAll(cfg.Dir, captureDirPerm); err != nil {
 		return nil, fmt.Errorf("tool output directory: %w", err)
 	}
+	dir, ok := captureDir(cfg)
+	if !ok {
+		// An unusable or redirected directory must not fail the command, and it
+		// must not write outside the home either: body only, no path.
+		return c, nil
+	}
 	name, err := captureName()
 	if err != nil {
 		return nil, err
 	}
-	f, err := os.OpenFile(filepath.Join(cfg.Dir, name), os.O_CREATE|os.O_EXCL|os.O_WRONLY, captureFilePerm)
+	// The file is opened through the resolved directory, so the check above and
+	// the write below name the same place.
+	f, err := os.OpenFile(filepath.Join(dir, name), os.O_CREATE|os.O_EXCL|os.O_WRONLY, captureFilePerm)
 	if err != nil {
 		return nil, fmt.Errorf("tool output file: %w", err)
 	}
 	c.file, c.path = f, f.Name()
 	return c, nil
+}
+
+// captureDir resolves the output directory and reports whether it may be
+// written: inside Home when one is configured, and never inside the shared
+// workspace. It runs on every capture, not once at startup, because the
+// directory can be replaced between calls.
+func captureDir(cfg CaptureConfig) (string, bool) {
+	real, err := filepath.EvalSymlinks(cfg.Dir)
+	if err != nil {
+		return "", false
+	}
+	real = filepath.Clean(real)
+	if cfg.Shared != "" {
+		if shared, err := filepath.EvalSymlinks(cfg.Shared); err == nil && within(real, filepath.Clean(shared)) {
+			return "", false
+		}
+	}
+	if cfg.Home != "" {
+		home, err := filepath.EvalSymlinks(cfg.Home)
+		if err != nil {
+			return "", false
+		}
+		if !within(real, filepath.Clean(home)) {
+			return "", false
+		}
+	}
+	return real, true
 }
 
 // captureName is a random file name, so two concurrent calls can never write

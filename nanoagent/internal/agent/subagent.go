@@ -329,7 +329,11 @@ func (m *SubagentManager) execute(ctx context.Context, profile SubagentProfile, 
 				var execErr error
 				res, execErr = reg.Execute(ctx, tc.Name, tc.Arguments)
 				if execErr != nil {
-					res = fmt.Sprintf("Error: %v", execErr)
+					// Same rule as the session loop: a timeout keeps the output
+					// it produced, so the error is appended instead of replacing
+					// it (FR-5). A subagent runs tools too; dropping its output
+					// here would have repaired only half the path.
+					res = toolResultForError(res, execErr)
 				}
 			}
 			// Some tools produce no output on success; LLM APIs require a

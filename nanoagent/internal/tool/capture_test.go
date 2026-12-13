@@ -275,6 +275,69 @@ func TestCapture_ConcurrentCallsDoNotShareFiles(t *testing.T) {
 	}
 }
 
+// TestCapture_RefusesARedirectedOutputDirectory is the reviewer's B4: the
+// output directory can be replaced with a link after startup, so every capture
+// resolves it and refuses to write outside the agent home or into the shared
+// workspace. The command still runs; only the full-text file is skipped.
+func TestCapture_RefusesARedirectedOutputDirectory(t *testing.T) {
+	home := t.TempDir()
+	outside := t.TempDir()
+	shared := t.TempDir()
+
+	cases := []struct {
+		name   string
+		target string
+	}{
+		{"outside the home", outside},
+		{"the shared workspace", shared},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			base := filepath.Join(t.TempDir(), "home")
+			dir := filepath.Join(base, ".nanosec", "tool-output")
+			if err := os.MkdirAll(filepath.Dir(dir), 0o700); err != nil {
+				t.Fatalf("mkdir: %v", err)
+			}
+			if err := os.Symlink(c.target, dir); err != nil {
+				t.Skipf("symlink unavailable: %v", err)
+			}
+			cap, err := NewCapture(CaptureConfig{Dir: dir, Home: base, Shared: shared, BodyCap: 1024})
+			if err != nil {
+				t.Fatalf("a redirected directory must degrade to body-only, not fail: %v", err)
+			}
+			if _, err := cap.Write([]byte("secret output\n")); err != nil {
+				t.Fatalf("write: %v", err)
+			}
+			body, path, _, _ := cap.Finish()
+			if body != "secret output\n" {
+				t.Errorf("the body must still come back, got %q", body)
+			}
+			if path != "" {
+				t.Errorf("no full-text path may be offered, got %q", path)
+			}
+			entries, err := os.ReadDir(c.target)
+			if err != nil {
+				t.Fatalf("read target: %v", err)
+			}
+			if len(entries) != 0 {
+				t.Errorf("%d file(s) were written outside the home: %v", len(entries), entries)
+			}
+		})
+	}
+	// Sanity: an ordinary directory inside the home still works.
+	dir := filepath.Join(home, ".nanosec", "tool-output")
+	cap, err := NewCapture(CaptureConfig{Dir: dir, Home: home, Shared: shared, BodyCap: 1024})
+	if err != nil {
+		t.Fatalf("new capture: %v", err)
+	}
+	if _, err := cap.Write([]byte("ok\n")); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	if _, path, _, _ := cap.Finish(); !strings.HasPrefix(path, home) {
+		t.Errorf("the full text must live under the home, got %q", path)
+	}
+}
+
 // TestCapture_Permissions pins the file mode: the full output is the agent's,
 // nobody else's.
 func TestCapture_Permissions(t *testing.T) {

@@ -141,6 +141,91 @@ func (g *Guard) changeDir(cwd string, words []string) (string, bool) {
 	return filepath.Clean(dir), true
 }
 
+// assignmentName returns NAME for a word that is a `NAME=value` assignment, or
+// "" when the word is not one.
+func assignmentName(word string) string {
+	eq := strings.IndexByte(word, '=')
+	if eq <= 0 {
+		return ""
+	}
+	for i := 0; i < eq; i++ {
+		c := word[i]
+		switch {
+		case c == '_':
+		case c >= 'a' && c <= 'z':
+		case c >= 'A' && c <= 'Z':
+		case c >= '0' && c <= '9' && i > 0:
+		default:
+			return ""
+		}
+	}
+	return word[:eq]
+}
+
+// guardBalancedSpan reads one substitution that starts at the beginning of s and
+// returns the script inside it plus how many bytes of s it consumed.
+func guardBalancedSpan(s, open, close string) (string, int) {
+	if !strings.HasPrefix(s, open) {
+		return "", 0
+	}
+	if open == close {
+		if end := strings.Index(s[len(open):], close); end >= 0 {
+			return s[len(open) : len(open)+end], len(open) + end + len(close)
+		}
+		return s[len(open):], len(s)
+	}
+	depth := 0
+	for i := 0; i+len(open) <= len(s); i++ {
+		switch {
+		case strings.HasPrefix(s[i:], open):
+			depth++
+			i += len(open) - 1
+		case strings.HasPrefix(s[i:], close):
+			depth--
+			if depth == 0 {
+				return s[len(open):i], i + len(close)
+			}
+			i += len(close) - 1
+		}
+	}
+	return s[len(open):], len(s)
+}
+
+// leadingAssignments strips the `NAME=value` prefixes of a segment and judges
+// every command substitution or backtick span in their values as a nested
+// script. It returns the words that remain (the actual command), or a finding
+// when the value deletes something the guard refuses.
+func (g *Guard) leadingAssignments(words []string, depth int) ([]string, Finding, bool) {
+	for len(words) > 0 && assignmentName(words[0]) != "" {
+		text := strings.Join(words, " ")
+		eq := strings.IndexByte(text, '=')
+		value := text[eq+1:]
+		inner, consumed := "", 0
+		switch {
+		case strings.HasPrefix(value, "$("):
+			inner, consumed = guardBalancedSpan(value, "$(", ")")
+		case strings.HasPrefix(value, "`"):
+			inner, consumed = guardBalancedSpan(value, "`", "`")
+		}
+		if consumed > 0 {
+			if f, blocked := g.check(inner, depth+1); blocked {
+				return nil, f, true
+			}
+			words = strings.Fields(text[eq+1+consumed:])
+			continue
+		}
+		// `NAME=word`: the assignment ends at the first blank.
+		rest := value
+		if i := strings.IndexAny(rest, " \t\n"); i >= 0 {
+			rest = rest[i:]
+		} else {
+			rest = ""
+		}
+		words = strings.Fields(rest)
+	}
+	return words, Finding{}, false
+}
+
 // judgeSegment decides one shell segment. Precedence inside the segment:
 // a pure-text command is exempt, a nested `-c`/`eval` script is parsed one
 // level down, an inline interpreter script that names rm is unresolvable, and
@@ -149,6 +234,19 @@ func (g *Guard) judgeSegment(words []string, cwd string, cwdBroken bool, depth i
 	if pureTextCommand(words) {
 		return Finding{}, false
 	}
+	// A leading `NAME=value` prefix is not the command name. Treating one as a
+	// runtime-expanded command refused `t0=$(date +%s); date -u +%s` whole, with a
+	// message about the assignment and no rm in sight (AC-20, review P1). The
+	// value is still judged: `X=$(rm -f f)` deletes, and bash -c "$CMD_RM" still
+	// fails closed one level down because there the expansion IS the command.
+	rest, prefixFinding, prefixBlocked := g.leadingAssignments(words, depth)
+	if prefixBlocked {
+		return prefixFinding, true
+	}
+	if len(rest) == 0 {
+		return Finding{}, false
+	}
+	words = rest
 	// A command whose own name is a runtime expansion cannot be read at all
 	// (AC-12's `bash -c "$CMD_RM"`): fail closed rather than assume it is
 	// harmless.

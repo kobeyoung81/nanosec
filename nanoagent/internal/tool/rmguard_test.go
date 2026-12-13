@@ -162,6 +162,13 @@ func TestGuard_RmTable(t *testing.T) {
 		// directory went through (reviewer's B2, second spelling).
 		{`bash -c rm -rf tmp/dir-k6`, MarkerRFRM, "tmp/dir-k6"},
 		{`bash -lc rm -rf tmp/dir-k7`, MarkerRFRM, "tmp/dir-k7"},
+		// A leading NAME=value is an assignment, not a command name: the timing
+		// prefix AC-20 names must run (review P1), while a delete inside its value
+		// is still refused.
+		{`t0=$(date +%s); date -u +%s`, "", ""},
+		{`f=$(ls -la)`, "", ""},
+		{`X=$(date +%s); echo X=$X`, "", ""},
+		{`X=$(rm -rf d)`, MarkerRFRM, ""},
 	}
 
 	for _, c := range cases {
@@ -425,5 +432,45 @@ func TestGuard_RefusesEveryForcedSpellingEndToEnd(t *testing.T) {
 		if !f.exists(t, c.dir) {
 			t.Errorf("%q deleted %s; it must survive", c.command, c.dir)
 		}
+	}
+}
+
+// TestGuard_AssignmentPrefixIsNotTheCommand is the review's P1: the dynamic-word
+// check ran on the segment's first word, so a NAME=$(...) assignment was
+// reported as "the command ... is a runtime expansion" even when the segment
+// held no rm at all. The prefix is now stripped, and its value is judged like a
+// nested script — which is what keeps the third case fail-closed.
+func TestGuard_AssignmentPrefixIsNotTheCommand(t *testing.T) {
+	f := newGuardFixture(t)
+
+	// 1. AC-20's own command shape must run.
+	if got, blocked := f.g.Check(`t0=$(date +%s); date -u +%s`); blocked {
+		t.Fatalf("an assignment prefix must not refuse the command: %s: %s", got.Marker, got.Reason)
+	}
+	if got, blocked := f.g.Check(`X=$(date +%s); echo X=$X`); blocked {
+		t.Fatalf("assignment then echo must run: %s: %s", got.Marker, got.Reason)
+	}
+
+	// 2. A delete inside the assignment is still refused, and the reason names the
+	//    delete rather than the assignment.
+	got, blocked := f.g.Check(`X=$(rm -rf victim)`)
+	if !blocked {
+		t.Fatal("a delete inside a command substitution must be refused")
+	}
+	if got.Marker != MarkerRFRM {
+		t.Fatalf("marker = %s, want %s (%s)", got.Marker, MarkerRFRM, got.Reason)
+	}
+	if strings.Contains(got.Reason, "runtime expansion") {
+		t.Fatalf("the reason blames the assignment, not the delete: %s", got.Reason)
+	}
+
+	// 3. When the expansion IS the command there is nothing to read, so it stays
+	//    fail-closed.
+	got, blocked = f.g.Check(`bash -c "$CMD_RM"`)
+	if !blocked {
+		t.Fatal(`bash -c "$CMD_RM" must stay refused`)
+	}
+	if got.Marker != MarkerUnresolved {
+		t.Fatalf("marker = %s, want %s (%s)", got.Marker, MarkerUnresolved, got.Reason)
 	}
 }

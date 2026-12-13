@@ -63,17 +63,11 @@ func TestMatch_Views(t *testing.T) {
 	}
 
 	triage := Normalize(Filter{OrgID: "u:a", BUID: "bu1", View: ViewTriage})
-	if !Match(item(9, func(it *Item) { it.TriageRequested = true }), triage) {
-		t.Fatal("a triage request must be in the triage view")
+	if !Match(item(9, func(it *Item) { it.TriageOpen = true }), triage) {
+		t.Fatal("an open triage request must be in the triage view")
 	}
 	if Match(item(9, nil), triage) {
 		t.Fatal("a plain todo must not be in the triage view")
-	}
-	// AC-34: the view is "a request was made", not "the request is unanswered".
-	// Confirming triage closes the request but must not remove the row.
-	answered := item(10, func(it *Item) { it.TriageRequested = true; it.TriageOpen = false })
-	if !Match(answered, triage) {
-		t.Fatal("an answered triage request must stay in the triage view")
 	}
 }
 

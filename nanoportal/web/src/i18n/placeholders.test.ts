@@ -176,4 +176,20 @@ describe('reserved plugin namespaces', () => {
     expect(Object.keys(zhCN.bu.duration).sort()).toEqual(['hour', 'minute', 'second'])
     expect(Object.keys(en.bu.duration).sort()).toEqual(['hour', 'minute', 'second'])
   })
+
+  // The workspace UI asks the host provider for this key (the unread dot in
+  // ChannelRow). Both files were missing it, and the component carried a
+  // hardcoded Chinese fallback, so English screens showed Chinese instead of
+  // the key. Pinned by shape, not by wording: the final copy is a product
+  // decision (U-2).
+  it('defines channel.unread in both languages', () => {
+    const zh = zhCN.channel.unread
+    const enUS = en.channel.unread
+    for (const value of [zh, enUS]) {
+      expect(typeof value).toBe('string')
+      expect(value.length).toBeGreaterThan(0)
+      expect(value).not.toBe('channel.unread')
+    }
+    expect(zh).not.toBe(enUS)
+  })
 })

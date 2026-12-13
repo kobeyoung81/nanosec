@@ -1,6 +1,7 @@
 {
   "channel": {
     "untitled": "未命名频道",
+    "unread": "未读",
     "memberCount": "{{count}} 名成员",
     "members": "成员",
     "mute": "禁言",

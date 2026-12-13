@@ -96,6 +96,14 @@ func (g *Guard) check(cmd string, depth int) (Finding, bool) {
 			}
 			continue
 		}
+		if words[0] == "pushd" || words[0] == "popd" {
+			// A directory stack cannot be followed statically. `pushd` also
+			// changes the working directory, so judging a later delete against
+			// the old one would be a guess in the wrong direction (reviewer's
+			// B3: pushd into an outside directory then delete was allowed).
+			cwdBroken = true
+			continue
+		}
 		if f, blocked := g.judgeSegment(words, cwd, cwdBroken, depth); blocked {
 			return f, true
 		}
@@ -521,14 +529,19 @@ func guardSubstitutionMentionsRm(words []string) (Finding, bool) {
 	return Finding{}, false
 }
 
-// guardNestedScript returns the script string a shell/eval word carries.
+// guardNestedScript returns the script a shell/eval word carries. Everything
+// after the script word belongs to the script: `eval rm -rf x` evaluates three
+// words, and reading only the first one judged `rm` as a delete with no target
+// and let the other two through (reviewer's B2). The same holds for `bash -c rm
+// -rf x`, where the shell takes the next word as the command and hands the rest
+// to it as arguments — fail closed rather than guess which word was meant.
 func guardNestedScript(words []string) (string, bool) {
 	for i, w := range words {
 		base := guardWord(w)
 		switch {
 		case base == "eval":
 			if i+1 < len(words) {
-				return words[i+1], true
+				return strings.Join(words[i+1:], " "), true
 			}
 			return "", false
 		case guardShells[base]:
@@ -539,7 +552,7 @@ func guardNestedScript(words []string) (string, bool) {
 				}
 				if strings.HasPrefix(t, "-") && (t == "-c" || (!strings.HasPrefix(t, "--") && strings.ContainsRune(t[1:], 'c'))) {
 					if j+1 < len(words) {
-						return words[j+1], true
+						return strings.Join(words[j+1:], " "), true
 					}
 					return "", false
 				}

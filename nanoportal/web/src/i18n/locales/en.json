@@ -1917,7 +1917,8 @@
       "sort": {
         "label": "Sort"
       },
-      "selectTodo": "Pick a todo on the left"
+      "selectTodo": "Pick a todo on the left",
+      "pickTask": "Pick a task above to see its detail; current: {{key}} {{state}}"
     },
     "status": {
       "draft": "Draft",

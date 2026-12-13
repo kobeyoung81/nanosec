@@ -24,6 +24,15 @@ describe('workbench partition mounting', () => {
     expect(source).not.toMatch(/\?\s*todoDetail\s*:\s*runDetail/)
   })
 
+  it('opens an instance on the task list, not on a task', () => {
+    // AC-44: the first thing the right column shows is the instance's tasks.
+    // An auto-selection effect (setSelectedTask(current?.id)) removes that
+    // state; a task that disappears may still clear the selection.
+    expect(source).not.toContain('setSelectedTask(current?.id')
+    expect(source).not.toMatch(/disabled=\{!actionable\}/)
+    expect(source).toContain("onBack={() => setSelectedTask('')}")
+  })
+
   it('renders each detail pane child unconditionally', () => {
     // A `{state.partition === 'run' ? runDetail : null}` inside the wrapper
     // would keep the hidden class and still unmount the child, which is the

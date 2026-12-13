@@ -229,15 +229,13 @@ export function TasksPanel({ ctx }: { ctx: PanelContext }) {
   }, [instance.data])
   const current = pickCurrent(tasks)
   const currentActionable = Boolean(current && isActionable(current.state))
+  // Opening an instance shows the task list, not a task: the AC's "先显示该实例
+  // 的 N 个任务" comes before any detail. Only a task that disappears (an action
+  // moved the instance on) clears the selection.
   useEffect(() => {
-    if (!currentActionable) {
-      if (selectedTask) setSelectedTask('')
-      return
-    }
-    if (!tasks.some((task) => task.id === selectedTask && isActionable(task.state))) {
-      setSelectedTask(current?.id ?? '')
-    }
-  }, [tasks, current, currentActionable, selectedTask])
+    if (!selectedTask) return
+    if (!tasks.some((task) => task.id === selectedTask)) setSelectedTask('')
+  }, [tasks, selectedTask])
 
   const runCounts = runs.data?.counts ?? { running: 0, completed: 0, cancelled: 0 }
   // No running instance but history exists: show the history instead of an
@@ -534,10 +532,7 @@ export function TasksPanel({ ctx }: { ctx: PanelContext }) {
                       data-task-chip={task.key}
                       data-task-current={isCurrent ? 'true' : undefined}
                       data-task-actionable={actionable ? 'true' : 'false'}
-                      disabled={!actionable}
-                      onClick={() => {
-                        if (actionable) setSelectedTask(task.id)
-                      }}
+                      onClick={() => setSelectedTask(task.id)}
                       className={`rounded-full border px-2 py-0.5 text-xs ${task.id === selectedTask ? 'border-primary' : ''} ${toneClass(task.state)}`}
                     >
                       {task.key} {titleByKey.get(task.key) || ''}
@@ -548,11 +543,16 @@ export function TasksPanel({ ctx }: { ctx: PanelContext }) {
               </div>
               <div className="min-h-0 flex-1 overflow-y-auto">
                 {selectedTask ? (
-                  <TaskDetail ctx={ctx} taskId={selectedTask} onChanged={() => { instance.reload(); runs.reload() }} />
+                  <TaskDetail
+                    ctx={ctx}
+                    taskId={selectedTask}
+                    onBack={() => setSelectedTask('')}
+                    onChanged={() => { instance.reload(); runs.reload() }}
+                  />
                 ) : (
                   <div data-run-waiting="" className="p-4 text-xs text-muted-foreground">
                     {current
-                      ? t('bu.panel.waiting', { key: current.key, state: t(`bu.taskState.${current.state}`) })
+                      ? t('bu.panel.pickTask', { key: current.key, state: t(`bu.taskState.${current.state}`) })
                       : t('bu.panel.noTask')}
                   </div>
                 )}

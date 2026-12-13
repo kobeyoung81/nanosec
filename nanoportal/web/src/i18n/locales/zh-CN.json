@@ -1917,7 +1917,8 @@
       "sort": {
         "label": "排序"
       },
-      "selectTodo": "从左边选一条待办"
+      "selectTodo": "从左边选一条待办",
+      "pickTask": "从上面选一个任务查看详情；当前可处理：{{key}} {{state}}"
     },
     "status": {
       "draft": "草稿",

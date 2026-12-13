@@ -426,11 +426,6 @@ func matchValue(got any, has bool, want any) bool {
 				if !found {
 					return false
 				}
-			case "$exists":
-				want, ok := arg.(bool)
-				if !ok || want != has {
-					return false
-				}
 			case "$regex":
 				flags := ""
 				if f, ok := m["$options"].(string); ok {

@@ -90,7 +90,7 @@ func TestGuard_RmTable(t *testing.T) {
 	for _, group := range []struct {
 		prefix string
 		n      int
-	}{{"e", 9}, {"f", 8}, {"g", 7}, {"h", 4}, {"j", 8}} {
+	}{{"e", 9}, {"f", 8}, {"g", 7}, {"h", 4}, {"j", 8}, {"k", 6}} {
 		for i := 1; i <= group.n; i++ {
 			dirs = append(dirs, "tmp/dir-"+group.prefix+string(rune('0'+i)))
 		}
@@ -144,6 +144,19 @@ func TestGuard_RmTable(t *testing.T) {
 		{`rm tmp/dir-j5 -rf`, MarkerRFRM, "tmp/dir-j5"},
 		{`rm tmp/dir-j6 -r -f`, MarkerRFRM, "tmp/dir-j6"},
 		{`rm tmp/dir-j7 --force --recursive`, MarkerRFRM, "tmp/dir-j7"},
+		// The reviewer's remaining spellings: a combined flag before -r, a
+		// non-destructive modifier in front, and the long form before the short.
+		{`rm -vf -r tmp/dir-j8`, MarkerRFRM, "tmp/dir-j8"},
+		{`rm -d -f -r tmp/dir-k1`, MarkerRFRM, "tmp/dir-k1"},
+		{`rm --force -r tmp/dir-k2`, MarkerRFRM, "tmp/dir-k2"},
+		// eval carries the whole rest of the line, so the unquoted form must be
+		// read as one script; only the quoted form used to be covered.
+		{`eval rm -rf tmp/dir-k3`, MarkerRFRM, "tmp/dir-k3"},
+		{`eval rm -r -f tmp/dir-k4`, MarkerRFRM, "tmp/dir-k4"},
+		// A directory stack cannot be followed statically: pushd/popd are
+		// fail-closed, so a delete under one is unresolvable rather than allowed.
+		{`pushd tmp/dir-k5; rm -f secret.txt`, MarkerUnresolved, ""},
+		{`popd; rm -f secret.txt`, MarkerUnresolved, ""},
 	}
 
 	for _, c := range cases {

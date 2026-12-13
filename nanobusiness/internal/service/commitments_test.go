@@ -177,3 +177,21 @@ func TestParseDueOffset_MatchesParseDue(t *testing.T) {
 		})
 	}
 }
+
+// A Service built as a literal (every test fixture does this) may reach the
+// cache before New/WithPort initialised it. A nil cache must behave like a miss
+// on read and a no-op on write, not panic.
+func TestVersionCommitments_NilCacheIsInert(t *testing.T) {
+	var cache *versionCommitments
+	cache.put("v1", nil)
+	if _, ok := cache.get("v1"); ok {
+		t.Fatal("a nil cache must not answer a hit")
+	}
+	svc := &Service{}
+	if svc.commitments != nil {
+		t.Fatal("fixture is wrong")
+	}
+	if svc.commitmentCache() == nil {
+		t.Fatal("commitmentCache must build the cache on first use")
+	}
+}

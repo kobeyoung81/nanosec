@@ -86,7 +86,7 @@ func Validate(raw []byte) (*Report, error) {
 		rep.Checks = append(rep.Checks, c)
 	}
 
-	add("S-1", Block, checkShape(topKeys, buKeys), "只允许 business_unit 一个顶层键；八个必填字段齐全，可选 delivery")
+	add("S-1", Block, checkShape(topKeys, buKeys), "只允许 business_unit 一个顶层键；八个字段齐全，没有多余字段")
 	add("B-1", Block, checkContainer(doc.BusinessUnit), "流程 id、角色 id 唯一；scope 只能是 unit/workflow/task")
 	add("B-2", Block, checkResolve(doc.BusinessUnit), "grant 必须解析到角色；reads/writes 必须指向已声明资产")
 	add("B-3", Block, checkInstanceFields(doc.BusinessUnit), "定义只写语义：locator 与 format 属于资产绑定；交付规则只声明键名与分支模式")
@@ -96,7 +96,7 @@ func Validate(raw []byte) (*Report, error) {
 	add("W-3", Block, checkJoin(doc.BusinessUnit), "有 revise 入向的任务必须 join:any")
 	add("W-4", Block, checkOutcomes(doc.BusinessUnit), "转换声明的 outcome 必须是该任务能产生的")
 	add("W-5", Warn, checkFlow(doc.BusinessUnit), "产出的资产本流程没人读（单元级台账与运行输入不算）")
-	add("W-6", Block, checkGates(doc.BusinessUnit), "评审任务要有批准判据；评估者不能是执行者本人")
+	add("W-6", Block, checkGates(doc.BusinessUnit), "评审任务要能产生 approved / revise")
 	add("C-1", Block, checkCallTargets(doc.BusinessUnit), "调用目标必须存在且不跨 BU")
 	add("C-2", Block, checkCallReturns(doc.BusinessUnit), "returns 的键必须与子流程 $end 的 outcome 完全相同")
 	add("C-3", Block, checkCallOutputs(doc.BusinessUnit), "outputs 必须是子流程声明过的资产")

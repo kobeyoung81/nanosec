@@ -9,24 +9,24 @@ import (
 // The seventeen checks. Each returns the problems it found; an empty slice means
 // the check passed. They never mutate the document.
 
-// checkShape is S-1: the required eight fields must all be there, and the only
-// key allowed on top of them is the optional delivery block. Anything else is
-// still refused — a definition has one shape, not a bag of extras.
+// checkShape is S-1: the required eight fields must all be there, and nothing
+// else is. A key the engine no longer reads (delivery is the one that left) is
+// refused rather than ignored: a field that does nothing must not look like it
+// does something.
 func checkShape(top, bu []string) []problem {
 	wantTop := []string{"business_unit"}
 	if !sameSet(top, wantTop) {
 		return []problem{{id: "top", detail: "顶层只能有 business_unit，实际: " + strings.Join(sorted(top), ",")}}
 	}
 	required := []string{"id", "name", "version", "description", "parameters", "roles", "assets", "workflows"}
-	optional := []string{"delivery"}
 	for _, k := range required {
 		if !contains(bu, k) {
 			return []problem{{id: "business_unit", detail: "缺少字段 " + k + "，实际: " + strings.Join(sorted(bu), ",")}}
 		}
 	}
 	for _, k := range bu {
-		if !contains(required, k) && !contains(optional, k) {
-			return []problem{{id: "business_unit", detail: "不认识字段 " + k + "（可选字段只有 delivery）"}}
+		if !contains(required, k) {
+			return []problem{{id: "business_unit", detail: "不认识字段 " + k + "（业务单元只允许八个字段）"}}
 		}
 	}
 	return nil

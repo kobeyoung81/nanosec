@@ -82,8 +82,8 @@ func bindingSchema() map[string]any {
 	}
 }
 
-// Tools is the execution server's twenty tools, ordered look → start → work →
-// deliver, then the backlog's six.
+// Tools is the execution server's twenty-one tools, ordered look → start →
+// work → deliver, then the backlog's seven.
 func Tools() []Tool {
 	str := map[string]any{"type": "string"}
 	return []Tool{
@@ -138,9 +138,10 @@ func Tools() []Tool {
 				"task_id": str, "outcome": str, "assets": map[string]any{"type": "array", "items": str},
 				"comment": str, "idempotency_key": str,
 			}, "task_id", "outcome")},
-		{Name: "todo_list", Description: "List one unit's backlog: view=default|pending|transferred|triage, optional state/q/archived/page/limit",
+		{Name: "todo_list", Description: "List one unit's backlog: view=default|pending|transferred|triage, optional state/q/priority/sort/archived/page/limit",
 			InputSchema: obj(map[string]any{
 				"bu_id": str, "view": str, "state": str, "q": str, "archived": str,
+				"priority": str, "sort": str,
 				"page": map[string]any{"type": "integer"}, "limit": map[string]any{"type": "integer"},
 			}, "bu_id")},
 		{Name: "todo_get", Description: "Read one backlog item: status, fields, history pointer and allowed_actions",
@@ -148,7 +149,13 @@ func Tools() []Tool {
 		{Name: "todo_add", Description: "Add an item to a unit's backlog (title and problem are required); it starts in triage",
 			InputSchema: obj(map[string]any{
 				"bu_id": str, "title": str, "problem": str, "type": str, "source": str, "assignee": str, "details": str,
+				"priority": str,
 			}, "bu_id", "title", "problem")},
+		{Name: "todo_edit", Description: "Edit one backlog item: title, problem, details, type, source, assignee, priority. rev is required; status, unit, batch, creator, number and restricted are refused",
+			InputSchema: obj(map[string]any{
+				"todo_id": str, "rev": map[string]any{"type": "integer"},
+				"title": str, "problem": str, "details": str, "type": str, "source": str, "assignee": str, "priority": str,
+			}, "todo_id", "rev")},
 		{Name: "todo_suggest", Description: "File a triage suggestion with evidence; it moves the item to triaged but never to a decision",
 			InputSchema: obj(map[string]any{
 				"todo_id": str, "rationale": str, "suggested_action": str,

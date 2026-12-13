@@ -1,0 +1,72 @@
+// The two-partition workbench's pure state.
+//
+// A partition switch may only change `partition`: nothing else here is derived
+// from it, which is what keeps "switching does not refetch" (AC-40/41) a
+// property of the shape rather than of a component's effect deps.
+
+import type { TodoSort } from './todoFilter'
+
+export type Partition = 'todo' | 'run'
+export type TodoView = 'default' | 'triage' | 'transferred'
+
+export type TodoConditions = {
+  view: TodoView
+  state: string[]
+  // Priority is a backlog-only condition: the run partition keeps it but never
+  // applies it, and `runQuery` does not read it (FR-20).
+  priority: string[]
+  sort: TodoSort
+}
+
+export type RunState = 'running' | 'completed' | 'cancelled' | 'all'
+export type RunConditions = { state: RunState }
+
+export type WorkbenchState = {
+  partition: Partition
+  keyword: string
+  todo: TodoConditions
+  run: RunConditions
+}
+
+export function defaultTodoConditions(view: TodoView = 'default'): TodoConditions {
+  return { view, state: [], priority: [], sort: 'default' }
+}
+
+export function defaultWorkbenchState(): WorkbenchState {
+  return { partition: 'todo', keyword: '', todo: defaultTodoConditions(), run: { state: 'running' } }
+}
+
+export function switchPartition(s: WorkbenchState, p: Partition): WorkbenchState {
+  return { ...s, partition: p }
+}
+
+/** clearConditions resets the conditions and keeps the unit and the partition:
+ *  the unit selector is a separate control chosen once (AC-42). */
+export function clearConditions(s: WorkbenchState): WorkbenchState {
+  return { ...s, keyword: '', todo: defaultTodoConditions(s.todo.view), run: { state: 'running' } }
+}
+
+export function todoQuery(s: WorkbenchState): Record<string, string> {
+  const q: Record<string, string> = { view: s.todo.view }
+  if (s.todo.state.length) q.state = s.todo.state.join(',')
+  if (s.todo.priority.length) q.priority = s.todo.priority.join(',')
+  if (s.todo.sort !== 'default') q.sort = s.todo.sort
+  const keyword = s.keyword.trim()
+  if (keyword) q.q = keyword
+  return q
+}
+
+export function runQuery(s: WorkbenchState): Record<string, string> {
+  const q: Record<string, string> = {}
+  if (s.run.state !== 'all') q.state = s.run.state
+  const keyword = s.keyword.trim()
+  if (keyword) q.q = keyword
+  return q
+}
+
+/** The triage view is owner/triage only; a member still sees the default and
+ *  the handed-over views (FR-17). */
+export function visibleViews(role: string): TodoView[] {
+  if (role === 'owner' || role === 'triage') return ['default', 'triage', 'transferred']
+  return ['default', 'transferred']
+}

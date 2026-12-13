@@ -104,7 +104,7 @@ func (s *Service) TodoAct(ctx context.Context, principal, id string, a todo.Acti
 		// Already in the state this action writes means somebody else got there
 		// first: that is the concurrency answer, not an illegal move (NFR-2).
 		if target, has := actionTarget(a); has && todo.Status(t.Status) == target {
-			return nil, todoStateChanged()
+			return nil, todoStateChanged(t.Rev, t.UpdatedBy, principal)
 		}
 		return nil, todoIllegal(t.Status, string(a))
 	}

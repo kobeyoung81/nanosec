@@ -262,7 +262,10 @@ describe('the shipped business manifest', () => {
     if (!parsed.ok) {
       throw new Error(parsed.error)
     }
+    // The management page stays reachable by path; it is no longer a first-level
+    // nav entry (FR-16, FR-22).
     expect((parsed.value.pages ?? []).map((page) => page.id)).toContain('todos')
-    expect((parsed.value.nav ?? []).map((entry) => entry.id)).toContain('todos')
+    expect((parsed.value.nav ?? []).map((entry) => entry.id)).not.toContain('todos')
+    expect((parsed.value.nav ?? []).map((entry) => entry.id)).toContain('business')
   })
 })

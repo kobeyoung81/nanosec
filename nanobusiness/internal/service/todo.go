@@ -20,6 +20,10 @@ type TodoUnit struct {
 	BUID  string `json:"bu_id"`
 	Name  string `json:"name"`
 	Role  string `json:"role"`
+	// Home says the unit belongs to the caller's own account. The panel uses it
+	// to explain why the run partition does not apply to a unit from another
+	// organisation (FR-18, AC-37).
+	Home bool `json:"home"`
 }
 
 // TodoView is a todo plus what this caller may do with it. The front end never
@@ -59,17 +63,7 @@ type TodoInput struct {
 	Assignee   string `json:"assignee"`
 	Details    string `json:"details"`
 	Restricted bool   `json:"restricted"`
-}
-
-// TodoPatch carries only the fields an edit actually changes.
-type TodoPatch struct {
-	Title      *string `json:"title"`
-	Problem    *string `json:"problem"`
-	Type       *string `json:"type"`
-	Source     *string `json:"source"`
-	Assignee   *string `json:"assignee"`
-	Details    *string `json:"details"`
-	Restricted *bool   `json:"restricted"`
+	Priority   string `json:"priority"`
 }
 
 // TodoActionInput is one action's arguments.
@@ -194,7 +188,7 @@ func (s *Service) TodoUnits(ctx context.Context, principal string) ([]TodoUnit, 
 				}
 				key := principal + "/" + bu.ID
 				seen[key] = true
-				out = append(out, TodoUnit{OrgID: principal, BUID: bu.ID, Name: bu.Name, Role: string(todo.RoleOwner)})
+				out = append(out, TodoUnit{OrgID: principal, BUID: bu.ID, Name: bu.Name, Role: string(todo.RoleOwner), Home: true})
 			}
 		}
 	}
@@ -221,13 +215,13 @@ func (s *Service) TodoUnits(ctx context.Context, principal string) ([]TodoUnit, 
 			role = todo.RoleTriage
 		}
 		seen[key] = true
-		out = append(out, TodoUnit{OrgID: m.OrgID, BUID: m.BUID, Name: name, Role: string(role)})
+		out = append(out, TodoUnit{OrgID: m.OrgID, BUID: m.BUID, Name: name, Role: string(role), Home: m.OrgID == principal})
 	}
 	return out, nil
 }
 
 // TodoList is the one read path for the four views.
-func (s *Service) TodoList(ctx context.Context, principal, orgID, buID string, f todo.Filter) (*TodoPage, error) {
+func (s *Service) TodoList(ctx context.Context, principal, orgID, buID string, f todo.Filter, sort todo.Sort) (*TodoPage, error) {
 	repo := s.todosRepo()
 	if repo == nil {
 		return nil, problem("storage_unavailable", "the backlog has no storage", nil)
@@ -252,8 +246,13 @@ func (s *Service) TodoList(ctx context.Context, principal, orgID, buID string, f
 	if err != nil {
 		return nil, err
 	}
-	rows, err := repo.List(ctx, q, bson.D{{Key: "updated_at", Value: -1}, {Key: "number", Value: -1}},
-		int64((f.Page-1)*f.Limit), int64(f.Limit))
+	skip, limit := int64((f.Page-1)*f.Limit), int64(f.Limit)
+	var rows []store.Todo
+	if sort == todo.SortPriority {
+		rows, err = repo.ListByPriority(ctx, q, skip, limit)
+	} else {
+		rows, err = repo.List(ctx, q, bson.D{{Key: "updated_at", Value: -1}, {Key: "number", Value: -1}}, skip, limit)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -300,6 +299,14 @@ func (s *Service) TodoCreate(ctx context.Context, principal, orgID, buID string,
 	} else if !ok {
 		return nil, todoField(string(todo.FieldAssignee))
 	}
+	priority := todo.PriorityUnset
+	if strings.TrimSpace(in.Priority) != "" {
+		parsed, ok := todo.ParsePriority(in.Priority)
+		if !ok {
+			return nil, todoPriorityInvalid(in.Priority)
+		}
+		priority = parsed
+	}
 	number, err := repo.NextNumber(ctx, orgID, buID)
 	if err != nil {
 		return nil, err
@@ -309,8 +316,8 @@ func (s *Service) TodoCreate(ctx context.Context, principal, orgID, buID string,
 		ID: newID("td"), OrgID: orgID, BUID: buID, Number: int(number), Rev: 1,
 		Title: title, Problem: problemText, Type: in.Type, Source: in.Source,
 		Assignee: in.Assignee, Details: in.Details, Status: string(todo.StatusTriage),
-		Restricted: in.Restricted,
-		CreatedBy:  principal, CreatedAt: now, UpdatedBy: principal, UpdatedAt: now,
+		Restricted: in.Restricted, Priority: string(priority),
+		CreatedBy: principal, CreatedAt: now, UpdatedBy: principal, UpdatedAt: now,
 		ChangeLog: []store.TodoChange{{
 			Seq: 1, Kind: "created", Actor: principal, At: now,
 			Detail: map[string]any{"number": int(number), "title": title},
@@ -429,94 +436,6 @@ func (s *Service) TodoGetByNumber(ctx context.Context, principal, orgID, buID st
 		return s.todoGet(ctx, principal, rows[0].ID, true)
 	}
 	return nil, todoNotFound()
-}
-
-// TodoEdit changes fields but never the status: a status change is a decision
-// and goes through TodoAct.
-func (s *Service) TodoEdit(ctx context.Context, principal, id string, in TodoPatch) (*TodoView, error) {
-	repo := s.todosRepo()
-	if repo == nil {
-		return nil, problem("storage_unavailable", "the backlog has no storage", nil)
-	}
-	// Visibility is resolved before anything answers differently from 404: an
-	// unrelated account must not learn that a row exists just because it is in a
-	// hand-over (AC-39). Authorization comes next, the hand-over state last.
-	t, role, home, err := s.loadTodo(ctx, principal, id, false)
-	if err != nil {
-		return nil, err
-	}
-	// The source of an accepted hand-over reads a mirror row; its RoleMember is
-	// visibility, not a write grant (FR-7 keeps the source read-only).
-	if t.Transfer != nil && t.Transfer.State == "accepted" && home == t.Transfer.SourceOrg+"/"+t.Transfer.SourceBU {
-		return nil, todoNotOwner()
-	}
-	if err := todoAccess(role, todo.ActionEdit); err != nil {
-		return nil, err
-	}
-	if t.Transfer != nil && t.Transfer.State == "pending" {
-		side := "source"
-		if home == t.Transfer.TargetOrg+"/"+t.Transfer.TargetBU {
-			side = "target"
-		}
-		return nil, todoTransferConflict(side, "pending")
-	}
-	if in.Restricted != nil && *in.Restricted != t.Restricted && role != todo.RoleOwner {
-		return nil, todoNotOwner()
-	}
-	// Validation happens before the write: a blank title must not be stored and
-	// then reported.
-	title, problemText := t.Title, t.Problem
-	if in.Title != nil {
-		title = strings.TrimSpace(*in.Title)
-	}
-	if in.Problem != nil {
-		problemText = strings.TrimSpace(*in.Problem)
-	}
-	if title == "" {
-		return nil, todoField("title")
-	}
-	if problemText == "" {
-		return nil, todoField("problem")
-	}
-	if in.Assignee != nil {
-		if ok, err := s.todoAssigneeInUnit(ctx, t.OrgID, t.BUID, strings.TrimSpace(*in.Assignee)); err != nil {
-			return nil, err
-		} else if !ok {
-			return nil, todoField(string(todo.FieldAssignee))
-		}
-	}
-	var from, to map[string]any
-	err = repo.CAS(ctx, id, t.Rev, func(cur *store.Todo) {
-		from, to = map[string]any{}, map[string]any{}
-		set := func(name string, ptr *string, field *string) {
-			if ptr == nil {
-				return
-			}
-			v := *ptr
-			if name == "title" || name == "problem" {
-				v = strings.TrimSpace(v)
-			}
-			from[name], to[name] = *field, v
-			*field = v
-		}
-		set("title", in.Title, &cur.Title)
-		set("problem", in.Problem, &cur.Problem)
-		set("type", in.Type, &cur.Type)
-		set("source", in.Source, &cur.Source)
-		set("assignee", in.Assignee, &cur.Assignee)
-		set("details", in.Details, &cur.Details)
-		if in.Restricted != nil && *in.Restricted != cur.Restricted {
-			from["restricted"], to["restricted"] = cur.Restricted, *in.Restricted
-			cur.Restricted = *in.Restricted
-		}
-		now := s.todoClock()
-		cur.UpdatedBy, cur.UpdatedAt = principal, now
-		appendChange(cur, now, "edit", "edit", principal, "", "", "", map[string]any{"from": from, "to": to})
-	})
-	if err != nil {
-		return nil, err
-	}
-	return s.TodoGet(ctx, principal, id)
 }
 
 // TodoDelete is a soft delete: history and the number stay answerable (AC-7).
@@ -701,6 +620,7 @@ func allowedActions(t store.Todo, role todo.Role, home string) []string {
 		_, next := todo.Next(status, todo.ActionArchive)
 		add(todo.ActionArchive, next)
 	}
+	add(todo.ActionEdit, todo.Can(role, todo.ActionEdit) == nil)
 	add(todo.ActionRestrict, role == todo.RoleOwner)
 	add(todo.ActionSuggest, todo.Can(role, todo.ActionSuggest) == nil)
 	add(todo.ActionCandidate, todo.Can(role, todo.ActionCandidate) == nil)

@@ -18,7 +18,7 @@ func TestTodoTransfer_PendingSourceAndTargetViews(t *testing.T) {
 	if moved.Transfer.BeforeStatus != string(todo.StatusSchedulable) {
 		t.Fatalf("before_status = %s", moved.Transfer.BeforeStatus)
 	}
-	source, err := f.svc.TodoList(context.Background(), "u:a", "u:a", "bu1", todo.Filter{})
+	source, err := f.svc.TodoList(context.Background(), "u:a", "u:a", "bu1", todo.Filter{}, todo.SortDefault)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -33,7 +33,7 @@ func TestTodoTransfer_PendingSourceAndTargetViews(t *testing.T) {
 	if p, ok := asProblem(err); !ok || p.Code != CodeTodoTransfer || p.Params["side"] != "source" {
 		t.Fatalf("source action during a hand-over = %v", err)
 	}
-	target, err := f.svc.TodoList(context.Background(), "u:b", "u:b", "bu2", todo.Filter{View: todo.ViewPending})
+	target, err := f.svc.TodoList(context.Background(), "u:b", "u:b", "bu2", todo.Filter{View: todo.ViewPending}, todo.SortDefault)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +50,7 @@ func TestTodoTransfer_PendingSourceAndTargetViews(t *testing.T) {
 		t.Fatalf("target's allowed actions = %v", pending.AllowedActions)
 	}
 	title := "changed while in flight"
-	if _, err := f.svc.TodoEdit(context.Background(), "u:a", v.ID, TodoPatch{Title: &title}); err == nil {
+	if _, err := f.edit(t, "u:a", v.ID, map[string]any{"title": title}); err == nil {
 		t.Fatal("an edit went through during a hand-over")
 	}
 }
@@ -58,7 +58,7 @@ func TestTodoTransfer_PendingSourceAndTargetViews(t *testing.T) {
 func TestTodoTransfer_RejectsBatchedAndDelivering(t *testing.T) {
 	f := newTodoFixture(t)
 	v := f.schedulable(t, "u:a", "u:a", "bu1", "in a batch")
-	b, err := f.svc.TodoBatchCreate(context.Background(), "u:a", "u:a", "bu1", "batch 1")
+	b, err := f.svc.TodoBatchCreate(context.Background(), "u:a", "u:a", "bu1", "batch 1", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +101,7 @@ func TestTodoAccept_RenumbersAndKeepsTheOrigin(t *testing.T) {
 	if len(source.AllowedActions) != 0 {
 		t.Fatalf("the source's read-only record offers %v", source.AllowedActions)
 	}
-	mirror, err := f.svc.TodoList(context.Background(), "u:a", "u:a", "bu1", todo.Filter{View: todo.ViewTransferred})
+	mirror, err := f.svc.TodoList(context.Background(), "u:a", "u:a", "bu1", todo.Filter{View: todo.ViewTransferred}, todo.SortDefault)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +118,7 @@ func TestTodoAccept_BatchNeedsSchedulable(t *testing.T) {
 	v := f.schedulable(t, "u:a", "u:a", "bu1", "move then batch")
 	f.act(t, "u:a", v.ID, todo.ActionTransfer, TodoActionInput{Reason: "wrong unit", TargetUnit: "u:b/bu2"})
 	f.act(t, "u:b", v.ID, todo.ActionAccept, TodoActionInput{})
-	b, err := f.svc.TodoBatchCreate(context.Background(), "u:b", "u:b", "bu2", "too early")
+	b, err := f.svc.TodoBatchCreate(context.Background(), "u:b", "u:b", "bu2", "too early", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,7 +139,7 @@ func TestTodoReturn_RestoresThePreviousStatus(t *testing.T) {
 	if back.Transfer.ReturnedReason != "not ours" {
 		t.Fatalf("returned reason = %q", back.Transfer.ReturnedReason)
 	}
-	target, err := f.svc.TodoList(context.Background(), "u:b", "u:b", "bu2", todo.Filter{View: todo.ViewPending})
+	target, err := f.svc.TodoList(context.Background(), "u:b", "u:b", "bu2", todo.Filter{View: todo.ViewPending}, todo.SortDefault)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,7 +152,7 @@ func TestTodoBatchAdd_PendingBothSides(t *testing.T) {
 	f := newTodoFixture(t)
 	v := f.schedulable(t, "u:a", "u:a", "bu1", "pending")
 	f.act(t, "u:a", v.ID, todo.ActionTransfer, TodoActionInput{Reason: "x", TargetUnit: "u:b/bu2"})
-	b, err := f.svc.TodoBatchCreate(context.Background(), "u:a", "u:a", "bu1", "source batch")
+	b, err := f.svc.TodoBatchCreate(context.Background(), "u:a", "u:a", "bu1", "source batch", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -271,7 +271,7 @@ func TestTodoTransfer_PendingIsReadOnlyOnTheSource(t *testing.T) {
 			return err
 		}},
 		{"edit", func() error {
-			_, err := f.svc.TodoEdit(context.Background(), "u:a", v.ID, TodoPatch{Title: &title})
+			_, err := f.edit(t, "u:a", v.ID, map[string]any{"title": title})
 			return err
 		}},
 		{"delete", func() error { return f.svc.TodoDelete(context.Background(), "u:a", v.ID) }},
@@ -296,7 +296,7 @@ func TestTodoEdit_PendingDoesNotLeakToAStranger(t *testing.T) {
 	v := f.schedulable(t, "u:a", "u:a", "bu1", "in flight")
 	f.act(t, "u:a", v.ID, todo.ActionTransfer, TodoActionInput{Reason: "belongs there", TargetUnit: "u:b/bu2"})
 	title := "changed"
-	if _, err := f.svc.TodoEdit(context.Background(), "u:mallory", v.ID, TodoPatch{Title: &title}); err == nil {
+	if _, err := f.edit(t, "u:mallory", v.ID, map[string]any{"title": title}); err == nil {
 		t.Fatal("a stranger edited a row in a hand-over")
 	} else if p, ok := asProblem(err); !ok || p.Code != CodeTodoNotFound {
 		t.Fatalf("stranger PATCH = %v, want todo_not_found like GET", err)
@@ -307,12 +307,12 @@ func TestTodoEdit_PendingDoesNotLeakToAStranger(t *testing.T) {
 		t.Fatalf("stranger GET = %v", err)
 	}
 	// The two units that may see it get their own side.
-	if _, err := f.svc.TodoEdit(context.Background(), "u:a", v.ID, TodoPatch{Title: &title}); err == nil {
+	if _, err := f.edit(t, "u:a", v.ID, map[string]any{"title": title}); err == nil {
 		t.Fatal("the source edited a pending row")
 	} else if p, ok := asProblem(err); !ok || p.Params["side"] != "source" {
 		t.Fatalf("source PATCH = %v", err)
 	}
-	if _, err := f.svc.TodoEdit(context.Background(), "u:b", v.ID, TodoPatch{Title: &title}); err == nil {
+	if _, err := f.edit(t, "u:b", v.ID, map[string]any{"title": title}); err == nil {
 		t.Fatal("the target edited a pending row")
 	} else if p, ok := asProblem(err); !ok || p.Params["side"] != "target" {
 		t.Fatalf("target PATCH = %v", err)
@@ -353,7 +353,7 @@ func TestTodoEdit_SourceCannotEditAccepted(t *testing.T) {
 	}
 
 	title := "rewritten by the source"
-	_, err := f.svc.TodoEdit(context.Background(), "u:a", accepted.ID, TodoPatch{Title: &title})
+	_, err := f.edit(t, "u:a", accepted.ID, map[string]any{"title": title})
 	if p, ok := asProblem(err); !ok || p.Code != CodeTodoNotOwner {
 		t.Fatalf("source edit after accept = %v, want todo_not_owner", err)
 	}
@@ -361,7 +361,7 @@ func TestTodoEdit_SourceCannotEditAccepted(t *testing.T) {
 	if _, err := f.svc.TodoGet(context.Background(), "u:a", accepted.ID); err != nil {
 		t.Fatalf("the source lost the read-only record: %v", err)
 	}
-	if _, err := f.svc.TodoEdit(context.Background(), "u:kim", accepted.ID, TodoPatch{Title: &title}); err != nil {
+	if _, err := f.edit(t, "u:kim", accepted.ID, map[string]any{"title": title}); err != nil {
 		t.Fatalf("the target's member cannot edit it: %v", err)
 	}
 }

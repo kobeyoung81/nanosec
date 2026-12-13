@@ -10,7 +10,7 @@ import (
 
 func (f *todoFixture) batchWith(t *testing.T, principal, org, bu string, todos ...*TodoView) *store.TodoBatch {
 	t.Helper()
-	b, err := f.svc.TodoBatchCreate(context.Background(), principal, org, bu, "batch")
+	b, err := f.svc.TodoBatchCreate(context.Background(), principal, org, bu, "batch", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -28,7 +28,7 @@ func (f *todoFixture) batchWith(t *testing.T, principal, org, bu string, todos .
 func TestTodoBatch_OnlySchedulable(t *testing.T) {
 	f := newTodoFixture(t)
 	fresh := f.create(t, "u:a", "u:a", "bu1", "still triage")
-	b, err := f.svc.TodoBatchCreate(context.Background(), "u:a", "u:a", "bu1", "b")
+	b, err := f.svc.TodoBatchCreate(context.Background(), "u:a", "u:a", "bu1", "b", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,7 +40,7 @@ func TestTodoBatch_OneUncancelled(t *testing.T) {
 	f := newTodoFixture(t)
 	v := f.schedulable(t, "u:a", "u:a", "bu1", "one batch only")
 	f.batchWith(t, "u:a", "u:a", "bu1", v)
-	second, err := f.svc.TodoBatchCreate(context.Background(), "u:a", "u:a", "bu1", "second")
+	second, err := f.svc.TodoBatchCreate(context.Background(), "u:a", "u:a", "bu1", "second", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +54,7 @@ func TestTodoBatchAdd_PendingTargetSide(t *testing.T) {
 	f := newTodoFixture(t)
 	v := f.schedulable(t, "u:a", "u:a", "bu1", "pending to b")
 	f.act(t, "u:a", v.ID, todo.ActionTransfer, TodoActionInput{Reason: "belongs there", TargetUnit: "u:b/bu2"})
-	b, err := f.svc.TodoBatchCreate(context.Background(), "u:b", "u:b", "bu2", "target batch")
+	b, err := f.svc.TodoBatchCreate(context.Background(), "u:b", "u:b", "bu2", "target batch", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

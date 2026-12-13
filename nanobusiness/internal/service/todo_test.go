@@ -20,6 +20,24 @@ func (f *todoFixture) create(t *testing.T, principal, org, bu, title string) *To
 	return view
 }
 
+// edit posts a raw edit with the row's current rev, which is what a client
+// that just read the detail would send.
+func (f *todoFixture) edit(t *testing.T, principal, id string, fields map[string]any) (*TodoView, error) {
+	t.Helper()
+	raw := map[string]any{}
+	for k, v := range fields {
+		raw[k] = v
+	}
+	if _, ok := raw["rev"]; !ok {
+		row, err := f.repo.Load(context.Background(), id)
+		if err != nil {
+			return nil, err
+		}
+		raw["rev"] = row.Rev
+	}
+	return f.svc.TodoEdit(context.Background(), principal, id, raw)
+}
+
 func (f *todoFixture) act(t *testing.T, principal, id string, a todo.Action, in TodoActionInput) *TodoView {
 	t.Helper()
 	view, err := f.svc.TodoAct(context.Background(), principal, id, a, in)
@@ -133,7 +151,7 @@ func TestTodoEdit_AppendsChange(t *testing.T) {
 	f := newTodoFixture(t)
 	view := f.create(t, "u:a", "u:a", "bu1", "before")
 	title := "after"
-	edited, err := f.svc.TodoEdit(context.Background(), "u:a", view.ID, TodoPatch{Title: &title})
+	edited, err := f.edit(t, "u:a", view.ID, map[string]any{"title": title})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -154,7 +172,7 @@ func TestTodoEdit_BlankTitleIsRejected(t *testing.T) {
 	f := newTodoFixture(t)
 	view := f.create(t, "u:a", "u:a", "bu1", "before")
 	blank := "  "
-	_, err := f.svc.TodoEdit(context.Background(), "u:a", view.ID, TodoPatch{Title: &blank})
+	_, err := f.edit(t, "u:a", view.ID, map[string]any{"title": blank})
 	wantCode(t, err, CodeTodoField)
 	got, _ := f.repo.Load(context.Background(), view.ID)
 	if got.Title != "before" || got.Rev != 1 {
@@ -178,7 +196,7 @@ func TestTodoDelete_KeepsHistoryByNumber(t *testing.T) {
 	if len(rows) < 2 {
 		t.Fatalf("history rows = %d", len(rows))
 	}
-	page, err := f.svc.TodoList(context.Background(), "u:a", "u:a", "bu1", todo.Filter{})
+	page, err := f.svc.TodoList(context.Background(), "u:a", "u:a", "bu1", todo.Filter{}, todo.SortDefault)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -309,7 +327,7 @@ func TestTodoRequestTriage_Dedup(t *testing.T) {
 	if second.Triage == nil || !second.Triage.Open {
 		t.Fatalf("triage request = %+v", second.Triage)
 	}
-	page, err := f.svc.TodoList(context.Background(), "u:a", "u:a", "bu1", todo.Filter{View: todo.ViewTriage})
+	page, err := f.svc.TodoList(context.Background(), "u:a", "u:a", "bu1", todo.Filter{View: todo.ViewTriage}, todo.SortDefault)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -369,14 +387,14 @@ func TestTodoList_PageSizeIsCapped(t *testing.T) {
 	for i := 0; i < 3; i++ {
 		f.create(t, "u:a", "u:a", "bu1", "row")
 	}
-	page, err := f.svc.TodoList(context.Background(), "u:a", "u:a", "bu1", todo.Filter{Limit: 9999})
+	page, err := f.svc.TodoList(context.Background(), "u:a", "u:a", "bu1", todo.Filter{Limit: 9999}, todo.SortDefault)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if page.Limit != todo.MaxLimit {
 		t.Fatalf("limit = %d, want %d", page.Limit, todo.MaxLimit)
 	}
-	page, err = f.svc.TodoList(context.Background(), "u:a", "u:a", "bu1", todo.Filter{Keyword: "ROW"})
+	page, err = f.svc.TodoList(context.Background(), "u:a", "u:a", "bu1", todo.Filter{Keyword: "ROW"}, todo.SortDefault)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -595,7 +613,7 @@ func TestTodoRequestTriage_MemberFilesOneRow(t *testing.T) {
 	if second.Status != string(todo.StatusTriage) || second.Rev != first.Rev+1 {
 		t.Fatalf("a repeat request = %s rev %d", second.Status, second.Rev)
 	}
-	queue, err := f.svc.TodoList(context.Background(), "u:a", "u:a", "bu1", todo.Filter{View: todo.ViewTriage})
+	queue, err := f.svc.TodoList(context.Background(), "u:a", "u:a", "bu1", todo.Filter{View: todo.ViewTriage}, todo.SortDefault)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -631,13 +649,13 @@ func TestTodoAssignee_MustBeAUnitMember(t *testing.T) {
 		t.Fatalf("create with a member = %v %q", err, v.Assignee)
 	}
 	ghost := "u:ghost"
-	_, err = f.svc.TodoEdit(context.Background(), "u:a", v.ID, TodoPatch{Assignee: &ghost})
+	_, err = f.edit(t, "u:a", v.ID, map[string]any{"assignee": ghost})
 	p, ok = asProblem(err)
 	if !ok || p.Code != CodeTodoField || p.Params["field"] != "assignee" {
 		t.Fatalf("edit to a stranger = %v", err)
 	}
 	owner := "u:a"
-	edited, err := f.svc.TodoEdit(context.Background(), "u:a", v.ID, TodoPatch{Assignee: &owner})
+	edited, err := f.edit(t, "u:a", v.ID, map[string]any{"assignee": owner})
 	if err != nil || edited.Assignee != "u:a" {
 		t.Fatalf("edit to the owner = %v %q", err, edited.Assignee)
 	}
@@ -666,7 +684,7 @@ func TestTodoStats_CountsTheArchive(t *testing.T) {
 		t.Fatalf("total=%d by_status=%v", stats.Total, stats.ByStatus)
 	}
 	// The default list leaves them out; the tally is what includes them.
-	page, err := f.svc.TodoList(context.Background(), "u:a", "u:a", "bu1", todo.Filter{})
+	page, err := f.svc.TodoList(context.Background(), "u:a", "u:a", "bu1", todo.Filter{}, todo.SortDefault)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -724,7 +742,7 @@ func TestTodoGetByNumber_DeletedStaysTraceable(t *testing.T) {
 	if err := f.svc.TodoDelete(context.Background(), "u:a", v.ID); err != nil {
 		t.Fatal(err)
 	}
-	page, err := f.svc.TodoList(context.Background(), "u:a", "u:a", "bu1", todo.Filter{})
+	page, err := f.svc.TodoList(context.Background(), "u:a", "u:a", "bu1", todo.Filter{}, todo.SortDefault)
 	if err != nil {
 		t.Fatal(err)
 	}

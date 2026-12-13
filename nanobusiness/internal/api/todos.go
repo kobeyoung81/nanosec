@@ -20,7 +20,8 @@ func todoStatusOf(code string) int {
 	case service.CodeTodoStateChanged, service.CodeTodoIllegal,
 		service.CodeTodoBatch, service.CodeTodoTransfer, "bindings_missing":
 		return http.StatusConflict
-	case service.CodeTodoField, service.CodeTodoReason, service.CodeTodoMember:
+	case service.CodeTodoField, service.CodeTodoReason, service.CodeTodoMember,
+		service.CodeTodoRevRequired, service.CodeTodoFieldNotEdit, service.CodeTodoPriority:
 		return http.StatusUnprocessableEntity
 	case "bad_parameter":
 		return http.StatusBadRequest
@@ -62,6 +63,11 @@ func (s *server) hTodoUnits(w http.ResponseWriter, r *http.Request) {
 		writeServiceError(w, err)
 		return
 	}
+	// "Home" is a question about the caller's account, which the JWT answers even
+	// when the service only knows a principal (an agent token).
+	for i := range rows {
+		rows[i].Home = rows[i].OrgID == org
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"units": rows})
 }
 
@@ -79,14 +85,24 @@ func (s *server) hTodoList(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"code": "missing_ids"})
 		return
 	}
+	priority, err := todo.ParsePriorityFilter(multi(q["priority"]))
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"code": "bad_parameter", "error": "priority must be P0..P3 or unset"})
+		return
+	}
+	sortMode, ok := todo.ParseSort(q.Get("sort"))
+	if !ok {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"code": "bad_parameter", "error": "sort must be empty or priority"})
+		return
+	}
 	f := todo.Filter{
 		OrgID: owner, BUID: bu, View: todo.View(q.Get("view")),
 		Status: multi(q["state"]), Type: multi(q["type"]), Source: multi(q["source"]),
-		Assignee: multi(q["assignee"]), Keyword: q.Get("q"),
+		Assignee: multi(q["assignee"]), Priority: priority, Keyword: q.Get("q"),
 		Archived: todo.ArchivedMode(q.Get("archived")),
 		Page:     intQuery(r, "page"), Limit: intQuery(r, "limit"),
 	}
-	page, err := s.svc.TodoList(r.Context(), org, owner, bu, f)
+	page, err := s.svc.TodoList(r.Context(), org, owner, bu, f, sortMode)
 	if err != nil {
 		writeServiceError(w, err)
 		return
@@ -155,7 +171,7 @@ func (s *server) hTodoEdit(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"code": "bad_path"})
 		return
 	}
-	var body service.TodoPatch
+	var body map[string]any
 	if err := decodeBody(r, &body); err != nil {
 		writeServiceError(w, err)
 		return

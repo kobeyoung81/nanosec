@@ -6,18 +6,27 @@
 
 export type ArchivedMode = 'exclude' | 'only' | 'include'
 
+export type TodoSort = 'default' | 'priority'
+
 export type TodoFilter = {
   view: string
   status: string[]
   type: string[]
   source: string[]
   assignee: string[]
+  // Priority is the backlog's own condition: the tasks partition keeps its own
+  // state filter instead, so the two never share a value (FR-20).
+  priority: string[]
+  sort: TodoSort
   keyword: string
   archived: ArchivedMode
 }
 
 export function defaultFilter(view = 'default'): TodoFilter {
-  return { view, status: [], type: [], source: [], assignee: [], keyword: '', archived: 'exclude' }
+  return {
+    view, status: [], type: [], source: [], assignee: [],
+    priority: [], sort: 'default', keyword: '', archived: 'exclude',
+  }
 }
 
 export function isFilterEmpty(f: TodoFilter): boolean {
@@ -26,6 +35,8 @@ export function isFilterEmpty(f: TodoFilter): boolean {
     f.type.length === 0 &&
     f.source.length === 0 &&
     f.assignee.length === 0 &&
+    f.priority.length === 0 &&
+    f.sort === 'default' &&
     f.keyword.trim() === '' &&
     f.archived === 'exclude'
   )
@@ -37,6 +48,8 @@ export function filterToQuery(f: TodoFilter): Record<string, string> {
   if (f.type.length) q.type = f.type.join(',')
   if (f.source.length) q.source = f.source.join(',')
   if (f.assignee.length) q.assignee = f.assignee.join(',')
+  if (f.priority.length) q.priority = f.priority.join(',')
+  if (f.sort !== 'default') q.sort = f.sort
   if (f.keyword.trim()) q.q = f.keyword.trim()
   if (f.archived !== 'exclude') q.archived = f.archived
   return q

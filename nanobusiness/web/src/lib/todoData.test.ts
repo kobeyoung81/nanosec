@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
-  batchActions, batchStateLabelKey, formatWhen, hasNextPage, pageInfo, quickAddReady,
-  statsRows, todoRef, triageRows,
+  batchActions, batchName, batchStateLabelKey, deliverBlocked, formatWhen, hasNextPage,
+  pageInfo, priorityLabel, quickAddReady, statsRows, todoErrorMessage, todoRef, triageRows,
 } from './todoData'
 import type { ApiTodo } from './todoApi'
 
@@ -67,5 +67,46 @@ describe('todo data', () => {
     expect(formatWhen('')).toBe('')
     expect(formatWhen('not a date')).toBe('')
     expect(formatWhen('2026-12-13T09:00:00Z')).not.toBe('')
+  })
+})
+
+describe('priority and batch display', () => {
+  const t = (key: string, options?: Record<string, unknown>) =>
+    options ? `${key}:${JSON.stringify(options)}` : key
+
+  it('priorityLabel falls back to unset', () => {
+    expect(priorityLabel(t)).toBe('bu.todo.priority.unset')
+    expect(priorityLabel(t, 'P1')).toBe('bu.todo.priority.P1')
+  })
+
+  it('batchName falls back to the id, never a bare id', () => {
+    expect(batchName(undefined, 'tb_1', t)).toContain('bu.todo.batch.fallback')
+    expect(batchName([{ id: 'tb_1', name: '示例批次' } as never], 'tb_1', t)).toBe('示例批次')
+    expect(batchName([], '', t)).toBe('')
+  })
+
+  it('deliverBlocked names the first condition in the settled order', () => {
+    const base = { status: 'schedulable' }
+    expect(deliverBlocked({ ...base, transfer: { state: 'pending' } } as unknown as ApiTodo)).toBe('transfer')
+    expect(deliverBlocked({ ...base, status: 'triaged' } as unknown as ApiTodo)).toBe('status')
+    expect(deliverBlocked({ ...base, batch_id: 'tb_1' } as unknown as ApiTodo)).toBe('batch')
+    expect(deliverBlocked(base as unknown as ApiTodo)).toBe('')
+  })
+
+  it('todoErrorMessage maps the settled codes', () => {
+    const rev = Object.assign(new Error('x'), { code: 'todo_rev_required', params: {} })
+    expect(todoErrorMessage(rev, t)).toBe('bu.todo.error.revRequired')
+    const stale = Object.assign(new Error('x'), {
+      code: 'todo_state_changed', params: { rev: 5, by: 'u:a', actor: 'agent:a' },
+    })
+    expect(todoErrorMessage(stale, t)).toContain('"rev":5')
+    const restricted = Object.assign(new Error('x'), {
+      code: 'todo_field_not_editable', params: { field: 'restricted', reason: 'restricted', fields: ['restricted'] },
+    })
+    expect(todoErrorMessage(restricted, t)).toBe('bu.todo.error.notEditable.restricted')
+    const pending = Object.assign(new Error('x'), {
+      code: 'todo_transfer_conflict', params: { reason: 'pending' },
+    })
+    expect(todoErrorMessage(pending, t)).toBe('bu.todo.error.transfer.pending')
   })
 })

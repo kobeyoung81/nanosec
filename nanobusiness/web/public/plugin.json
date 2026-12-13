@@ -6,8 +6,8 @@
     {
       "id": "tasks",
       "title": {
-        "zh-CN": "任务",
-        "en": "Tasks"
+        "zh-CN": "待办与任务",
+        "en": "Backlog & tasks"
       },
       "icon": "activity",
       "slot": "center",
@@ -56,16 +56,6 @@
       },
       "icon": "blocks",
       "order": 15
-    },
-    {
-      "id": "todos",
-      "path": "/business/todos",
-      "title": {
-        "zh-CN": "待办",
-        "en": "Backlog"
-      },
-      "icon": "scroll-text",
-      "order": 16
     }
   ]
 }

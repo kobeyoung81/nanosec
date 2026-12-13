@@ -15,6 +15,7 @@ import (
 
 	"github.com/kobeyoung81/nanosec/nanobusiness/internal/spec"
 	"github.com/kobeyoung81/nanosec/nanobusiness/internal/store"
+	"github.com/kobeyoung81/nanosec/nanobusiness/internal/todo"
 )
 
 // memTodoRepo is the in-memory backlog. It enforces the same rev window under
@@ -74,7 +75,7 @@ func (r *memTodoRepo) CAS(_ context.Context, id string, rev int64, mutate func(*
 		return ErrNotFound
 	}
 	if cur.Rev != rev {
-		return todoStateChanged()
+		return todoStateChanged(cur.Rev, cur.UpdatedBy, "")
 	}
 	next := clone(cur)
 	mutate(&next)
@@ -105,6 +106,35 @@ func (r *memTodoRepo) List(ctx context.Context, f bson.M, sortDoc bson.D, skip, 
 			return false
 		})
 	}
+	if skip > 0 {
+		if skip >= int64(len(rows)) {
+			return []store.Todo{}, nil
+		}
+		rows = rows[skip:]
+	}
+	if limit > 0 && limit < int64(len(rows)) {
+		rows = rows[:limit]
+	}
+	return rows, nil
+}
+
+// ListByPriority is the in-memory twin of the Mongo aggregation: rank first,
+// then the two recency keys, then page (FR-11).
+func (r *memTodoRepo) ListByPriority(ctx context.Context, f bson.M, skip, limit int64) ([]store.Todo, error) {
+	rows, err := r.All(ctx, f)
+	if err != nil {
+		return nil, err
+	}
+	sort.SliceStable(rows, func(i, j int) bool {
+		ri, rj := todo.PriorityRank(todo.Priority(rows[i].Priority)), todo.PriorityRank(todo.Priority(rows[j].Priority))
+		if ri != rj {
+			return ri < rj
+		}
+		if !rows[i].UpdatedAt.Equal(rows[j].UpdatedAt) {
+			return rows[i].UpdatedAt.After(rows[j].UpdatedAt)
+		}
+		return rows[i].Number > rows[j].Number
+	})
 	if skip > 0 {
 		if skip >= int64(len(rows)) {
 			return []store.Todo{}, nil
@@ -212,7 +242,7 @@ func (r *memTodoRepo) CASBatch(_ context.Context, id string, rev int64, mutate f
 		return ErrNotFound
 	}
 	if cur.Rev != rev {
-		return todoStateChanged()
+		return todoStateChanged(cur.Rev, "", "")
 	}
 	next := clone(cur)
 	mutate(&next)
@@ -368,12 +398,27 @@ func matchValue(got any, has bool, want any) bool {
 					return false
 				}
 			case "$in":
-				list, ok := arg.([]string)
-				if !ok {
+				// $in carries []string from the ordinary filters and []any from the
+				// priority clause, where nil stands for "field missing or null".
+				var list []any
+				switch v := arg.(type) {
+				case []string:
+					for _, item := range v {
+						list = append(list, item)
+					}
+				case []any:
+					list = v
+				default:
 					return false
 				}
 				found := false
 				for _, item := range list {
+					if item == nil {
+						if !has || got == nil {
+							found = true
+						}
+						continue
+					}
 					if has && equalValue(got, item) {
 						found = true
 					}

@@ -31,6 +31,8 @@ func TestCan_MemberOwnerTriageAgent(t *testing.T) {
 		{RoleMember, ActionSchedule, false, ErrForbidden},
 		{RoleAgent, ActionView, true, nil},
 		{RoleAgent, ActionCreate, true, nil},
+		{RoleAgent, ActionEdit, true, nil},
+		{RoleAgent, ActionDelete, false, ErrAgentNotAllowed},
 		{RoleAgent, ActionSuggest, true, nil},
 		{RoleAgent, ActionCandidate, true, nil},
 		{RoleAgent, ActionSchedule, false, ErrAgentNotAllowed},

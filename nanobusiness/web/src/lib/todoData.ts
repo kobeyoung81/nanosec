@@ -88,3 +88,70 @@ export function errorMessage(err: unknown): string {
   if (err instanceof Error) return err.message
   return String(err)
 }
+
+// The four steps plus unset. The order is the sort order FR-11 names, so a
+// select and the comparison agree.
+export const PRIORITIES = ['P0', 'P1', 'P2', 'P3'] as const
+
+export function priorityLabel(
+  t: (key: string, options?: Record<string, unknown>) => string,
+  priority?: string,
+): string {
+  if (!priority) return t('bu.todo.priority.unset')
+  return t(`bu.todo.priority.${priority}`)
+}
+
+// A batch is shown by name; an id we cannot resolve degrades to "batch <id>",
+// never to a bare internal id (FR-22).
+export function batchName(
+  batches: ApiBatch[] | undefined,
+  id: string | undefined,
+  t: (key: string, options?: Record<string, unknown>) => string,
+): string {
+  if (!id) return ''
+  const found = (batches ?? []).find((b) => b.id === id)
+  return found?.name || t('bu.todo.batch.fallback', { id })
+}
+
+// Why "initiate delivery" is unavailable, as a key the detail can render. It
+// checks the data conditions; the role check stays with the component because
+// that is where the caller's standing is known.
+export function deliverBlocked(todo: ApiTodo): '' | 'status' | 'batch' | 'transfer' {
+  if (todo.transfer?.state === 'pending') return 'transfer'
+  if (todo.status !== 'schedulable') return 'status'
+  if (todo.batch_id) return 'batch'
+  return ''
+}
+
+// One place maps a service code to a sentence, so the panel and the page say
+// the same thing (NFR-5).
+export function todoErrorMessage(
+  err: unknown,
+  t: (key: string, options?: Record<string, unknown>) => string,
+): string {
+  const code = (err as { code?: string } | undefined)?.code
+  const params = ((err as { params?: Record<string, unknown> } | undefined)?.params ?? {}) as Record<string, unknown>
+  switch (code) {
+    case 'todo_rev_required':
+      return t('bu.todo.error.revRequired')
+    case 'todo_state_changed':
+      return t('bu.todo.error.stateChanged', {
+        rev: params.rev ?? '?', by: params.by ?? '?', actor: params.actor ?? '?',
+      })
+    case 'todo_field_not_editable': {
+      if (params.reason === 'restricted') return t('bu.todo.error.notEditable.restricted')
+      const field = String(params.field ?? '')
+      return t('bu.todo.error.notEditable.general', {
+        field: field ? t(`bu.todo.field.${field}`) : '?',
+        hint: field ? t(`bu.todo.field.${field}`) : '?',
+      })
+    }
+    case 'todo_priority_invalid':
+      return t('bu.todo.error.priorityInvalid')
+    case 'todo_transfer_conflict':
+      return params.reason === 'accepted'
+        ? t('bu.todo.error.transfer.accepted')
+        : t('bu.todo.error.transfer.pending')
+  }
+  return errorMessage(err)
+}

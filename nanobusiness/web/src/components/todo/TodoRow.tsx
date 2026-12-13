@@ -1,6 +1,6 @@
 import type { ApiTodo } from '../../lib/todoApi'
 import { statusLabelKey, statusTone } from '../../lib/todoStatus'
-import { formatWhen } from '../../lib/todoData'
+import { formatWhen, priorityLabel } from '../../lib/todoData'
 
 type Props = {
   todo: ApiTodo
@@ -31,6 +31,12 @@ export function TodoRow({ todo, onOpen, t }: Props) {
             <span className="truncate font-medium">{todo.title}</span>
             <span className={`rounded px-1.5 py-0.5 text-xs ${TONE_CLASS[statusTone(todo.status)]}`}>
               {t(statusLabelKey(todo.status))}
+            </span>
+            <span
+              className="rounded border border-border px-1.5 py-0.5 text-xs"
+              aria-label={t('bu.todo.priority.label', { level: priorityLabel(t, todo.priority) })}
+            >
+              {priorityLabel(t, todo.priority)}
             </span>
             {todo.restricted ? (
               <span className="rounded border border-border px-1.5 py-0.5 text-xs">{t('bu.todo.badge.restricted')}</span>

@@ -142,3 +142,59 @@ func TestTodoHistory_ReachesTheService(t *testing.T) {
 		t.Fatalf("history did not reach the service: %d %s", rec.Code, rec.Body.String())
 	}
 }
+
+// The three new codes map to 422; everything else keeps its status.
+func TestTodoErrors_MapTheEditCodes(t *testing.T) {
+	for _, code := range []string{
+		service.CodeTodoRevRequired, service.CodeTodoFieldNotEdit, service.CodeTodoPriority,
+	} {
+		rec := httptest.NewRecorder()
+		writeServiceError(rec, &service.Problem{Code: code, Text: "x", Params: map[string]any{"fields": []string{"status"}}})
+		if rec.Code != http.StatusUnprocessableEntity {
+			t.Fatalf("%s = %d, want 422", code, rec.Code)
+		}
+	}
+}
+
+// The list route parses priority/sort itself; an unknown value is the caller's
+// mistake (400), while a well-formed one reaches the service (which has no
+// storage here, so 503).
+func TestTodoList_PriorityAndSortQuery(t *testing.T) {
+	h := handlerSurface(t)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/bu/todos?bu_id=bu1&priority=urgent", nil))
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "bad_parameter") {
+		t.Fatalf("unknown priority = %d %s", rec.Code, rec.Body.String())
+	}
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/bu/todos?bu_id=bu1&sort=priority_desc", nil))
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("unknown sort = %d %s", rec.Code, rec.Body.String())
+	}
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/bu/todos?bu_id=bu1&priority=P1,unset&sort=priority", nil))
+	var body struct {
+		Code string `json:"code"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &body)
+	if body.Code != "storage_unavailable" {
+		t.Fatalf("a valid priority/sort did not reach the service: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+// An edit body is decoded as a raw map so the service can name every refused
+// key; without rev the answer is the settled 422, not a generic 400.
+func TestTodoEdit_RequiresRevAtTheHTTPLayer(t *testing.T) {
+	h := handlerSurface(t)
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPatch, "/api/v1/bu/todos/td_1", strings.NewReader(`{"title":"after"}`))
+	req.Header.Set("Content-Type", "application/json")
+	h.ServeHTTP(rec, req)
+	var body struct {
+		Code string `json:"code"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &body)
+	if body.Code != service.CodeTodoRevRequired {
+		t.Fatalf("PATCH without rev = %d %s", rec.Code, rec.Body.String())
+	}
+}

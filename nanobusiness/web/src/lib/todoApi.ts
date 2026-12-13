@@ -10,6 +10,7 @@ export type TodoApiErrorCode =
   | 'todo_not_found' | 'todo_not_owner' | 'agent_not_allowed' | 'todo_state_changed'
   | 'todo_illegal_transition' | 'todo_field_required' | 'todo_reason_required'
   | 'todo_batch_conflict' | 'todo_transfer_conflict' | 'todo_member_invalid'
+  | 'todo_rev_required' | 'todo_field_not_editable' | 'todo_priority_invalid'
   | 'bad_parameter' | 'bindings_missing' | string
 
 export class TodoApiError extends Error {
@@ -54,6 +55,7 @@ export type ApiTodo = {
   source?: string
   assignee?: string
   details?: string
+  priority?: string
   status: string
   restricted: boolean
   deferral?: { reason: string; review_condition: string }
@@ -77,7 +79,7 @@ export type ApiTodo = {
   allowed_actions: string[]
 }
 
-export type ApiUnit = { org_id: string; bu_id: string; name: string; role: string }
+export type ApiUnit = { org_id: string; bu_id: string; name: string; role: string; home: boolean }
 
 export type ApiPage = { todos: ApiTodo[]; total: number; page: number; limit: number; role: string }
 
@@ -105,6 +107,19 @@ export type ApiBatch = {
   instance_id?: string
   workflow_id?: string
   end_reason?: string
+}
+
+// The edit contract: rev is required, the seven content fields are optional and
+// an omitted field means "leave it alone" (FR-3, FR-9).
+export type TodoEditBody = {
+  rev: number
+  title?: string
+  problem?: string
+  details?: string
+  type?: string
+  source?: string
+  assignee?: string
+  priority?: string
 }
 
 export type TodoQuery = Record<string, string | number | undefined>
@@ -150,7 +165,7 @@ export const todoApi = {
   get: (id: string) => request<ApiTodo>(`/api/v1/bu/todos/${encodeURIComponent(id)}`),
   byNumber: (unit: UnitKey, number: number) =>
     request<ApiTodo>(`/api/v1/bu/todos/by-number/${number}?${unitQuery(unit)}`),
-  edit: (id: string, patch: Record<string, unknown>) =>
+  edit: (id: string, patch: TodoEditBody) =>
     request<ApiTodo>(`/api/v1/bu/todos/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(patch) }),
   remove: (id: string) =>
     request<{ deleted: string }>(`/api/v1/bu/todos/${encodeURIComponent(id)}`, { method: 'DELETE' }),
@@ -181,10 +196,10 @@ export const todoApi = {
     ),
   batches: (unit: UnitKey) => request<{ batches: ApiBatch[] }>(`/api/v1/bu/todo-batches?${unitQuery(unit)}`),
   batch: (id: string) => request<ApiBatch>(`/api/v1/bu/todo-batches/${encodeURIComponent(id)}`),
-  createBatch: (unit: UnitKey, name: string) =>
+  createBatch: (unit: UnitKey, name: string, memberIds?: string[]) =>
     request<ApiBatch>('/api/v1/bu/todo-batches', {
       method: 'POST',
-      body: JSON.stringify({ org_id: unit.org, bu_id: unit.bu, name }),
+      body: JSON.stringify({ org_id: unit.org, bu_id: unit.bu, name, member_ids: memberIds ?? [] }),
     }),
   batchAct: (id: string, action: string, input: Record<string, unknown> = {}) =>
     request<ApiBatch>(`/api/v1/bu/todo-batches/${encodeURIComponent(id)}/${encodeURIComponent(action)}`, {

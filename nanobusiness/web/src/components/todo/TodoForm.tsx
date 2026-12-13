@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { quickAddReady } from '../../lib/todoData'
 
 type Props = {
-  onSubmit: (input: { title: string; problem: string; type: string; source: string; assignee: string; details: string }) => void
+  onSubmit: (input: { title: string; problem: string; type: string; source: string; assignee: string; details: string; priority: string }) => void
   busy?: boolean
   t: (key: string, options?: Record<string, unknown>) => string
 }
@@ -16,6 +16,7 @@ export function TodoForm({ onSubmit, busy, t }: Props) {
   const [source, setSource] = useState('')
   const [assignee, setAssignee] = useState('')
   const [details, setDetails] = useState('')
+  const [priority, setPriority] = useState('')
   const [expanded, setExpanded] = useState(false)
   const ready = quickAddReady({ title, problem })
 
@@ -25,7 +26,7 @@ export function TodoForm({ onSubmit, busy, t }: Props) {
       onSubmit={(event) => {
         event.preventDefault()
         if (!ready) return
-        onSubmit({ title, problem, type, source, assignee, details })
+        onSubmit({ title, problem, type, source, assignee, details, priority })
         setTitle('')
         setProblem('')
         setDetails('')
@@ -67,6 +68,19 @@ export function TodoForm({ onSubmit, busy, t }: Props) {
           <label className="text-sm">
             <span className="mb-1 block">{t('bu.todo.field.assignee')}</span>
             <input className="w-full rounded border border-border bg-background px-2 py-1.5" value={assignee} onChange={(e) => setAssignee(e.target.value)} />
+          </label>
+          <label className="text-sm">
+            <span className="mb-1 block">{t('bu.todo.field.priority')}</span>
+            <select
+              className="w-full rounded border border-border bg-background px-2 py-1.5"
+              value={priority}
+              onChange={(event) => setPriority(event.target.value)}
+            >
+              <option value="">{t('bu.todo.priority.unset')}</option>
+              {['P0', 'P1', 'P2', 'P3'].map((p) => (
+                <option key={p} value={p}>{t(`bu.todo.priority.${p}`)}</option>
+              ))}
+            </select>
           </label>
           <label className="text-sm sm:col-span-3">
             <span className="mb-1 block">{t('bu.todo.field.details')}</span>

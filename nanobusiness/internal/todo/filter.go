@@ -39,6 +39,7 @@ type Filter struct {
 	Type     []string
 	Source   []string
 	Assignee []string
+	Priority []string
 	Keyword  string
 	Archived ArchivedMode
 	Page     int
@@ -63,6 +64,7 @@ func Normalize(f Filter) Filter {
 		f.Page = 1
 	}
 	f.Keyword = strings.TrimSpace(f.Keyword)
+	f.Priority = normalizePriority(f.Priority)
 	return f
 }
 
@@ -76,6 +78,7 @@ type Item struct {
 	Type            string
 	Source          string
 	Assignee        string
+	Priority        string
 	Title           string
 	Problem         string
 	ReviewCondition string
@@ -139,6 +142,11 @@ func Match(it Item, f Filter) bool {
 		return false
 	}
 	if !inList(it.Type, f.Type) || !inList(it.Source, f.Source) || !inList(it.Assignee, f.Assignee) {
+		return false
+	}
+	// Priority is its own condition, never folded into the keyword's $or: a row
+	// that matches the keyword but not the priority must not slip through.
+	if len(f.Priority) > 0 && !inList(it.Priority, f.Priority) {
 		return false
 	}
 	if f.Keyword != "" {

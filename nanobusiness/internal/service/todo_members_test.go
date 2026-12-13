@@ -66,7 +66,7 @@ func TestTodoUnits_MemberScopeAndRemoval(t *testing.T) {
 	if len(units) != 0 {
 		t.Fatalf("a removed member still sees %+v", units)
 	}
-	if _, err := f.svc.TodoList(context.Background(), "u:kim", "u:a", "bu1", todo.Filter{}); err == nil {
+	if _, err := f.svc.TodoList(context.Background(), "u:kim", "u:a", "bu1", todo.Filter{}, todo.SortDefault); err == nil {
 		t.Fatal("a removed member can still list the backlog")
 	}
 }

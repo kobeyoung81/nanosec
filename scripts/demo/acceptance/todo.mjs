@@ -41,7 +41,16 @@ const todo = (org, bu) => ({
   list: (query = '') => call('GET', `/api/v1/bu/todos?org_id=${encodeURIComponent(org)}&bu_id=${encodeURIComponent(bu)}${query}`),
   create: (input) => call('POST', '/api/v1/bu/todos', { org_id: org, bu_id: bu, ...input }),
   get: (id) => call('GET', `/api/v1/bu/todos/${encodeURIComponent(id)}`),
-  patch: (id, body) => call('PATCH', `/api/v1/bu/todos/${encodeURIComponent(id)}`, body),
+  // The edit contract needs the version the caller read (FR-3). The script is a
+  // client like any other: it reads the row, then submits that rev.
+  patch: async (id, body) => {
+    const input = { ...body }
+    if (input.rev === undefined) {
+      const fresh = await call('GET', `/api/v1/bu/todos/${encodeURIComponent(id)}`)
+      input.rev = fresh.json?.rev
+    }
+    return call('PATCH', `/api/v1/bu/todos/${encodeURIComponent(id)}`, input)
+  },
   del: (id) => call('DELETE', `/api/v1/bu/todos/${encodeURIComponent(id)}`),
   act: (id, action, body = {}) => call('POST', `/api/v1/bu/todos/${encodeURIComponent(id)}/${action}`, body),
   history: (id) => call('GET', `/api/v1/bu/todos/${encodeURIComponent(id)}/history`),

@@ -165,3 +165,50 @@ func TestCaseInsensitiveContains(t *testing.T) {
 		t.Fatal("an empty needle matches everything")
 	}
 }
+
+// FR-10: a priority filter is its own condition, and "unset" catches the empty
+// string a new row stores and the missing field a legacy row has.
+func TestMatch_PriorityFilter(t *testing.T) {
+	f := Normalize(Filter{OrgID: "u:a", BUID: "bu1", Priority: []string{"P1"}})
+	if !Match(item(1, func(it *Item) { it.Priority = "P1" }), f) {
+		t.Fatal("P1 must be in the P1 filter")
+	}
+	if Match(item(2, func(it *Item) { it.Priority = "P2" }), f) {
+		t.Fatal("P2 must not be in the P1 filter")
+	}
+	if Match(item(3, nil), f) {
+		t.Fatal("unset must not be in the P1 filter")
+	}
+}
+
+func TestMatch_PriorityUnsetMatchesEmpty(t *testing.T) {
+	f := Normalize(Filter{OrgID: "u:a", BUID: "bu1", Priority: []string{""}})
+	if !Match(item(1, nil), f) {
+		t.Fatal("an item with no priority must match the unset filter")
+	}
+	if !Match(item(2, func(it *Item) { it.Priority = "" }), f) {
+		t.Fatal("an item stored as an empty string must match the unset filter")
+	}
+	if Match(item(3, func(it *Item) { it.Priority = "P0" }), f) {
+		t.Fatal("P0 must not match the unset filter")
+	}
+}
+
+func TestMatch_PriorityAndKeywordCombine(t *testing.T) {
+	// The keyword is an $or in Mongo; priority is a sibling key. A row that
+	// matches the keyword but not the priority must still be filtered out.
+	f := Normalize(Filter{OrgID: "u:a", BUID: "bu1", Priority: []string{"P1"}, Keyword: "slow"})
+	if !Match(item(1, func(it *Item) { it.Priority = "P1" }), f) {
+		t.Fatal("keyword + priority must both hold")
+	}
+	if Match(item(2, func(it *Item) { it.Priority = "P2" }), f) {
+		t.Fatal("the keyword must not override the priority condition")
+	}
+}
+
+func TestNormalize_PriorityValues(t *testing.T) {
+	f := Normalize(Filter{Priority: []string{" p1 ", "P1", "", "unset", "bogus"}})
+	if len(f.Priority) != 2 || f.Priority[0] != "P1" || f.Priority[1] != "" {
+		t.Fatalf("normalized priority = %v", f.Priority)
+	}
+}

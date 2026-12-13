@@ -44,8 +44,10 @@ func (s *Service) TodoBatches(ctx context.Context, principal, orgID, buID string
 		bson.D{{Key: "created_at", Value: -1}})
 }
 
-// TodoBatchCreate opens an empty batch.
-func (s *Service) TodoBatchCreate(ctx context.Context, principal, orgID, buID, name string) (*store.TodoBatch, error) {
+// TodoBatchCreate opens a batch, optionally with its members in the same
+// request (FR-23). A member that cannot join rolls the whole batch back: the
+// person sees one error and no half-filled batch appears in the list.
+func (s *Service) TodoBatchCreate(ctx context.Context, principal, orgID, buID, name string, memberIDs []string) (*store.TodoBatch, error) {
 	repo := s.todosRepo()
 	role, err := s.todoRole(ctx, principal, orgID, buID)
 	if err != nil {
@@ -69,6 +71,17 @@ func (s *Service) TodoBatchCreate(ctx context.Context, principal, orgID, buID, n
 	}
 	if err := repo.SaveBatch(ctx, b); err != nil {
 		return nil, err
+	}
+	if len(memberIDs) > 0 {
+		if err := s.batchAdd(ctx, b, principal, memberIDs); err != nil {
+			if fresh, loadErr := repo.LoadBatch(ctx, b.ID); loadErr == nil {
+				_ = s.cancelBatch(ctx, fresh, principal, "rollback")
+			}
+			return nil, err
+		}
+		if fresh, loadErr := repo.LoadBatch(ctx, b.ID); loadErr == nil {
+			b = fresh
+		}
 	}
 	return b, nil
 }

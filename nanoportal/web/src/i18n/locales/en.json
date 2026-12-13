@@ -1897,7 +1897,27 @@
       "neverStarted": "This unit has never started a workflow. Pick a published workflow to start the first one.",
       "state": {
         "cancelled": "Cancelled"
-      }
+      },
+      "partition": {
+        "todo": "Backlog",
+        "run": "Tasks",
+        "label": "Workbench partitions",
+        "entry": "{{name}} ({{count}})"
+      },
+      "unit": {
+        "label": "Business unit",
+        "none": "No unit to open yet"
+      },
+      "manage": "Manage",
+      "crossOrg": "This unit belongs to another organisation; the tasks partition does not apply",
+      "todo": {
+        "search": "Search backlog",
+        "new": "New todo"
+      },
+      "sort": {
+        "label": "Sort"
+      },
+      "selectTodo": "Pick a todo on the left"
     },
     "status": {
       "draft": "Draft",
@@ -2483,7 +2503,8 @@
           "decline": "Decline this todo?",
           "archive": "Archive this todo?",
           "delete": "The change history stays addressable by number. Delete it?"
-        }
+        },
+        "deliver": "Initiate delivery"
       },
       "badge": {
         "restricted": "Restricted",
@@ -2521,7 +2542,13 @@
         "targetNumber": "Target number",
         "targetUnit": "Target unit (org/bu)",
         "evidence": "Evidence link",
-        "restricted": "Only the unit owner and triage see it"
+        "restricted": "Only the unit owner and triage see it",
+        "priority": "Priority",
+        "batch": "Batch",
+        "status": "Status",
+        "unit": "Owning unit",
+        "creator": "Creator",
+        "number": "Number"
       },
       "form": {
         "more": "Add type, source and assignee",
@@ -2592,7 +2619,8 @@
         "cancel": "Cancel batch",
         "cancelReason": "Why cancel it",
         "workflowPlaceholder": "Delivery workflow id",
-        "start": "Start delivery"
+        "start": "Start delivery",
+        "fallback": "Batch {{id}}"
       },
       "member": {
         "placeholder": "User id, e.g. u:1234",
@@ -2609,7 +2637,53 @@
           "exclude": "Hide archived",
           "only": "Archived only"
         },
-        "clear": "Clear filters"
+        "clear": "Clear filters",
+        "priority": "Priority",
+        "unset": "Unset",
+        "all": "All"
+      },
+      "priority": {
+        "unset": "Unset",
+        "P0": "P0",
+        "P1": "P1",
+        "P2": "P2",
+        "P3": "P3",
+        "label": "Priority {{level}}"
+      },
+      "sort": {
+        "label": "Sort",
+        "default": "Default order",
+        "priority": "By priority"
+      },
+      "deliver": {
+        "title": "Initiate delivery",
+        "name": "Batch name",
+        "nameRequired": "A batch name is required",
+        "members": "Batch members",
+        "current": "This todo",
+        "toggle": "Include {{title}}",
+        "hint": "Creating the batch records this todo in it; starting stays on the batch page.",
+        "submit": "Create batch",
+        "blocked": {
+          "status": "The current state cannot be scheduled",
+          "batch": "Already in batch {{name}}",
+          "transfer": "A hand-over is in flight",
+          "role": "Only the unit owner may initiate"
+        },
+        "success": "Batch created"
+      },
+      "error": {
+        "revRequired": "An edit must carry the version (rev)",
+        "stateChanged": "The todo was changed by {{by}}, current version {{rev}}; this submission was {{actor}}",
+        "priorityInvalid": "Priority must be P0, P1, P2, P3 or empty",
+        "notEditable": {
+          "general": "The field {{field}} is not editable: {{hint}}",
+          "restricted": "The restricted flag cannot be changed by an edit; use the dedicated action"
+        },
+        "transfer": {
+          "pending": "Not editable while the hand-over is pending",
+          "accepted": "Handed over; the source side is read-only"
+        }
       }
     }
   }

@@ -40,3 +40,15 @@ describe('todo filter', () => {
     expect(toggleValue(['bug', 'idea'], 'bug')).toEqual(['idea'])
   })
 })
+
+describe('priority and sort in the filter', () => {
+  it('maps priority and sort', () => {
+    const filter = { ...defaultFilter(), priority: ['P1', 'unset'], sort: 'priority' as const }
+    expect(filterToQuery(filter)).toEqual({ view: 'default', priority: 'P1,unset', sort: 'priority' })
+    expect(isFilterEmpty(filter)).toBe(false)
+  })
+
+  it('keeps the default order out of the query', () => {
+    expect(filterToQuery(defaultFilter())).toEqual({ view: 'default' })
+  })
+})

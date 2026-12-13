@@ -279,6 +279,8 @@ func (s *rpcServer) callExecution(ctx context.Context, agent, org string, raw js
 		return s.callTodo(ctx, agent, org, call)
 	case "todo_add":
 		return s.callTodo(ctx, agent, org, call)
+	case "todo_edit":
+		return s.callTodo(ctx, agent, org, call)
 	case "todo_suggest":
 		return s.callTodo(ctx, agent, org, call)
 	case "todo_candidate":
@@ -307,6 +309,8 @@ func (s *rpcServer) callTodo(ctx context.Context, agent, org string, call toolCa
 			State    string `json:"state"`
 			Q        string `json:"q"`
 			Archived string `json:"archived"`
+			Priority string `json:"priority"`
+			Sort     string `json:"sort"`
 			Page     int    `json:"page"`
 			Limit    int    `json:"limit"`
 		}
@@ -318,10 +322,22 @@ func (s *rpcServer) callTodo(ctx context.Context, agent, org string, call toolCa
 		if args.State != "" {
 			states = []string{args.State}
 		}
+		var priorities []string
+		if args.Priority != "" {
+			parsed, err := todo.ParsePriorityFilter(strings.Split(args.Priority, ","))
+			if err != nil {
+				return toolError("bad_parameter: priority must be P0..P3 or unset")
+			}
+			priorities = parsed
+		}
+		sortMode, ok := todo.ParseSort(args.Sort)
+		if !ok {
+			return toolError("bad_parameter: sort must be empty or priority")
+		}
 		page, err := s.svc.TodoList(ctx, principal, org, args.BUID, todo.Filter{
-			View: todo.View(args.View), Status: states, Keyword: args.Q,
+			View: todo.View(args.View), Status: states, Keyword: args.Q, Priority: priorities,
 			Archived: todo.ArchivedMode(args.Archived), Page: args.Page, Limit: args.Limit,
-		})
+		}, sortMode)
 		if err != nil {
 			return toolError(serviceError(err))
 		}
@@ -338,6 +354,23 @@ func (s *rpcServer) callTodo(ctx context.Context, agent, org string, call toolCa
 		}
 		return toolResult(view)
 
+	case "todo_edit":
+		// The raw map is passed through on purpose: the service, not this bridge,
+		// owns the whitelist, so an agent cannot slip a refusal past a decoder
+		// that silently drops unknown keys (FR-6).
+		var args map[string]any
+		_ = json.Unmarshal(call.Arguments, &args)
+		todoID, _ := args["todo_id"].(string)
+		if todoID == "" {
+			return toolError("bad arguments: todo_id is required")
+		}
+		delete(args, "todo_id")
+		view, err := s.svc.TodoEdit(ctx, principal, todoID, args)
+		if err != nil {
+			return toolError(serviceError(err))
+		}
+		return toolResult(view)
+
 	case "todo_add":
 		var args struct {
 			BUID     string `json:"bu_id"`
@@ -347,6 +380,7 @@ func (s *rpcServer) callTodo(ctx context.Context, agent, org string, call toolCa
 			Source   string `json:"source"`
 			Assignee string `json:"assignee"`
 			Details  string `json:"details"`
+			Priority string `json:"priority"`
 		}
 		_ = json.Unmarshal(call.Arguments, &args)
 		if args.BUID == "" {
@@ -355,6 +389,7 @@ func (s *rpcServer) callTodo(ctx context.Context, agent, org string, call toolCa
 		view, err := s.svc.TodoCreate(ctx, principal, org, args.BUID, service.TodoInput{
 			Title: args.Title, Problem: args.Problem, Type: args.Type,
 			Source: args.Source, Assignee: args.Assignee, Details: args.Details,
+			Priority: args.Priority,
 		})
 		if err != nil {
 			return toolError(serviceError(err))

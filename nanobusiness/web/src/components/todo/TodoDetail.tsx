@@ -1,10 +1,11 @@
 import { useState } from 'react'
-import type { ApiChange, ApiTodo } from '../../lib/todoApi'
+import type { ApiBatch, ApiChange, ApiTodo } from '../../lib/todoApi'
 import { statusLabelKey } from '../../lib/todoStatus'
-import { formatWhen, todoRef } from '../../lib/todoData'
+import { batchName, deliverBlocked, formatWhen, priorityLabel, todoRef } from '../../lib/todoData'
 import { TodoActionBar } from './TodoActionBar'
 import { TransferDialog, needsForm } from './TransferDialog'
 import { EvidenceList } from './EvidenceList'
+import { DeliverDialog } from './DeliverDialog'
 
 type Props = {
   todo: ApiTodo
@@ -14,6 +15,12 @@ type Props = {
   onAct: (action: string, input: Record<string, unknown>) => void
   onEdit: (patch: Record<string, unknown>) => void
   onDelete: () => void
+  // The shared detail renders "initiate delivery" wherever it is opened: the
+  // management page and the workbench partition both use this one component
+  // (FR-23, AC-48).
+  batches?: ApiBatch[]
+  deliverCandidates?: ApiTodo[]
+  onDeliver?: (name: string, memberIds: string[]) => void
   t: (key: string, options?: Record<string, unknown>) => string
 }
 
@@ -27,12 +34,20 @@ function Field({ label, value }: { label: string; value?: string }) {
   )
 }
 
-export function TodoDetail({ todo, changes, busy, onClose, onAct, onEdit, onDelete, t }: Props) {
+export function TodoDetail({ todo, changes, busy, onClose, onAct, onEdit, onDelete, batches, deliverCandidates, onDeliver, t }: Props) {
   const [asking, setAsking] = useState<string | null>(null)
   const [editing, setEditing] = useState(false)
+  const [delivering, setDelivering] = useState(false)
   const [title, setTitle] = useState(todo.title)
   const [problem, setProblem] = useState(todo.problem)
   const [details, setDetails] = useState(todo.details ?? '')
+  const [priority, setPriority] = useState(todo.priority ?? '')
+  const blocked = deliverBlocked(todo)
+  const batchLabel = todo.batch_id ? batchName(batches, todo.batch_id, t) : ''
+  const canDeliver = Boolean(onDeliver) && todo.role === 'owner'
+  const blockText = blocked === 'batch'
+    ? t('bu.todo.deliver.blocked.batch', { name: batchLabel })
+    : blocked ? t(`bu.todo.deliver.blocked.${blocked}`) : ''
 
   const handleAction = (action: string) => {
     if (needsForm(action)) {
@@ -65,6 +80,8 @@ export function TodoDetail({ todo, changes, busy, onClose, onAct, onEdit, onDele
         <Field label={t('bu.todo.field.type')} value={todo.type} />
         <Field label={t('bu.todo.field.source')} value={todo.source} />
         <Field label={t('bu.todo.field.assignee')} value={todo.assignee} />
+        <Field label={t('bu.todo.field.priority')} value={priorityLabel(t, todo.priority)} />
+        {todo.batch_id ? <Field label={t('bu.todo.field.batch')} value={batchLabel || todo.batch_id} /> : null}
         <Field label={t('bu.todo.field.details')} value={todo.details} />
         <Field label={t('bu.todo.field.updated')} value={formatWhen(todo.updated_at)} />
         {todo.deferral ? <Field label={t('bu.todo.field.deferReason')} value={todo.deferral.reason} /> : null}
@@ -134,6 +151,35 @@ export function TodoDetail({ todo, changes, busy, onClose, onAct, onEdit, onDele
         <TodoActionBar allowed={todo.allowed_actions} busy={busy} onAction={handleAction} t={t} />
       )}
 
+      {canDeliver ? (
+        <section className="space-y-2">
+          <button
+            type="button"
+            data-deliver=""
+            disabled={Boolean(blocked) || busy}
+            title={blockText || undefined}
+            onClick={() => setDelivering(true)}
+            className="rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground disabled:opacity-50"
+          >
+            {t('bu.todo.action.deliver')}
+          </button>
+          {blocked ? <p className="text-xs text-muted-foreground">{blockText}</p> : null}
+          {delivering && !blocked ? (
+            <DeliverDialog
+              todo={todo}
+              candidates={deliverCandidates ?? []}
+              busy={busy}
+              onCancel={() => setDelivering(false)}
+              onSubmit={(name, memberIds) => {
+                setDelivering(false)
+                onDeliver?.(name, memberIds)
+              }}
+              t={t}
+            />
+          ) : null}
+        </section>
+      ) : null}
+
       <section className="flex flex-wrap gap-2">
         <button type="button" className="rounded border border-border px-2 py-1 text-sm" onClick={() => setEditing(!editing)}>
           {t('bu.todo.action.edit')}
@@ -157,7 +203,7 @@ export function TodoDetail({ todo, changes, busy, onClose, onAct, onEdit, onDele
           onSubmit={(event) => {
             event.preventDefault()
             setEditing(false)
-            onEdit({ title, problem, details })
+            onEdit({ rev: todo.rev, title, problem, details, priority })
           }}
         >
           <label className="block text-sm">
@@ -167,6 +213,19 @@ export function TodoDetail({ todo, changes, busy, onClose, onAct, onEdit, onDele
           <label className="block text-sm">
             <span className="mb-1 block">{t('bu.todo.field.problem')}</span>
             <input className="w-full rounded border border-border bg-background px-2 py-1.5" value={problem} onChange={(e) => setProblem(e.target.value)} required />
+          </label>
+          <label className="block text-sm">
+            <span className="mb-1 block">{t('bu.todo.field.priority')}</span>
+            <select
+              className="w-full rounded border border-border bg-background px-2 py-1.5"
+              value={priority}
+              onChange={(e) => setPriority(e.target.value)}
+            >
+              <option value="">{t('bu.todo.priority.unset')}</option>
+              {['P0', 'P1', 'P2', 'P3'].map((p) => (
+                <option key={p} value={p}>{t(`bu.todo.priority.${p}`)}</option>
+              ))}
+            </select>
           </label>
           <label className="block text-sm">
             <span className="mb-1 block">{t('bu.todo.field.details')}</span>

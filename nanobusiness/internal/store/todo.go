@@ -19,6 +19,10 @@ type Todo struct {
 	Details    string `bson:"details,omitempty" json:"details"`
 	Status     string `bson:"status" json:"status"`
 	Restricted bool   `bson:"restricted" json:"restricted"`
+	// Priority has no omitempty on purpose: clearing it writes "", which is how
+	// a new "unset" row stays distinguishable from a row that never had the
+	// field (FR-9). Both read as unset (FR-15).
+	Priority string `bson:"priority" json:"priority"`
 
 	Deferral       *TodoDeferral     `bson:"deferral,omitempty" json:"deferral,omitempty"`
 	Decline        *TodoReason       `bson:"decline,omitempty" json:"decline,omitempty"`

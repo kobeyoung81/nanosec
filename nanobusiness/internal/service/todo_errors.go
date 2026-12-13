@@ -32,6 +32,9 @@ const (
 	CodeTodoBatch        = "todo_batch_conflict"
 	CodeTodoTransfer     = "todo_transfer_conflict"
 	CodeTodoMember       = "todo_member_invalid"
+	CodeTodoRevRequired  = "todo_rev_required"
+	CodeTodoFieldNotEdit = "todo_field_not_editable"
+	CodeTodoPriority     = "todo_priority_invalid"
 )
 
 // existing problems keep their own codes; the backlog only adds the todo_*
@@ -48,8 +51,40 @@ func todoAgentDenied() error {
 	return problem(CodeAgentNotAllowed, "this identity may not perform that action", nil)
 }
 
-func todoStateChanged() error {
-	return problem(CodeTodoStateChanged, "the todo changed since it was read", nil)
+// todoStateChanged names the version the caller should have read and who holds
+// the row now. The empty forms (CAS races, state edges) keep the old answer.
+func todoStateChanged(rev int64, by, actor string) error {
+	params := map[string]any{}
+	if rev > 0 {
+		params["rev"] = rev
+	}
+	if by != "" {
+		params["by"] = by
+	}
+	if actor != "" {
+		params["actor"] = actor
+	}
+	return problem(CodeTodoStateChanged, "the todo changed since it was read", params)
+}
+
+func todoRevRequired() error {
+	return problem(CodeTodoRevRequired, "an edit must carry rev", map[string]any{"required": "rev"})
+}
+
+func todoFieldNotEditable(fields []string, reason string) error {
+	params := map[string]any{"fields": fields}
+	if len(fields) > 0 {
+		params["field"] = fields[0]
+	}
+	if reason != "" {
+		params["reason"] = reason
+	}
+	return problem(CodeTodoFieldNotEdit, "that field is not editable", params)
+}
+
+func todoPriorityInvalid(value string) error {
+	return problem(CodeTodoPriority, "the priority is not one of P0..P3 or empty",
+		map[string]any{"value": value, "allowed": []string{"P0", "P1", "P2", "P3", ""}})
 }
 
 func todoIllegal(from, to string) error {

@@ -30,7 +30,9 @@ const (
 func Can(r Role, a Action) error {
 	if r == RoleAgent {
 		switch a {
-		case ActionView, ActionHistory, ActionCreate, ActionSuggest, ActionCandidate, ActionMember:
+		// FR-2: an agent edits what it can see. Visibility and the hand-over
+		// rules are resolved before the role check, so this grants no reach.
+		case ActionView, ActionHistory, ActionCreate, ActionEdit, ActionSuggest, ActionCandidate, ActionMember:
 			return nil
 		}
 		return ErrAgentNotAllowed

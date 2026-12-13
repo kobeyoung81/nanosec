@@ -61,13 +61,20 @@ export function TodoPage({ ctx }: { ctx: PageContext }) {
       .then((res) => {
         if (!alive) return
         setUnits(res.units)
-        if (res.units.length > 0) setSelected(res.units[0])
+        if (res.units.length === 0) return
+        // The workbench's "manage" link carries the unit it is showing; a unit
+        // that is no longer manageable falls back to the page's own first entry
+        // (FR-22, AC-45).
+        const wanted = ctx.query?.org_id && ctx.query?.bu_id
+          ? res.units.find((u) => u.org_id === ctx.query.org_id && u.bu_id === ctx.query.bu_id)
+          : undefined
+        setSelected(wanted ?? res.units[0])
       })
       .catch(report)
     return () => {
       alive = false
     }
-  }, [report])
+  }, [report, ctx.query])
 
   const loadList = useCallback(
     async (nextFilter: TodoFilter, nextPage: number) => {
@@ -92,6 +99,11 @@ export function TodoPage({ ctx }: { ctx: PageContext }) {
       report(err)
     }
   }, [unit, report])
+
+  useEffect(() => {
+    if (!unit) return
+    void loadSchedulable()
+  }, [unit, loadSchedulable])
 
   useEffect(() => {
     if (!unit) return
@@ -150,11 +162,27 @@ export function TodoPage({ ctx }: { ctx: PageContext }) {
     }
   }
 
+  const deliver = async (name: string, memberIds: string[]) => {
+    if (!unit) return
+    setBusy(true)
+    try {
+      await todoApi.createBatch(unit, name, memberIds)
+      await refresh()
+      if (detail) await openTodo(detail.todo)
+    } catch (err) {
+      report(err)
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const edit = async (patch: Record<string, unknown>) => {
     if (!detail) return
     setBusy(true)
     try {
-      await todoApi.edit(detail.todo.id, patch)
+      // The detail always sends rev with the body (FR-3); the prop stays a loose
+      // record because every action shares one callback shape.
+      await todoApi.edit(detail.todo.id, patch as unknown as Parameters<typeof todoApi.edit>[1])
       await openTodo(detail.todo)
       await refresh()
     } catch (err) {
@@ -263,6 +291,39 @@ export function TodoPage({ ctx }: { ctx: PageContext }) {
               </button>
             ))}
           </div>
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <label className="flex items-center gap-1">
+              <span className="text-xs text-muted-foreground">{t('bu.todo.filter.priority')}</span>
+              <select
+                className="rounded border border-border bg-background px-2 py-1 text-xs"
+                value={filter.priority[0] ?? ''}
+                onChange={(event) => {
+                  setFilter({ ...filter, priority: event.target.value ? [event.target.value] : [] })
+                  setPage(1)
+                }}
+              >
+                <option value="">{t('bu.todo.filter.all')}</option>
+                {['P0', 'P1', 'P2', 'P3'].map((p) => (
+                  <option key={p} value={p}>{t(`bu.todo.priority.${p}`)}</option>
+                ))}
+                <option value="unset">{t('bu.todo.filter.unset')}</option>
+              </select>
+            </label>
+            <label className="flex items-center gap-1">
+              <span className="text-xs text-muted-foreground">{t('bu.todo.sort.label')}</span>
+              <select
+                className="rounded border border-border bg-background px-2 py-1 text-xs"
+                value={filter.sort}
+                onChange={(event) => {
+                  setFilter({ ...filter, sort: event.target.value as 'default' | 'priority' })
+                  setPage(1)
+                }}
+              >
+                <option value="default">{t('bu.todo.sort.default')}</option>
+                <option value="priority">{t('bu.todo.sort.priority')}</option>
+              </select>
+            </label>
+          </div>
           {detail ? (
             <TodoDetail
               todo={detail.todo}
@@ -272,6 +333,9 @@ export function TodoPage({ ctx }: { ctx: PageContext }) {
               onAct={act}
               onEdit={edit}
               onDelete={remove}
+              batches={batches}
+              deliverCandidates={schedulable}
+              onDeliver={deliver}
               t={t}
             />
           ) : (
@@ -368,6 +432,9 @@ export function TodoPage({ ctx }: { ctx: PageContext }) {
           onAct={act}
           onEdit={edit}
           onDelete={remove}
+          batches={batches}
+          deliverCandidates={schedulable}
+          onDeliver={deliver}
           t={t}
         />
       ) : null}

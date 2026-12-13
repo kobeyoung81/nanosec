@@ -33,9 +33,10 @@ func (s *server) hTodoBatchCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		OrgID string `json:"org_id"`
-		BUID  string `json:"bu_id"`
-		Name  string `json:"name"`
+		OrgID     string   `json:"org_id"`
+		BUID      string   `json:"bu_id"`
+		Name      string   `json:"name"`
+		MemberIDs []string `json:"member_ids"`
 	}
 	if err := decodeBody(r, &body); err != nil {
 		writeServiceError(w, err)
@@ -52,7 +53,7 @@ func (s *server) hTodoBatchCreate(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"code": "missing_ids"})
 		return
 	}
-	b, err := s.svc.TodoBatchCreate(r.Context(), org, owner, bu, body.Name)
+	b, err := s.svc.TodoBatchCreate(r.Context(), org, owner, bu, body.Name, body.MemberIDs)
 	if err != nil {
 		writeServiceError(w, err)
 		return

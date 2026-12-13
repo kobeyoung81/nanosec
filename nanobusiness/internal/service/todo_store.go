@@ -23,6 +23,10 @@ type todoRepo interface {
 	Load(ctx context.Context, id string) (*store.Todo, error)
 	CAS(ctx context.Context, id string, rev int64, mutate func(*store.Todo)) error
 	List(ctx context.Context, f bson.M, sort bson.D, skip, limit int64) ([]store.Todo, error)
+	// ListByPriority orders by the priority rank before the usual recency keys:
+	// P0…P3 then unset, which the plain sort cannot express without a stored rank
+	// (FR-11). Paging stays in the database, so page two is the same order.
+	ListByPriority(ctx context.Context, f bson.M, skip, limit int64) ([]store.Todo, error)
 	Count(ctx context.Context, f bson.M) (int64, error)
 	All(ctx context.Context, f bson.M) ([]store.Todo, error)
 	Group(ctx context.Context, field string, f bson.M) (map[string]int64, error)
@@ -86,7 +90,7 @@ func (r *mongoTodoRepo) CAS(ctx context.Context, id string, rev int64, mutate fu
 		return err
 	}
 	if cur.Rev != rev {
-		return todoStateChanged()
+		return todoStateChanged(cur.Rev, cur.UpdatedBy, "")
 	}
 	next := *cur
 	mutate(&next)
@@ -96,7 +100,7 @@ func (r *mongoTodoRepo) CAS(ctx context.Context, id string, rev int64, mutate fu
 		return err
 	}
 	if res.MatchedCount == 0 {
-		return todoStateChanged()
+		return todoStateChanged(cur.Rev, cur.UpdatedBy, "")
 	}
 	return nil
 }
@@ -110,6 +114,49 @@ func (r *mongoTodoRepo) List(ctx context.Context, f bson.M, sort bson.D, skip, l
 		opts.SetSkip(skip)
 	}
 	cur, err := r.coll().Find(ctx, f, opts)
+	if err != nil {
+		return nil, err
+	}
+	defer cur.Close(ctx)
+	out := []store.Todo{}
+	for cur.Next(ctx) {
+		var t store.Todo
+		if err := cur.Decode(&t); err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, cur.Err()
+}
+
+// ListByPriority computes the rank in an aggregation: no stored derived field,
+// so an unset legacy row sorts last without a backfill (E-3).
+func (r *mongoTodoRepo) ListByPriority(ctx context.Context, f bson.M, skip, limit int64) ([]store.Todo, error) {
+	rank := bson.M{"$switch": bson.M{
+		"branches": []bson.M{
+			{"case": bson.M{"$eq": []any{"$priority", "P0"}}, "then": 0},
+			{"case": bson.M{"$eq": []any{"$priority", "P1"}}, "then": 1},
+			{"case": bson.M{"$eq": []any{"$priority", "P2"}}, "then": 2},
+			{"case": bson.M{"$eq": []any{"$priority", "P3"}}, "then": 3},
+		},
+		"default": 4,
+	}}
+	pipeline := mongo.Pipeline{
+		{{Key: "$match", Value: f}},
+		{{Key: "$addFields", Value: bson.M{"_rank": rank}}},
+		{{Key: "$sort", Value: bson.D{
+			{Key: "_rank", Value: 1},
+			{Key: "updated_at", Value: -1},
+			{Key: "number", Value: -1},
+		}}},
+	}
+	if skip > 0 {
+		pipeline = append(pipeline, bson.D{{Key: "$skip", Value: skip}})
+	}
+	if limit > 0 {
+		pipeline = append(pipeline, bson.D{{Key: "$limit", Value: limit}})
+	}
+	cur, err := r.coll().Aggregate(ctx, pipeline)
 	if err != nil {
 		return nil, err
 	}
@@ -201,7 +248,7 @@ func (r *mongoTodoRepo) CASBatch(ctx context.Context, id string, rev int64, muta
 		return err
 	}
 	if cur.Rev != rev {
-		return todoStateChanged()
+		return todoStateChanged(cur.Rev, "", "")
 	}
 	next := *cur
 	mutate(&next)
@@ -211,7 +258,7 @@ func (r *mongoTodoRepo) CASBatch(ctx context.Context, id string, rev int64, muta
 		return err
 	}
 	if res.MatchedCount == 0 {
-		return todoStateChanged()
+		return todoStateChanged(cur.Rev, "", "")
 	}
 	return nil
 }
@@ -349,6 +396,19 @@ func todoFilterDoc(f todo.Filter) bson.M {
 	if len(f.Assignee) > 0 {
 		q["assignee"] = bson.M{"$in": f.Assignee}
 	}
+	if len(f.Priority) > 0 {
+		// "unset" must catch both the legacy row that has no field (null) and the
+		// new row saved as "". $in, not $or, so the keyword's $or stays intact.
+		vals := make([]any, 0, len(f.Priority)+1)
+		for _, p := range f.Priority {
+			if p == "" {
+				vals = append(vals, "", nil)
+				continue
+			}
+			vals = append(vals, p)
+		}
+		q["priority"] = bson.M{"$in": vals}
+	}
 	if f.Keyword != "" {
 		needle := bson.M{"$regex": regexp.QuoteMeta(f.Keyword), "$options": "i"}
 		q["$or"] = []bson.M{
@@ -363,7 +423,7 @@ func todoItem(t store.Todo) todo.Item {
 	it := todo.Item{
 		ID: t.ID, OrgID: t.OrgID, BUID: t.BUID, Number: t.Number,
 		Status: todo.Status(t.Status), Type: t.Type, Source: t.Source, Assignee: t.Assignee,
-		Title: t.Title, Problem: t.Problem, Restricted: t.Restricted,
+		Title: t.Title, Problem: t.Problem, Restricted: t.Restricted, Priority: t.Priority,
 		Deleted: t.DeletedAt != nil, BatchID: t.BatchID,
 	}
 	if t.Deferral != nil {

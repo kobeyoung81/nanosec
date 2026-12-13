@@ -1897,7 +1897,27 @@
       "neverStarted": "这个业务单元还没有启动过工作流。选一个已发布的流程启动第一条。",
       "state": {
         "cancelled": "已叫停"
-      }
+      },
+      "partition": {
+        "todo": "待办",
+        "run": "任务",
+        "label": "工作区分区",
+        "entry": "{{name}}（{{count}}）"
+      },
+      "unit": {
+        "label": "业务单元",
+        "none": "还没有可打开的业务单元"
+      },
+      "manage": "管理",
+      "crossOrg": "该单元属于其它组织，任务分区不适用",
+      "todo": {
+        "search": "搜索待办",
+        "new": "新建待办"
+      },
+      "sort": {
+        "label": "排序"
+      },
+      "selectTodo": "从左边选一条待办"
     },
     "status": {
       "draft": "草稿",
@@ -2483,7 +2503,8 @@
           "decline": "确定不做这条待办？",
           "archive": "确定归档这条待办？",
           "delete": "删除后仍可按编号查变更记录，确定删除？"
-        }
+        },
+        "deliver": "发起交付"
       },
       "badge": {
         "restricted": "受限",
@@ -2521,7 +2542,13 @@
         "targetNumber": "目标编号",
         "targetUnit": "目标单元（org/bu）",
         "evidence": "证据链接",
-        "restricted": "仅单元负责人与分诊人可见"
+        "restricted": "仅单元负责人与分诊人可见",
+        "priority": "优先级",
+        "batch": "批次",
+        "status": "状态",
+        "unit": "归属单元",
+        "creator": "创建者",
+        "number": "编号"
       },
       "form": {
         "more": "补充类型、来源与经办人",
@@ -2592,7 +2619,8 @@
         "cancel": "取消批次",
         "cancelReason": "取消原因",
         "workflowPlaceholder": "交付流程 id",
-        "start": "启动交付"
+        "start": "启动交付",
+        "fallback": "批次 {{id}}"
       },
       "member": {
         "placeholder": "用户 id，例如 u:1234",
@@ -2609,7 +2637,53 @@
           "exclude": "不含归档",
           "only": "只看归档"
         },
-        "clear": "清空条件"
+        "clear": "清空条件",
+        "priority": "优先级",
+        "unset": "未定",
+        "all": "全部"
+      },
+      "priority": {
+        "unset": "未定",
+        "P0": "P0",
+        "P1": "P1",
+        "P2": "P2",
+        "P3": "P3",
+        "label": "优先级 {{level}}"
+      },
+      "sort": {
+        "label": "排序",
+        "default": "默认顺序",
+        "priority": "按优先级"
+      },
+      "deliver": {
+        "title": "发起交付",
+        "name": "批次名",
+        "nameRequired": "批次名必填",
+        "members": "批次成员",
+        "current": "当前待办",
+        "toggle": "加入 {{title}}",
+        "hint": "批次成立后该待办记入本批；启动仍在批次页。",
+        "submit": "创建批次",
+        "blocked": {
+          "status": "当前状态不可排期",
+          "batch": "已在批次 {{name}} 中",
+          "transfer": "移交处理中，暂不可发起",
+          "role": "只有单元负责人可以发起"
+        },
+        "success": "批次已成立"
+      },
+      "error": {
+        "revRequired": "编辑必须携带版本号（rev）",
+        "stateChanged": "该待办已被 {{by}} 修改，当前版本 {{rev}}；本次提交方 {{actor}}",
+        "priorityInvalid": "优先级只能是 P0、P1、P2、P3 或留空",
+        "notEditable": {
+          "general": "字段 {{field}} 不可编辑：{{hint}}",
+          "restricted": "受限标记不可经编辑修改，请使用专门动作"
+        },
+        "transfer": {
+          "pending": "待接收期间不可编辑",
+          "accepted": "已移交出去，来源单元侧只读"
+        }
       }
     }
   }

@@ -11,7 +11,7 @@ prefix and serves:
 - `/api/v1/bu/…` — 66 routes (`Routes()`) plus 2 SSE endpoints (`Streams()`): import, publish,
   start, tasks, task assets, projections, stream, and the unit backlog (todos,
   members, batches);
-- `/mcp` — 20 execution tools for agents (`mcp__bu__task_get`, …), plus 14 authoring
+- `/mcp` — 21 execution tools for agents (`mcp__bu__task_get`, …), plus 14 authoring
   tools on `/mcp/authoring` (`mcp__bu-authoring__…`).
 - task states: `pending` → `ready` → `assigned` → `in_progress` → `completed`; an
   `assigned` task nobody acknowledges within 5 minutes moves to `awaiting_human`,

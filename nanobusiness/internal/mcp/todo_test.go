@@ -80,3 +80,43 @@ func TestTodoAdd_ReachesTheService(t *testing.T) {
 		t.Fatalf("text=%q isErr=%v", text, isErr)
 	}
 }
+
+// The edit tool reaches the service with its body intact; with no storage the
+// answer is storage_unavailable and not "unknown tool" (FR-2).
+func TestTodoEdit_ReachesTheService(t *testing.T) {
+	h := Handler(&service.Service{})
+	text, isErr := callTodoTool(t, h, "todo_edit",
+		map[string]any{"todo_id": "tn_1", "rev": 3, "title": "after"}, "u:a")
+	if !isErr || !strings.Contains(text, "storage_unavailable") {
+		t.Fatalf("text=%q isErr=%v", text, isErr)
+	}
+}
+
+// An agent cannot slip a non-editable field past the bridge: the service, which
+// sees the raw map, names it (FR-6).
+func TestTodoEdit_RejectsForeignKey(t *testing.T) {
+	h := Handler(&service.Service{})
+	text, isErr := callTodoTool(t, h, "todo_edit",
+		map[string]any{"todo_id": "tn_1", "rev": 3, "status": "done"}, "u:a")
+	// The bridge renders code: text; the field list travels in the Problem's
+	// params and the HTTP route renders it (AC-3).
+	if !isErr || !strings.Contains(text, "todo_field_not_editable") {
+		t.Fatalf("text=%q isErr=%v", text, isErr)
+	}
+}
+
+// todo_list forwards priority and sort; an unknown value is a parameter error,
+// not a silent default (FR-10).
+func TestTodoList_PriorityArgument(t *testing.T) {
+	h := Handler(&service.Service{})
+	text, isErr := callTodoTool(t, h, "todo_list",
+		map[string]any{"bu_id": "bu1", "priority": "urgent"}, "u:a")
+	if !isErr || !strings.Contains(text, "bad_parameter") {
+		t.Fatalf("unknown priority: text=%q isErr=%v", text, isErr)
+	}
+	text, isErr = callTodoTool(t, h, "todo_list",
+		map[string]any{"bu_id": "bu1", "priority": "P1,unset", "sort": "priority"}, "u:a")
+	if !isErr || !strings.Contains(text, "storage_unavailable") {
+		t.Fatalf("valid priority/sort: text=%q isErr=%v", text, isErr)
+	}
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { actionButtons, evidenceHref, hasEvidence, isReadOnly, unitLabel, usableEvidence } from './todoEvidence'
+import { actionButtons, canEdit, evidenceHref, hasEvidence, isReadOnly, unitLabel, usableEvidence } from './todoEvidence'
 import type { ApiTodo } from './todoApi'
 
 const baseTodo: ApiTodo = {
@@ -30,6 +30,20 @@ describe('allowed actions', () => {
     const buttons = actionButtons(baseTodo.allowed_actions)
     expect(buttons.map((b) => b.action)).toEqual(['triage', 'schedule'])
     expect(buttons[0].labelKey).toBe('bu.todo.action.triage')
+  })
+
+  it('keeps content actions out of the state-move bar', () => {
+    // The service puts "edit" in allowed_actions so the detail knows it may
+    // open its form; posting that name to /todos/{id}/edit would be a state
+    // move and always fails (review B2).
+    const buttons = actionButtons(['edit', 'triage', 'schedule'])
+    expect(buttons.map((b) => b.action)).toEqual(['triage', 'schedule'])
+  })
+
+  it('offers the edit form only when the service allowed it', () => {
+    expect(canEdit({ ...baseTodo, allowed_actions: ['edit'] })).toBe(true)
+    expect(canEdit({ ...baseTodo, allowed_actions: [] })).toBe(false)
+    expect(canEdit({ ...baseTodo, allowed_actions: ['triage'] })).toBe(false)
   })
 
   it('treats an empty list as read-only', () => {

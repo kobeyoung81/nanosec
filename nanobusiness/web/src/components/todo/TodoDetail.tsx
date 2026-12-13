@@ -5,6 +5,7 @@ import { batchName, deliverBlocked, formatWhen, priorityLabel, todoRef } from '.
 import { TodoActionBar } from './TodoActionBar'
 import { TransferDialog, needsForm } from './TransferDialog'
 import { EvidenceList } from './EvidenceList'
+import { canEdit } from '../../lib/todoEvidence'
 import { DeliverDialog } from './DeliverDialog'
 
 type Props = {
@@ -182,9 +183,11 @@ export function TodoDetail({ todo, changes, busy, onClose, onAct, onEdit, onDele
       ) : null}
 
       <section className="flex flex-wrap gap-2">
-        <button type="button" className="rounded border border-border px-2 py-1 text-sm" onClick={() => setEditing(!editing)}>
-          {t('bu.todo.action.edit')}
-        </button>
+        {canEdit(todo) ? (
+          <button type="button" className="rounded border border-border px-2 py-1 text-sm" onClick={() => setEditing(!editing)}>
+            {t('bu.todo.action.edit')}
+          </button>
+        ) : null}
         {todo.role === 'owner' ? (
           <button
             type="button"

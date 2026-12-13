@@ -588,6 +588,11 @@ func allowedActions(t store.Todo, role todo.Role, home string) []string {
 		if home == t.Transfer.SourceOrg+"/"+t.Transfer.SourceBU {
 			return out
 		}
+		// An agent may not edit an accepted hand-over (FR-2), so no button may
+		// promise otherwise: the row is read-only to it.
+		if role == todo.RoleAgent {
+			return out
+		}
 	}
 	add := func(a todo.Action, ok bool) {
 		if ok {

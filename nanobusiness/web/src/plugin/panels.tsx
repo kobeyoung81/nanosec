@@ -627,7 +627,10 @@ export function TasksPanel({ ctx }: { ctx: PanelContext }) {
         className="relative grid min-h-0 flex-1 grid-cols-1 md:grid-cols-[var(--bu-split)_minmax(0,1fr)]"
       >
         <div className="flex min-h-0 flex-col md:border-r max-md:max-h-72 max-md:border-b">
-          {state.partition === 'todo' ? (
+          <div
+            data-partition-pane="todo"
+            className={state.partition === 'todo' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}
+          >
             <TodoPartition
               role={unit?.role ?? 'member'}
               conditions={state.todo}
@@ -642,12 +645,27 @@ export function TasksPanel({ ctx }: { ctx: PanelContext }) {
               onCreate={onCreate}
               t={t}
             />
-          ) : (
-            runList
-          )}
+          </div>
+          <div
+            data-partition-pane="run"
+            className={state.partition === 'run' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}
+          >
+            {runList}
+          </div>
         </div>
         <div className="flex min-h-0 flex-col overflow-hidden">
-          {state.partition === 'todo' ? todoDetail : runDetail}
+          <div
+            data-partition-detail="todo"
+            className={state.partition === 'todo' ? 'flex min-h-0 flex-1 flex-col overflow-hidden' : 'hidden'}
+          >
+            {todoDetail}
+          </div>
+          <div
+            data-partition-detail="run"
+            className={state.partition === 'run' ? 'flex min-h-0 flex-1 flex-col overflow-hidden' : 'hidden'}
+          >
+            {runDetail}
+          </div>
         </div>
         <SplitHandle
           width={split}

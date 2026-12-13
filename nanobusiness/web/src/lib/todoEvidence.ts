@@ -13,12 +13,26 @@ export type TodoActionButton = {
   tone: 'primary' | 'outline' | 'danger'
 }
 
+// Content actions open their own control (the edit form); they are not state
+// transitions and must never be posted to /todos/{id}/{action}. The bar renders
+// the state moves only (review B2 of round 4).
+const CONTENT_ACTIONS = new Set(['edit'])
+
 export function actionButtons(allowed: string[]): TodoActionButton[] {
-  return allowed.map((action) => ({
-    action,
-    labelKey: actionLabelKey(action),
-    tone: actionTone(action),
-  }))
+  return allowed
+    .filter((action) => !CONTENT_ACTIONS.has(action))
+    .map((action) => ({
+      action,
+      labelKey: actionLabelKey(action),
+      tone: actionTone(action),
+    }))
+}
+
+// canEdit is the one place the detail decides whether to offer its form: the
+// service puts "edit" in allowed_actions when this caller may write, and leaves
+// it out for the read-only mirrors and for an agent on an accepted hand-over.
+export function canEdit(todo: ApiTodo): boolean {
+  return todo.allowed_actions.includes('edit')
 }
 
 export function canRestrict(allowed: string[]): boolean {

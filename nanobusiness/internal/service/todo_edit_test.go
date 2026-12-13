@@ -639,3 +639,31 @@ func TestTodoEdit_ReportsBothUnitKeys(t *testing.T) {
 		t.Fatalf("fields = %v", fields)
 	}
 }
+
+// B2 of round 4: the agent gets no buttons on an accepted hand-over either. The
+// row is read-only to it, and a button that would be refused must not exist.
+func TestTodoView_AgentSeesNoButtonsOnAnAcceptedHandOver(t *testing.T) {
+	f := newTodoFixture(t)
+	v := f.schedulable(t, "u:a", "u:a", "bu1", "handed over")
+	f.act(t, "u:a", v.ID, todo.ActionTransfer, TodoActionInput{Reason: "goes to V", TargetUnit: "u:b/bu2"})
+	f.act(t, "u:b", v.ID, todo.ActionAccept, TodoActionInput{})
+	view, err := f.svc.TodoGet(context.Background(), "agent:a-1", v.ID)
+	if err != nil {
+		t.Fatalf("the agent cannot read the accepted row: %v", err)
+	}
+	if len(view.AllowedActions) != 0 {
+		t.Fatalf("agent buttons on an accepted hand-over = %v", view.AllowedActions)
+	}
+	// The owner still gets the edit permission, because the detail opens its own
+	// form from it (and the action bar filters it out).
+	open := f.create(t, "u:a", "u:a", "bu1", "still open")
+	hasEdit := false
+	for _, action := range open.AllowedActions {
+		if action == string(todo.ActionEdit) {
+			hasEdit = true
+		}
+	}
+	if !hasEdit {
+		t.Fatalf("owner edit permission missing: %v", open.AllowedActions)
+	}
+}

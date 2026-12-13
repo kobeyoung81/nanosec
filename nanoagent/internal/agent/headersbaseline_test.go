@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -128,6 +129,10 @@ func TestCompareHeadersBaseline(t *testing.T) {
 				if g.SessionValue != w.SessionValue {
 					t.Errorf("%s: session value = %q, baseline %q", name, g.SessionValue, w.SessionValue)
 				}
+			case "SessionHeader":
+				if g.SessionHeader != w.SessionHeader {
+					t.Errorf("%s: X-Session-Id = %q, baseline %q", name, g.SessionHeader, w.SessionHeader)
+				}
 			}
 		}
 	}
@@ -187,7 +192,7 @@ func runHeaderFixtures(t *testing.T) map[string]baselineRecord {
 	t.Helper()
 	out := map[string]baselineRecord{}
 	out["main_stream"] = wireStream(t, 2, true)
-	out["stream_cut"] = wireStream(t, 1, false)
+	out["stream_cut"] = wireReset(t)
 	out["chat"] = wireChat(t, http.StatusOK, `{"choices":[{"message":{"role":"assistant","content":"hello"}}],"usage":{"total_tokens":7}}`)
 	out["upstream_4xx"] = wireChat(t, http.StatusUnauthorized, `{"error":{"message":"bad key"}}`)
 	out["upstream_5xx"] = wireChat(t, http.StatusBadGateway, `<html>bad gateway</html>`)
@@ -228,6 +233,42 @@ func wireStream(t *testing.T, chunks int, done bool) baselineRecord {
 		deltas = append(deltas, d)
 	})
 	rec := baselineRecord{OK: err == nil && resp != nil, Deltas: deltas}
+	return finishRecord(rec, cap, err)
+}
+
+// wireReset streams one chunk and then resets the connection, so the client sees
+// a transport failure instead of a clean end of stream. A clean EOF is not the
+// "connection reset" case AC-40 and NFR-4 ask about: the client treats it as a
+// finished answer.
+func wireReset(t *testing.T) baselineRecord {
+	t.Helper()
+	cap := &wireCapture{}
+	srv := newRecordingServer(t, cap, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(http.StatusOK)
+		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"c0\"}}]}\n\n")
+		if f, ok := w.(http.Flusher); ok {
+			f.Flush()
+		}
+		hijacker, ok := w.(http.Hijacker)
+		if !ok {
+			t.Errorf("the test server does not support hijacking")
+			return
+		}
+		conn, _, err := hijacker.Hijack()
+		if err != nil {
+			return
+		}
+		if tcp, ok := conn.(*net.TCPConn); ok {
+			// Drop the buffered tail and send RST rather than FIN.
+			_ = tcp.SetLinger(0)
+		}
+		_ = conn.Close()
+	})
+
+	p := provider.NewOpenAI("test-key", srv.URL, "test-model", 2*time.Second)
+	_, err := chatStreamCollectWith(context.Background(), p, modelRequest(), 2*time.Second, nil)
+	rec := baselineRecord{OK: err == nil}
 	return finishRecord(rec, cap, err)
 }
 

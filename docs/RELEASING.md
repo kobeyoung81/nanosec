@@ -181,7 +181,9 @@ one tag describe the same moment.
 ## 5 `versions.lock`
 
 Generated, never hand-written (`scripts/release/render-lock.sh`). JSON because both
-Go and `jq` read it without a Jenkins plugin.
+Go and `jq` read it without a Jenkins plugin. **Before the first release the file
+may be absent**: there is nothing to lock until a release tag exists. `render-lock.sh`
+writes it and `build-release.sh` refuses to run without it.
 
 ```json
 {

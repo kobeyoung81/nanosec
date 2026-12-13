@@ -583,3 +583,41 @@ func TestOpenAI_ParentOnlyWhenSet(t *testing.T) {
 		t.Errorf("subagent parent header = %q (set=%v), want web:abc", captures[1].parent, captures[1].parentSet)
 	}
 }
+
+// TestOpenAI_ChatCarriesLabels covers the non-streaming path: it has no
+// production caller today, but it shares the transport, so the labels must be
+// there too rather than only on the streaming path.
+func TestOpenAI_ChatCarriesLabels(t *testing.T) {
+	setVersion(t, "dev-ed53dc9")
+	var captures []labelCapture
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		_, parentSet := r.Header[http.CanonicalHeaderKey(headerParentID)]
+		captures = append(captures, labelCapture{
+			ua:        r.Header.Get("User-Agent"),
+			session:   r.Header.Get(headerSessionID),
+			requestID: r.Header.Get(headerRequestID),
+			parent:    r.Header.Get(headerParentID),
+			parentSet: parentSet,
+			body:      string(raw),
+		})
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"choices":[{"message":{"role":"assistant","content":"ok"}}]}`)
+	}))
+	defer srv.Close()
+
+	p := NewOpenAI("test-key", srv.URL, "test-model", 5*time.Second)
+	if _, err := p.Chat(context.Background(), ChatRequest{SessionID: "web:abc", Messages: []Message{{Role: "user", Content: "hi"}}}); err != nil {
+		t.Fatalf("Chat: %v", err)
+	}
+	if len(captures) != 1 {
+		t.Fatalf("captured %d requests, want 1", len(captures))
+	}
+	c := captures[0]
+	if !strings.HasPrefix(c.ua, "nanosec/dev-ed53dc9 (") || c.session != "web:abc" || c.requestID == "" {
+		t.Fatalf("labels missing on the non-streaming path: %+v", c)
+	}
+	if c.parentSet {
+		t.Fatalf("non-delegated call carried a parent header: %q", c.parent)
+	}
+}

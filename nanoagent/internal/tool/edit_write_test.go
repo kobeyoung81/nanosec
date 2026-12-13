@@ -321,6 +321,14 @@ func TestCommitFiles_StopsAtTheFirstFailure(t *testing.T) {
 	if fails[1] == nil {
 		t.Error("the file in the read-only directory reported success")
 	}
+	// The file after the failure was never attempted. It must not come back as
+	// nil: upstream that reads as success, and the report would claim a file it
+	// never wrote is in place.
+	if fails[2] == nil {
+		t.Error("the skipped file reported success")
+	} else if !strings.Contains(fails[2].msg, "not attempted") {
+		t.Errorf("the skipped file's message = %q, want it to say the write was never attempted", fails[2].msg)
+	}
 	if got := readFixture(t, a); got != "new-a" {
 		t.Errorf("a.txt = %q, want the new content", got)
 	}

@@ -498,6 +498,131 @@ func TestEditBatch_TwoFailures(t *testing.T) {
 	}
 }
 
+// TestRenderFailure_SkippedFileIsNotReportedAsApplied is the rendering half of
+// F1: when a write fails, every file after it is "not applied" — saying a file
+// is 已生效 with a line number would tell the caller a file it never wrote is
+// in place. The write stage cannot be forced to fail for the second of three
+// files from the outside, so the report is pinned as a pure function.
+func TestRenderFailure_SkippedFileIsNotReportedAsApplied(t *testing.T) {
+	req := editRequest{multi: true, count: 3, specs: []editSpec{
+		{path: "a.txt", oldText: "a", newText: "A", index: 1},
+		{path: "b.txt", oldText: "b", newText: "B", index: 2},
+		{path: "c.txt", oldText: "c", newText: "C", index: 3},
+	}}
+	out := []editOutcome{
+		{spec: req.specs[0], applied: true, line: 1},
+		{spec: req.specs[1], failure: &editFailure{index: 2, path: "b.txt", msg: "open b.txt: permission denied"}},
+		{spec: req.specs[2], failure: &editFailure{index: 3, path: "c.txt", msg: "not attempted: an earlier file failed to write"}},
+	}
+	text := renderFailure(req, out, out[1].failure).Error()
+
+	for _, want := range []string{
+		"edit failed: 2 of 3 edits failed; 1 applied, 2 not applied",
+		"1. a.txt:1 已生效",
+		"2. b.txt 未生效",
+		"3. c.txt 未生效",
+		"edit 2 (b.txt): open b.txt: permission denied",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("report lacks %q:\n%s", want, text)
+		}
+	}
+	if strings.Contains(text, "3. c.txt:") {
+		t.Errorf("the skipped file was reported with a line number:\n%s", text)
+	}
+}
+
+// TestEditBatch_EarlierEditCreatesAmbiguity is AC-20: the first edit makes the
+// second one's anchor ambiguous. The batch must refuse, name entry 2, and leave
+// both files byte-identical.
+func TestEditBatch_EarlierEditCreatesAmbiguity(t *testing.T) {
+	dir := t.TempDir()
+	// "bar" appears once now; the first edit turns the single "foo" into a
+	// second "bar", so the second edit's anchor is ambiguous by the second
+	// entry's own view of the buffer.
+	editFixture(t, dir, "a.txt", "bar\nfoo\n", 0o644)
+	editFixture(t, dir, "b.txt", "keep\n", 0o644)
+
+	tool := &EditFileTool{Workspace: dir}
+	text := batchFail(t, tool, map[string]any{"edits": batchItems(
+		batchEdit(t, "a.txt", "foo", "bar"),
+		batchEdit(t, "a.txt", "bar", "baz"),
+		batchEdit(t, "b.txt", "keep", "held"),
+	)})
+	if !strings.Contains(text, "2. a.txt 未生效 "+markerAmbiguous) {
+		t.Errorf("the second edit is not reported as ambiguous:\n%s", text)
+	}
+	if !strings.Contains(text, "lines: 1, 2") {
+		t.Errorf("the ambiguity does not list both lines:\n%s", text)
+	}
+	for name, want := range map[string]string{"a.txt": "bar\nfoo\n", "b.txt": "keep\n"} {
+		if got := readFixture(t, filepath.Join(dir, name)); got != want {
+			t.Errorf("%s = %q, want %q", name, got, want)
+		}
+	}
+}
+
+// TestEditBatch_EntryNotAnObject pins the element-level shape check: a list with
+// a bare string in it is a malformed call, not a list with a missing key.
+func TestEditBatch_EntryNotAnObject(t *testing.T) {
+	dir := t.TempDir()
+	editFixture(t, dir, "a.txt", "hello\n", 0o644)
+
+	tool := &EditFileTool{Workspace: dir}
+	text := batchFail(t, tool, map[string]any{"edits": []any{
+		batchEdit(t, "a.txt", "hello", "bye"),
+		"a.txt: hello -> bye",
+	}})
+	if !strings.Contains(text, markerMissingElement) {
+		t.Errorf("error lacks %s:\n%s", markerMissingElement, text)
+	}
+	if !strings.Contains(text, "2. ") {
+		t.Errorf("error does not point at the second entry:\n%s", text)
+	}
+	if got := readFixture(t, filepath.Join(dir, "a.txt")); got != "hello\n" {
+		t.Errorf("content changed to %q", got)
+	}
+}
+
+// TestEditBatch_TargetFailureIsNotRepeated pins the cached target failure: when
+// the same unwritable file is named twice, both entries report the same marker
+// instead of the second one sailing through on a half-loaded target.
+func TestEditBatch_TargetFailureIsNotRepeated(t *testing.T) {
+	requireMutableDir(t)
+	dir := t.TempDir()
+	editFixture(t, dir, "ro.txt", "hello world\n", 0o444)
+
+	tool := &EditFileTool{Workspace: dir}
+	text := batchFail(t, tool, map[string]any{"edits": batchItems(
+		batchEdit(t, "ro.txt", "hello", "bye"),
+		batchEdit(t, "ro.txt", "world", "earth"),
+	)})
+	if got := strings.Count(text, markerTargetNotWritable); got != 2 {
+		t.Errorf("the marker appears %d times, want once per entry:\n%s", got, text)
+	}
+	if !strings.Contains(text, "2. ro.txt 未生效 "+markerTargetNotWritable) {
+		t.Errorf("the second entry is not refused the same way:\n%s", text)
+	}
+}
+
+// TestEditBatch_AmbiguityDiagnosticsInBatch pins the prefix the batch report
+// puts in front of an ambiguity block: without it the lines belong to no edit.
+func TestEditBatch_AmbiguityDiagnosticsInBatch(t *testing.T) {
+	dir := t.TempDir()
+	editFixture(t, dir, "a.txt", "aaa\nbbb\naaa\n", 0o644)
+
+	tool := &EditFileTool{Workspace: dir}
+	text := batchFail(t, tool, map[string]any{"edits": batchItems(
+		batchEdit(t, "a.txt", "aaa", "x"),
+	)})
+	if !strings.Contains(text, "edit 1 (a.txt):") {
+		t.Errorf("the ambiguity block is not attributed to edit 1:\n%s", text)
+	}
+	if !strings.Contains(text, "lines: 1, 3") {
+		t.Errorf("the ambiguity block lacks the line numbers:\n%s", text)
+	}
+}
+
 // allEditMarkers is the closed set. A text that carries two of them cannot be
 // branched on, so the table below also asserts uniqueness.
 var allEditMarkers = []string{
@@ -597,6 +722,11 @@ func TestEditBatch_Markers_Table(t *testing.T) {
 				if other != tc.want && strings.Contains(text, other) {
 					t.Errorf("error also carries %s:\n%s", other, text)
 				}
+			}
+			// AC-3 wants the matching lines, not just the count: the ambiguity
+			// answer has to say where they are.
+			if tc.want == markerAmbiguous && !strings.Contains(text, "lines: 1, 3") {
+				t.Errorf("the ambiguity answer does not list the matching lines:\n%s", text)
 			}
 		})
 	}

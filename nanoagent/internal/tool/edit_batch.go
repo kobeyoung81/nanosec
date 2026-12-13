@@ -398,11 +398,16 @@ func applyToBuffer(file *targetFile, spec editSpec) *editFailure {
 // failure stops the batch: the files before it keep their new content, the one
 // that failed and everything after it keep the old, and the report says which
 // (no marker: this is an OS error, not an edit that could not be located).
+//
+// A file that was never attempted gets its own failure too. Leaving it nil would
+// read as success further up, and the report would tell the caller that a file
+// it never wrote is in place — the one answer a half-applied batch must not give.
 func commitFiles(files []*targetFile) []*editFailure {
 	fails := make([]*editFailure, len(files))
 	blocked := false
 	for i, file := range files {
 		if blocked {
+			fails[i] = &editFailure{path: file.requested, msg: "not attempted: an earlier file failed to write"}
 			continue
 		}
 		if err := atomicReplace(file.resolved, []byte(file.content), file.mode); err != nil {

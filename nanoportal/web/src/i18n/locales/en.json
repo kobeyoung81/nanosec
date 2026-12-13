@@ -1,6 +1,7 @@
 {
   "channel": {
     "untitled": "Untitled channel",
+    "unread": "Unread",
     "memberCount": "{{count}} members",
     "members": "Members",
     "mute": "Mute",

@@ -50,7 +50,7 @@ export function ChannelRow({
         )}
         <span className="min-w-0 flex-1 truncate">{thread.title || t('channel.untitled')}</span>
         {thread.unread && !selected ? (
-          <span data-channel-unread="" aria-label={t('channel.unread', { defaultValue: '未读' })} className="size-1.5 shrink-0 rounded-full bg-success" />
+          <span data-channel-unread="" aria-label={t('channel.unread')} className="size-1.5 shrink-0 rounded-full bg-success" />
         ) : null}
         {thread.dm ? (
           <span

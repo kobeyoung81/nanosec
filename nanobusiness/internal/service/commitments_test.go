@@ -195,3 +195,62 @@ func TestVersionCommitments_NilCacheIsInert(t *testing.T) {
 		t.Fatal("commitmentCache must build the cache on first use")
 	}
 }
+
+// The candidate query is the union of four states, and dropping any one of them
+// silently disables commitment breaches for it. Table-driven over the states so
+// the union cannot shrink unnoticed.
+func TestTick_BreachCoversEveryUnfinishedState(t *testing.T) {
+	now := time.Date(2026, 12, 13, 8, 0, 0, 0, time.UTC)
+	states := map[string]string{
+		"T_ready":    store.TaskReady,
+		"T_progress": store.TaskInProgress,
+		"T_pending":  store.TaskPending,
+		"T_human":    store.TaskAwaitingHuman,
+	}
+	port := store.NewMemPort()
+	st := store.New(port).WithClock(func() time.Time { return now })
+	wf := &store.Workflow{
+		ID: "wf_1", OrgID: "u:1", BUID: "bu", WorkflowID: "flow",
+		VersionID: "v1", State: "running", StartedAt: now.Add(-time.Hour),
+	}
+	if err := st.CreateWorkflow(wf); err != nil {
+		t.Fatal(err)
+	}
+	defs := make([]spec.Task, 0, len(states))
+	for key, state := range states {
+		if err := st.CreateTask(&store.Task{
+			ID: "wf_1:" + key, WorkflowID: "wf_1", Key: key,
+			State: state, UpdatedAt: now,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		defs = append(defs, spec.Task{ID: key, Grant: "role:worker", Commitment: &spec.Commit{Due: "PT1M"}})
+	}
+	svc := (&Service{Now: func() time.Time { return now }}).WithPort(port)
+	svc.Store.WithClock(func() time.Time { return now })
+	svc.instances = func(context.Context) ([]*store.Workflow, error) {
+		return []*store.Workflow{wf}, nil
+	}
+	svc.seams = &seams{
+		Spec: func(context.Context, *store.Workflow) (spec.Workflow, error) {
+			return spec.Workflow{ID: "flow", Tasks: defs}, nil
+		},
+	}
+
+	svc.breachCommitments(context.Background())
+
+	hit := map[string]int{}
+	for _, ev := range st.Events("wf_1") {
+		if ev.Type == "commitment.breached" {
+			hit[ev.Node]++
+		}
+	}
+	for key := range states {
+		if hit[key] != 1 {
+			t.Fatalf("%s: commitment.breached events = %d, want 1 (all four unfinished states are candidates)", key, hit[key])
+		}
+	}
+	if len(hit) != len(states) {
+		t.Fatalf("breached nodes = %v, want exactly %d", hit, len(states))
+	}
+}

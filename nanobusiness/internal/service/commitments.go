@@ -147,7 +147,9 @@ func (s *Service) loadCommitmentTable(ctx context.Context, versionID string) (*c
 }
 
 // commitmentCache initialises the cache on first use, so a Service built as a
-// literal in a test behaves like one built by New/WithPort.
+// literal in a test behaves like one built by New/WithPort. The assignment is
+// not locked: in production only the single sweep goroutine (main.go's
+// sweepLoop) ever reaches it, and New/WithPort have already set the field.
 func (s *Service) commitmentCache() *versionCommitments {
 	if s.commitments == nil {
 		s.commitments = newVersionCommitments(versionCacheCap)

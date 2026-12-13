@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -292,10 +293,14 @@ func TestParallelTool_BoundsTheBatch(t *testing.T) {
 }
 
 // TestParallelTool_TruncatesEachCallToAShare pins the merged-result budget: the
-// whole block stays inside it, and each call gets an equal share.
+// whole block stays inside it, and each call gets an equal share — with the
+// closed-set marker and a path to the whole call output, not the old
+// "[truncated N characters]" that named no way to read the rest.
 func TestParallelTool_TruncatesEachCallToAShare(t *testing.T) {
+	dir := t.TempDir()
 	tool := NewParallelTool()
 	tool.MaxChars = 1200
+	tool.Capture = CaptureConfig{Dir: dir}
 	tool.SetParallelDispatch(ParallelDispatch{
 		Run: func(ctx context.Context, name, argumentsJSON string) (string, error) {
 			return strings.Repeat("x", 5000), nil
@@ -312,8 +317,25 @@ func TestParallelTool_TruncatesEachCallToAShare(t *testing.T) {
 	if len(out) > 2000 {
 		t.Errorf("merged block is %d bytes, past its budget", len(out))
 	}
-	if strings.Count(out, "truncated") != 2 {
-		t.Errorf("each call should say it was truncated: %q", tailOf(out, 200))
+	if strings.Count(out, "[truncated]") != 2 {
+		t.Errorf("each call should carry the marker: %q", tailOf(out, 200))
+	}
+	if strings.Contains(out, "[truncated 1000 characters]") {
+		t.Errorf("the old character marker must be gone: %q", tailOf(out, 200))
+	}
+	// Both markers name a file, and each file holds that call's whole output.
+	for _, line := range strings.Split(out, "\n") {
+		if !strings.Contains(line, "全文：") {
+			continue
+		}
+		path := strings.TrimSpace(line[strings.Index(line, "全文：")+len("全文："):])
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("read the full text at %s: %v", path, err)
+		}
+		if len(data) != 5000 {
+			t.Errorf("the saved call output is %d bytes, want the whole 5000", len(data))
+		}
 	}
 }
 

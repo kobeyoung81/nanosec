@@ -34,6 +34,9 @@ type SubagentConfig struct {
 	// MaxToolResultChars caps a subagent tool result fed back to the model
 	// (0 = uncapped). A profile's own setting overrides it.
 	MaxToolResultChars int
+	// ToolCapture is where the safety net saves a cut result so its marker can
+	// name the full text (FR-7). Empty means "do not save".
+	ToolCapture tool.CaptureConfig
 	// ReasoningEffort caps the subagent's thinking ("low"/"minimal"/...);
 	// empty = never send reasoning_effort, "none" = turn thinking off.
 	ReasoningEffort string
@@ -329,7 +332,11 @@ func (m *SubagentManager) execute(ctx context.Context, profile SubagentProfile, 
 				var execErr error
 				res, execErr = reg.Execute(ctx, tc.Name, tc.Arguments)
 				if execErr != nil {
-					res = fmt.Sprintf("Error: %v", execErr)
+					// Same rule as the session loop: a timeout keeps the output
+					// it produced, so the error is appended instead of replacing
+					// it (FR-5). A subagent runs tools too; dropping its output
+					// here would have repaired only half the path.
+					res = toolResultForError(res, execErr)
 				}
 			}
 			// Some tools produce no output on success; LLM APIs require a
@@ -343,10 +350,7 @@ func (m *SubagentManager) execute(ctx context.Context, profile SubagentProfile, 
 			if maxChars <= 0 {
 				maxChars = m.cfg.MaxToolResultChars
 			}
-			if maxChars > 0 && len(res) > maxChars {
-				truncated := len(res) - maxChars
-				res = res[:maxChars] + fmt.Sprintf("\n\n[...truncated %d characters]", truncated)
-			}
+			res = capToolResult(res, maxChars, m.cfg.ToolCapture)
 			// Always append the result — including for denied/failed tools — so
 			// every assistant tool call is answered. Otherwise the next request
 			// is rejected with "tool_calls must be followed by tool messages".

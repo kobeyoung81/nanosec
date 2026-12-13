@@ -10,8 +10,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/kobeyoung81/nanosec/nanoprotocol"
 	"github.com/kobeyoung81/nanosec/nanoagent/internal/provider"
+	"github.com/kobeyoung81/nanosec/nanoprotocol"
 )
 
 // maxParallelCalls bounds one batch. The loop runs the calls of an assistant
@@ -70,8 +70,14 @@ type ParallelDispatchTool interface {
 type ParallelTool struct {
 	mu       sync.RWMutex
 	dispatch ParallelDispatch
-	// MaxChars caps the merged result (0 = defaultParallelBudgetChars).
+	// MaxChars caps the merged result (0 = defaultParallelBudgetChars). The
+	// runtime injects the agent's body budget, so a batch is not cut at the old
+	// 12 KB while a single call may use 64 KiB.
 	MaxChars int
+	// Capture is where a cut call's whole output is saved, so the cut block can
+	// name it (FR-7). Empty means the directory is unknown and the marker says
+	// the full text was not saved.
+	Capture CaptureConfig
 }
 
 // NewParallelTool creates the tool; the loop injects its dispatch per turn.
@@ -323,7 +329,10 @@ func (t *ParallelTool) render(results []parallelResult) string {
 			strconv.Itoa(r.Index), r.Tool, state, strconv.FormatInt(r.ElapsedMs, 10))
 		body := r.Output
 		if len(body) > share {
-			body = body[:share] + fmt.Sprintf("\n[truncated %d characters]", len(r.Output)-share)
+			// The dropped bytes still have a home: the batch is a merge, not a
+			// command, so the whole call output is what gets saved.
+			path := SpillText(t.Capture, []byte(r.Output))
+			body = body[:share] + "\n" + ByteMarker(len(r.Output)-share, len(r.Output), path)
 		}
 		if body == "" {
 			body = "(no output)"

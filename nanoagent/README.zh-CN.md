@@ -50,6 +50,12 @@ nanosec agent --user <id> --agent <agent-id> --bus-url http://nanobus:9000
 
 密钥、模型、工具体、配额都是配置而不是环境变量：它们来自管理模块，在控制台编辑。
 
+## 工具的三个边界
+
+- **删除在进程启动前判定。** `nanoagent/internal/tool/rmguard.go` 读命令行，用四枚标记之一拒绝：`rm_rf_blocked`（强制递归删除）、`rm_unresolved_target`（目标无法静态解析）、`rm_outside_scope`（在工作区与 `/tmp` 之外）、`rm_protected_path`（`agent/` 或共享空间链接内）。工作区与 `/tmp` 内的 `rm`、`rm -f` 正常执行；带 `-f` 与 `-r` 同时出现的写法一律拒绝，无论目标在哪。
+- **一条命令最多运行 180 秒**（`DefaultShellTimeout`）。agent/模式级 `shell_timeout` 可覆盖，下一次能力重建生效，不需要重建镜像。超时保留已产生的输出并追加 `[timeout]`（含上限与全文位置）。
+- **单次结果正文 64 KiB**（`DefaultMaxToolResultChars`），标记与分页 footer 另计。命令输出的正文是**前缀**，完整输出保存在 `<agent home>/.nanosec/tool-output/<id>.log`（单次上限 32 MiB），`[truncated]` 行给出该路径。可按 `offset` 续读的读取属于分页而不是截断，不带标记。
+
 ## 设计决策
 
 - **容器就是边界。** 用户的文件、记忆、对话正文不出容器，除非经过平台自己持有的隧道。

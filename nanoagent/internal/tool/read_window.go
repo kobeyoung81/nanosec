@@ -19,7 +19,8 @@ type lineWindow struct {
 	Total    int // total lines (meaningful only when Counted)
 	Counted  bool
 	BodyFull bool // the byte cap stopped the body before the line limit
-	LongLine bool // at least one line was truncated at maxReadLineBytes
+	Inline   bool // the page was cut inside a single line longer than the body cap
+	Returned int  // bytes returned when Inline: the marker reports them against the file size
 	HasNul   bool // the returned window holds NUL bytes
 	note     []string
 }
@@ -124,20 +125,33 @@ func readLinesWindow(r io.Reader, countLines bool, offset, limit, capBytes int) 
 			}
 			if lineNo >= offset && !w.BodyFull && w.End < offset+limit-1 {
 				hasNewline := strings.HasSuffix(line, "\n")
-				text := strings.TrimSuffix(strings.TrimSuffix(line, "\n"), "\r")
+				// Only the newline ends the line: a CRLF file keeps its \r as
+				// content, so the pages join back to the source byte for byte
+				// (A-7, AC-30/AC-32).
+				text := strings.TrimSuffix(line, "\n")
 				if lineNo == offset {
 					text = strings.TrimPrefix(text, "\ufeff")
-				}
-				if len(text) > maxReadLineBytes {
-					text = text[:maxReadLineBytes]
-					w.LongLine = true
 				}
 				if strings.IndexByte(text, 0) >= 0 {
 					w.HasNul = true
 				}
-				if body.Len() > 0 && body.Len()+len(text)+1 > capBytes {
+				switch {
+				case len(text) > capBytes:
+					// One line longer than the whole body: cut inside it on a
+					// character boundary and mark it as truncated rather than
+					// pretending the page paginates (FR-7).
+					cut := captureCharBoundary([]byte(text[:capBytes]))
+					if w.Start == 0 {
+						w.Start = lineNo
+					}
+					body.WriteString(text[:cut])
+					w.Inline = true
+					w.Returned = cut
 					w.BodyFull = true
-				} else {
+					w.End = lineNo
+				case body.Len() > 0 && body.Len()+len(text)+1 > capBytes:
+					w.BodyFull = true
+				default:
 					if w.Start == 0 {
 						w.Start = lineNo
 					}
@@ -175,7 +189,7 @@ func windowResult(path string, size int64, kind contentKind, w lineWindow) strin
 		return w.Body
 	}
 	atEnd := w.Counted && w.End >= w.Total
-	wholeFile := w.Start == 1 && !w.BodyFull && !w.LongLine && !w.HasNul && atEnd
+	wholeFile := w.Start == 1 && !w.BodyFull && !w.HasNul && atEnd
 	notes := append([]string(nil), w.note...)
 	if note := mismatchNote(path, kind); note != "" {
 		notes = append(notes, note)
@@ -193,23 +207,28 @@ func windowResult(path string, size int64, kind contentKind, w lineWindow) strin
 	if w.Counted {
 		total = strconv.Itoa(w.Total)
 	}
-	switch {
-	case w.Start == 0:
-		fmt.Fprintf(&b, "[no lines returned: the file has %s lines, so offset %d is past the end; file %d bytes]\n",
-			total, w.Offset, size)
-	case atEnd:
-		fmt.Fprintf(&b, "[end of file: lines %d-%d of %s; file %d bytes]\n", w.Start, w.End, total, size)
-	default:
-		fmt.Fprintf(&b, "[window: lines %d-%d of %s; continue with offset=%d; file %d bytes]\n",
-			w.Start, w.End, total, w.End+1, size)
-	}
-	if w.LongLine {
-		fmt.Fprintf(&b, "[a line was truncated at %d bytes]\n", maxReadLineBytes)
+	// A page cut inside one line is a truncation, not a window: the rest of
+	// that line cannot be reached with offset, so the marker names bytes and
+	// points at the file itself as the full text (FR-7).
+	if w.Inline {
+		fmt.Fprintf(&b, "[truncated] 行内截断；已返回 %d / 总 %d 字节（已省略 %d 字节）；全文：%s（用 bash/head -c 读剩余）\n",
+			w.Returned, size, size-int64(w.Returned), path)
+	} else {
+		switch {
+		case w.Start == 0:
+			fmt.Fprintf(&b, "[no lines returned: the file has %s lines, so offset %d is past the end; file %d bytes]\n",
+				total, w.Offset, size)
+		case atEnd:
+			fmt.Fprintf(&b, "[end of file: lines %d-%d of %s; file %d bytes]\n", w.Start, w.End, total, size)
+		default:
+			fmt.Fprintf(&b, "[window: lines %d-%d of %s; continue with offset=%d; file %d bytes]\n",
+				w.Start, w.End, total, w.End+1, size)
+		}
 	}
 	if w.HasNul {
 		b.WriteString("[the window contains NUL bytes — the file may be binary beyond the sampled head]\n")
 	}
-	if w.BodyFull {
+	if w.BodyFull && !w.Inline {
 		fmt.Fprintf(&b, "[byte cap reached: continue with offset=%d]\n", w.End+1)
 	}
 	for _, note := range notes {

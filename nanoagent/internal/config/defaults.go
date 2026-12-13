@@ -19,7 +19,7 @@ const (
 	DefaultMaxIterations             = 20
 	DefaultContextWindow             = 128000
 	DefaultMaxOutputTokens           = 4096
-	DefaultMaxToolResultChars        = 16000
+	DefaultMaxToolResultChars        = 64 << 10
 	DefaultSummarizeTokenPercent     = 75
 	DefaultSummarizeMessageThreshold = 50
 	DefaultTitleRefreshMessages      = 12
@@ -34,7 +34,10 @@ const (
 	// DefaultSessionSyncFlushInterval bounds the coalesced DB snapshot lag.
 	DefaultSessionSyncFlushInterval = time.Second
 
-	DefaultShellTimeout = 60 * time.Second
+	// DefaultShellTimeout is what one command may take: three minutes, so a
+	// test suite or a dependency install finishes instead of being cut at a
+	// minute (FR-4). Per-agent/mode `shell_timeout` overrides it.
+	DefaultShellTimeout = 180 * time.Second
 
 	// DefaultMcpRefreshInterval is how often an idle agent re-lists MCP tools,
 	// so a deployment that adds a tool becomes usable without a restart.

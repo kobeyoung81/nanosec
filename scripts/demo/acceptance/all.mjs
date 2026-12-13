@@ -30,6 +30,10 @@ const STEPS = [
   ['(C2) 成员面板与暂停', 'channel-members.mjs'],
   // The channel list: group chats first, the direct messages folded at its foot.
   ['(7) 频道列表私聊折叠', 'dm-fold.mjs'],
+  // This batch: a hidden dock comes back on one click, and the unread dot is
+  // labelled in both languages instead of showing its key.
+  ['(9) dock 隐藏后一次恢复', 'dock-restore.mjs'],
+  ['(10) 未读文案两语言', 'unread-label.mjs'],
   // The business-unit backlog: the page, the state machine and the hand-over
   // chains, over the same routes the page uses. Slow (a real browser) and needs
   // DEMO_PASSWORD; it prints its own 20-item tally.

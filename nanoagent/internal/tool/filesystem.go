@@ -115,11 +115,11 @@ func safePath(workspace, path string) (string, error) {
 // Read window defaults. The byte cap is injected from the agent's tool-result
 // budget (see main.go) so the paging footer always survives the global
 // truncation, which keeps the head of a result and would otherwise cut the
-// footer — the one line that says how to continue — straight off.
+// footer — the one line that says how to continue — straight off. The floor is
+// 64 KiB: the window is its own budget, no longer a fraction of the total (A-18).
 const (
 	defaultReadWindowLines = 2000
-	defaultReadWindowBytes = 12000
-	maxReadLineBytes       = 2000
+	defaultReadWindowBytes = 64 << 10
 	// countLinesMaxSize bounds the streaming line count: beyond this the read
 	// reports the byte size only and lets the caller page by offset.
 	countLinesMaxSize = 16 << 20
@@ -141,6 +141,9 @@ const (
 // defaultReadWindowBytes) and at most limit lines, plus a footer naming the line
 // range, the file size and the offset that continues the read. Binary content is
 // refused with a structured report instead of being handed over as mojibake.
+// Paging is not truncation: as long as offset can continue the read, nothing was
+// dropped and the result carries no [truncated] marker. Only a single line too
+// long to fit is cut, and that result says so (FR-7).
 type ReadFileTool struct {
 	Workspace       string
 	SharedWorkspace string
@@ -150,9 +153,10 @@ type ReadFileTool struct {
 
 func (t *ReadFileTool) Name() string { return "read" }
 func (t *ReadFileTool) Description() string {
-	return `Read a text file. At most one window is returned per call (default 2000 lines and a byte cap), ` +
+	return `Read a text file. At most one window is returned per call (default 2000 lines and a 64 KiB body), ` +
 		`followed by a footer naming the line range and the offset that continues it — read a large file in pages ` +
-		`instead of asking for all of it. Binary content (images, archives, databases, UTF-16 without a BOM) is ` +
+		`instead of asking for all of it. A window that can be continued is not a truncation. ` +
+		`Binary content (images, archives, databases, UTF-16 without a BOM) is ` +
 		`refused with a report; a UTF-16/32 file with a BOM is decoded.`
 }
 func (t *ReadFileTool) Parameters() provider.ParameterSchema {

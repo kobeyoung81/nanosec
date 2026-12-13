@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"sync"
 	"syscall"
@@ -42,6 +43,31 @@ var (
 	commit  = "none"
 	date    = "unknown"
 )
+
+// readWindowBudget is the read tool's per-call byte budget: a whole 64 KiB page
+// must fit, and a larger body budget raises it. It is a plain function so the
+// wiring below cannot drift without a test noticing.
+func readWindowBudget(maxToolResultChars int) int {
+	const floor = 64 << 10
+	if maxToolResultChars > floor {
+		return maxToolResultChars
+	}
+	return floor
+}
+
+// effectiveShellTimeout resolves the command limit for one tool registry: a
+// subagent profile's own value wins, then the agent's `shell_timeout`, then the
+// platform's tools.shell.timeout. Zero everywhere means "use the tool default".
+func effectiveShellTimeout(profile, agent, global time.Duration) time.Duration {
+	switch {
+	case profile > 0:
+		return profile
+	case agent > 0:
+		return agent
+	default:
+		return global
+	}
+}
 
 func main() {
 	setupLogger()
@@ -394,6 +420,16 @@ func runAgent(userID string, bindingID int64, agentID, busURL string, readyFD in
 	// later, once it is assigned.
 	var subMgr *agent.SubagentManager
 
+	// agentHome, sharedWS and toolOutputDir are resolved after this point (the
+	// workspace manager needs the record first), and the tool closures below
+	// read them at call time. Declared here because a closure may only name
+	// variables that exist above it.
+	var (
+		agentHome     string
+		sharedWS      string
+		toolOutputDir string
+	)
+
 	// Skills are materialized into paths.SkillsDir by the hypervisor from the
 	// platform catalog; the agent process only reads them.
 	skillLoader := skill.NewLoader(paths.SkillsDir)
@@ -403,14 +439,10 @@ func runAgent(userID string, bindingID int64, agentID, busURL string, readyFD in
 	// poll loop (which routes answers) and the tool (which waits).
 	qBroker := question.NewBroker()
 
-	// The read tool's window is derived from the tool-result budget (3/4 of it)
-	// so that its paging footer — the line naming the next offset — survives the
-	// global truncation, which keeps the head of a result. 0 means "tool
-	// default".
-	readWindowBytes := 0
-	if n := merged.Agent.MaxToolResultChars; n > 0 {
-		readWindowBytes = n * 3 / 4
-	}
+	// The read tool's window is its own budget, not a fraction of the total: it
+	// has to fit a whole 64 KiB body, and its paging footer has to survive the
+	// global safety net below (A-18).
+	readWindowBytes := readWindowBudget(merged.Agent.MaxToolResultChars)
 
 	// buildToolsWith builds a tool registry with optional per-profile overrides
 	// (shell timeout, workspace restriction). nil/zero means inherit the agent's
@@ -425,10 +457,22 @@ func runAgent(userID string, bindingID int64, agentID, busURL string, readyFD in
 			ws, sh = "", ""
 		}
 		// Read the shell timeout at call time so a capability rebuild picks up
-		// live changes to the agent's effective settings.
-		shTimeout := time.Duration(merged.Tools.Shell.Timeout)
-		if shellTimeout > 0 {
-			shTimeout = shellTimeout
+		// live changes to the agent's effective settings: the agent's own
+		// shell_timeout wins, the global tools.shell.timeout is the fallback,
+		// and a subagent profile override wins over both.
+		shTimeout := effectiveShellTimeout(shellTimeout, agentsMap[defaultAgent].ShellTimeout(),
+			time.Duration(merged.Tools.Shell.Timeout))
+		shellRuntime := tool.Runtime{
+			Workspace: ws,
+			Shared:    sh,
+			Timeout:   shTimeout,
+			Guard:     tool.NewGuard(ws, sh),
+			Capture: tool.CaptureConfig{
+				Dir:     toolOutputDir,
+				Home:    agentHome,
+				Shared:  sharedWS,
+				BodyCap: merged.Agent.MaxToolResultChars,
+			},
 		}
 		registry := tool.NewRegistry()
 
@@ -437,14 +481,10 @@ func runAgent(userID string, bindingID int64, agentID, busURL string, readyFD in
 		}
 
 		if keep("bash") {
-			shellTool := tool.NewShellTool(shTimeout, ws)
-			if sh != "" {
-				shellTool = shellTool.WithSharedWorkspace(sh)
-			}
-			registry.Register(shellTool)
+			registry.Register(tool.NewShellTool(shellRuntime))
 		}
 		if keep("readonly_bash") {
-			registry.Register(tool.NewReadOnlyShellTool(shTimeout, ws))
+			registry.Register(tool.NewReadOnlyShellTool(shellRuntime))
 		}
 		if keep("read") {
 			registry.Register(&tool.ReadFileTool{Workspace: ws, SharedWorkspace: sh, MaxBytes: readWindowBytes})
@@ -553,7 +593,10 @@ func runAgent(userID string, bindingID int64, agentID, busURL string, readyFD in
 		// assistant message run one after another, so a caller that wants them at
 		// the same time asks here. The loop injects its dispatch per turn.
 		if keep("parallel_execution") {
-			registry.Register(tool.NewParallelTool())
+			parallel := tool.NewParallelTool()
+			parallel.MaxChars = merged.Agent.MaxToolResultChars
+			parallel.Capture = shellRuntime.Capture
+			registry.Register(parallel)
 		}
 
 		return registry
@@ -580,8 +623,20 @@ func runAgent(userID string, bindingID int64, agentID, busURL string, readyFD in
 	if err := wsMgr.EnsureDirs(); err != nil {
 		return fmt.Errorf("create agent workspace: %w", err)
 	}
-	agentHome := wsMgr.AgentWorkspace()
-	sharedWS := wsMgr.SharedWorkspace()
+	agentHome = wsMgr.AgentWorkspace()
+	sharedWS = wsMgr.SharedWorkspace()
+
+	// Full command output lives inside the agent home and nowhere else: a path
+	// outside it could be a symlink into the shared workspace (FR-8, NFR-4).
+	toolOutputDir = filepath.Join(agentHome, ".nanosec", "tool-output")
+	if err := os.MkdirAll(toolOutputDir, 0o700); err != nil {
+		slog.Warn("tool output directory unavailable; command output will not be saved in full",
+			"dir", toolOutputDir, "error", err)
+		toolOutputDir = ""
+	}
+	// The loop and the subagents save what their safety net cuts, with the same
+	// bounds as a command capture.
+	subCfg.ToolCapture = tool.CaptureConfig{Dir: toolOutputDir, Home: agentHome, Shared: sharedWS}
 
 	// mcpToolsByServer holds the connected MCP tool adapters grouped by server
 	// id, refreshed on every capability rebuild (idle-deferred, so reads by the
@@ -652,6 +707,7 @@ func runAgent(userID string, bindingID int64, agentID, busURL string, readyFD in
 		Temperature:                 merged.Agent.Temperature,
 		TopP:                        merged.Agent.TopP,
 		MaxToolResultChars:          merged.Agent.MaxToolResultChars,
+		ToolCapture:                 tool.CaptureConfig{Dir: toolOutputDir, Home: agentHome, Shared: sharedWS},
 		SummarizeTokenPercent:       merged.Agent.SummarizeTokenPercent,
 		SummarizeMessageThreshold:   merged.Agent.SummarizeMessageThreshold,
 		TitleRefreshMessages:        merged.Agent.TitleRefreshMessages,

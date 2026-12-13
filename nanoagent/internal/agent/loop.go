@@ -571,7 +571,7 @@ func (a *Agent) processMessage(ctx context.Context, msg *nanoprotocol.InboundMes
 				result, execErr = a.tools.Execute(execCtx, tc.Name, tc.Arguments)
 				if execErr != nil {
 					slog.Error("tool execution failed", "tool", tc.Name, "error", execErr)
-					result = fmt.Sprintf("Error: %v", execErr)
+					result = toolResultForError(result, execErr)
 				} else if tc.Name == "todowrite" {
 					a.applyTodoResult(sess, messageID, msg, result)
 				} else if tc.Name == "plan_write" {
@@ -605,10 +605,7 @@ func (a *Agent) processMessage(ctx context.Context, msg *nanoprotocol.InboundMes
 			if result == "" {
 				result = "(no output)"
 			}
-			if maxChars := a.config.MaxToolResultChars; maxChars > 0 && len(result) > maxChars {
-				truncated := len(result) - maxChars
-				result = result[:maxChars] + fmt.Sprintf("\n\n[...truncated %d characters]", truncated)
-			}
+			result = capToolResult(result, a.config.MaxToolResultChars, a.config.ToolCapture)
 			sess.AddMessage(provider.Message{
 				Role:       "tool",
 				ToolCallID: tc.ID,

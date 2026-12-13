@@ -53,10 +53,9 @@
         "stream",
         "stream_options"
       ],
-      "deltas": [
-        "c0"
-      ],
-      "ok": true,
+      "error_kind": "provider_unavailable",
+      "error_text": "openai chat stream recv: read tcp 127.0.0.1:33248-\u003e127.0.0.1:38007: read: connection reset by peer",
+      "ok": false,
       "headers": [
         "accept",
         "accept-encoding",

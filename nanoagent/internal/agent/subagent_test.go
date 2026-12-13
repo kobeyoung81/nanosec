@@ -93,7 +93,7 @@ func TestSubagent_TruncatesToolResult(t *testing.T) {
 	factory := func(p SubagentProfile, _ tool.CallerPolicy) *tool.Registry {
 		reg := tool.NewRegistry()
 		reg.Register(&MockTool{NameVal: "big", ExecuteFunc: func(ctx context.Context, params map[string]any) (string, error) {
-			return strings.Repeat("x", 100), nil
+			return strings.Repeat("x", 5000), nil
 		}})
 		return reg
 	}
@@ -122,8 +122,58 @@ func TestSubagent_TruncatesToolResult(t *testing.T) {
 	if !strings.Contains(toolMsg, "truncated") {
 		t.Fatalf("tool result was not truncated: %q", toolMsg)
 	}
-	if strings.Contains(toolMsg, strings.Repeat("x", 30)) {
-		t.Fatalf("tool result kept too much content: %q", toolMsg)
+	// The profile budget is the body; the marker and paging footer may use the
+	// reserve above it, and nothing more.
+	// The budget is the body; the marker (which now names where the cut text
+	// went) may use the reserve and its own length above it.
+	if limit := 20 + toolResultFooterReserve; len(toolMsg) > limit+256 {
+		t.Fatalf("tool result kept too much content: %d bytes, limit %d", len(toolMsg), limit)
+	}
+}
+
+// TestSubagent_FailedToolKeepsItsOutput is the reviewer's B5: a subagent tool
+// that fails after producing output (a timeout keeps its partial output) must
+// hand that output to the model, not replace it with the error alone.
+func TestSubagent_FailedToolKeepsItsOutput(t *testing.T) {
+	mockProvider := provider.NewMock()
+	callCount := 0
+	mockProvider.ResponseFunc = func(ctx context.Context, req provider.ChatRequest) (*provider.ChatResponse, error) {
+		callCount++
+		if callCount == 1 {
+			return &provider.ChatResponse{ToolCalls: []provider.ToolCall{{ID: "c1", Name: "slow", Arguments: "{}"}}}, nil
+		}
+		return &provider.ChatResponse{Content: "done"}, nil
+	}
+
+	factory := func(p SubagentProfile, _ tool.CallerPolicy) *tool.Registry {
+		reg := tool.NewRegistry()
+		reg.Register(&MockTool{NameVal: "slow", ExecuteFunc: func(ctx context.Context, params map[string]any) (string, error) {
+			return "before the kill\n[timeout] 命令超过 3s 上限，已终止\n", fmt.Errorf("command timed out after 3s")
+		}})
+		return reg
+	}
+
+	mgr := NewSubagentManager(
+		SubagentConfig{MaxIterations: 5, Workspace: t.TempDir()},
+		map[string]SubagentProfile{"test": {MaxIterations: 5}},
+		factory,
+		mockProvider,
+		&MockBusClient{},
+		"test-user",
+	)
+	if _, err := mgr.execute(context.Background(), SubagentProfile{MaxIterations: 5}, tool.CallerPolicy{}, "go", subagentSession{}, noSubagentProgress); err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	var toolMsg string
+	for _, m := range mockProvider.Calls[1].Messages {
+		if m.Role == "tool" {
+			toolMsg = m.Content
+		}
+	}
+	for _, want := range []string{"before the kill", "[timeout]", "[exit: command timed out after 3s]"} {
+		if !strings.Contains(toolMsg, want) {
+			t.Errorf("the subagent's tool message is missing %q: %q", want, toolMsg)
+		}
 	}
 }
 

@@ -178,8 +178,9 @@ func (g *Guard) judgeSegment(words []string, cwd string, cwdBroken bool, depth i
 type rmArgs struct {
 	flags     []string
 	targets   []string
-	forced    bool
+	force     bool
 	recursive bool
+	forced    bool
 	badFlag   string
 }
 
@@ -188,11 +189,16 @@ type rmArgs struct {
 // passed over.
 func parseRmArgs(args []string) rmArgs {
 	var a rmArgs
+	// rm accepts its flags in any position - before, between and after the
+	// targets - so every word is read before the verdict is formed. Stopping at
+	// the first target turned `rm dir -rf` into a delete of a file called "-rf"
+	// and let the forced flag through; computing `forced` while scanning did the
+	// same for `rm -f -r`, because recursive was still false when -f was seen.
 	for i := 0; i < len(args); i++ {
 		w := args[i]
 		if w == "--" {
 			a.targets = append(a.targets, args[i+1:]...)
-			return a
+			break
 		}
 		if len(w) > 1 && strings.HasPrefix(w, "-") {
 			if strings.HasPrefix(w, "--") {
@@ -200,7 +206,7 @@ func parseRmArgs(args []string) rmArgs {
 				case "--recursive":
 					a.recursive = true
 				case "--force":
-					a.forced = a.recursive
+					a.force = true
 				default:
 					if a.badFlag == "" {
 						a.badFlag = w
@@ -214,7 +220,7 @@ func parseRmArgs(args []string) rmArgs {
 				case 'r', 'R':
 					a.recursive = true
 				case 'f':
-					a.forced = a.recursive
+					a.force = true
 				case 'd', 'v', 'i', 'I':
 					// Non-destructive modifiers: they change interaction, not
 					// what gets deleted.
@@ -224,16 +230,12 @@ func parseRmArgs(args []string) rmArgs {
 					}
 				}
 			}
-			// `-f` after `-r` (or the combined spelling) makes it forced.
-			if a.recursive && strings.ContainsRune(w, 'f') {
-				a.forced = true
-			}
 			a.flags = append(a.flags, w)
 			continue
 		}
-		a.targets = append(a.targets, args[i:]...)
-		return a
+		a.targets = append(a.targets, w)
 	}
+	a.forced = a.force && a.recursive
 	return a
 }
 

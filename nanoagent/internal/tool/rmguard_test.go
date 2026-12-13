@@ -90,7 +90,7 @@ func TestGuard_RmTable(t *testing.T) {
 	for _, group := range []struct {
 		prefix string
 		n      int
-	}{{"e", 9}, {"f", 8}, {"g", 7}, {"h", 4}} {
+	}{{"e", 9}, {"f", 8}, {"g", 7}, {"h", 4}, {"j", 8}} {
 		for i := 1; i <= group.n; i++ {
 			dirs = append(dirs, "tmp/dir-"+group.prefix+string(rune('0'+i)))
 		}
@@ -135,6 +135,15 @@ func TestGuard_RmTable(t *testing.T) {
 		{`! rm -rf tmp/dir-h2`, MarkerRFRM, "tmp/dir-h2"},
 		{`strace rm -rf tmp/dir-h3`, MarkerRFRM, "tmp/dir-h3"},
 		{`until rm -rf tmp/dir-h4; do break; done`, MarkerRFRM, "tmp/dir-h4"},
+		// The flag order and the flag position must not matter: rm reads its
+		// flags anywhere, so a forced recursion is a forced recursion.
+		{`rm -f -r tmp/dir-j1`, MarkerRFRM, "tmp/dir-j1"},
+		{`rm -r -f tmp/dir-j2`, MarkerRFRM, "tmp/dir-j2"},
+		{`rm --force --recursive tmp/dir-j3`, MarkerRFRM, "tmp/dir-j3"},
+		{`rm --recursive --force tmp/dir-j4`, MarkerRFRM, "tmp/dir-j4"},
+		{`rm tmp/dir-j5 -rf`, MarkerRFRM, "tmp/dir-j5"},
+		{`rm tmp/dir-j6 -r -f`, MarkerRFRM, "tmp/dir-j6"},
+		{`rm tmp/dir-j7 --force --recursive`, MarkerRFRM, "tmp/dir-j7"},
 	}
 
 	for _, c := range cases {
@@ -368,5 +377,33 @@ func TestGuard_ClosesTheShellTool(t *testing.T) {
 	}
 	if f.exists(t, "tmp/del-a.txt") {
 		t.Error("rm -f should have deleted the file")
+	}
+}
+
+// FR-2 and AC-9..AC-19 are about what actually happens to the directory, so the
+// spellings the table now pins are executed end to end as well. Every one of
+// these used to run: `rm -f -r` computed forced before recursive was seen, and
+// `rm dir -rf` treated "-rf" as a second target.
+func TestGuard_RefusesEveryForcedSpellingEndToEnd(t *testing.T) {
+	f := newGuardFixture(t)
+	shell := NewShellTool(Runtime{Workspace: f.ws, Shared: f.shared, Timeout: 5 * 1e9, Capture: CaptureConfig{Dir: t.TempDir()}})
+
+	cases := []struct{ dir, command string }{
+		{"tmp/e2e-a", "rm -f -r tmp/e2e-a"},
+		{"tmp/e2e-b", "rm --force --recursive tmp/e2e-b"},
+		{"tmp/e2e-c", "rm tmp/e2e-c -rf"},
+		{"tmp/e2e-d", "rm tmp/e2e-d -r -f"},
+	}
+	for _, c := range cases {
+		f.mkdirs(t, c.dir)
+		_, err := shell.Execute(context.Background(), map[string]any{"command": c.command})
+		if err == nil {
+			t.Errorf("%q ran; a forced recursive delete must be refused", c.command)
+		} else if !strings.Contains(err.Error(), MarkerRFRM) {
+			t.Errorf("%q refused with %v, want %s", c.command, err, MarkerRFRM)
+		}
+		if !f.exists(t, c.dir) {
+			t.Errorf("%q deleted %s; it must survive", c.command, c.dir)
+		}
 	}
 }

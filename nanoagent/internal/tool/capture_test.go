@@ -283,35 +283,40 @@ func TestCapture_ConcurrentCallsDoNotShareFiles(t *testing.T) {
 // resolves it and refuses to write outside the agent home or into the shared
 // workspace. The command still runs; only the full-text file is skipped.
 func TestCapture_RefusesARedirectedOutputDirectory(t *testing.T) {
-	// Each case gets its own home: the shared workspace lives inside it, so the
-	// shared rule is what rejects that case — a shared root outside the home
-	// would be caught by the home bound and the shared check would go
-	// unexercised.
 	cases := []struct {
-		name string
-		// target builds the link target inside the case's home.
-		target func(home string) string
+		name  string
+		build func(t *testing.T, home string) (target, shared string)
 	}{
-		{"outside the home", func(string) string { return t.TempDir() }},
-		{"the shared workspace", func(home string) string {
-			shared := filepath.Join(home, "sharedspace")
-			if err := os.MkdirAll(shared, 0o755); err != nil {
-				t.Fatalf("mkdir shared: %v", err)
-			}
-			return shared
-		}},
+		{
+			name: "outside the home",
+			build: func(t *testing.T, home string) (string, string) {
+				return t.TempDir(), filepath.Join(home, "sharedspace")
+			},
+		},
+		{
+			name: "the shared workspace",
+			build: func(t *testing.T, home string) (string, string) {
+				shared := filepath.Join(home, "sharedspace")
+				if err := os.MkdirAll(shared, 0o755); err != nil {
+					t.Fatalf("mkdir shared: %v", err)
+				}
+				return shared, shared
+			},
+		},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			// Each case owns its home: the redirect is a symlink at a fixed
+			// path, so sharing one home made the second case fail to create it
+			// and skip, which read as a pass.
 			home := t.TempDir()
-			target := c.target(home)
-			shared := filepath.Join(home, "sharedspace")
+			target, shared := c.build(t, home)
 			dir := filepath.Join(home, ".nanosec", "tool-output")
 			if err := os.MkdirAll(filepath.Dir(dir), 0o700); err != nil {
 				t.Fatalf("mkdir: %v", err)
 			}
 			if err := os.Symlink(target, dir); err != nil {
-				t.Skipf("symlink unavailable: %v", err)
+				t.Fatalf("symlink: %v", err)
 			}
 			cap, err := NewCapture(CaptureConfig{Dir: dir, Home: home, Shared: shared, BodyCap: 1024})
 			if err != nil {

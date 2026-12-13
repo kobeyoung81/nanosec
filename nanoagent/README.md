@@ -83,6 +83,27 @@ an existing tag — it names a set of contents.
 Keys, models, tool belts and quotas are configuration, not environment variables:
 they arrive from the admin module and are edited in the console.
 
+## Tool limits
+
+Three limits shape what a tool call can do, and each one is observable in the
+result rather than in a log line:
+
+- **Deletion is judged before the process starts.** `nanoagent/internal/tool/rmguard.go`
+  reads the command line and refuses with one of four markers — `rm_rf_blocked`
+  (a forced recursive delete), `rm_unresolved_target` (the target cannot be
+  resolved statically), `rm_outside_scope` (outside the agent home and `/tmp`) or
+  `rm_protected_path` (inside `agent/` or the shared-workspace link). A plain
+  `rm` or `rm -f` inside those roots runs; `rm -rf` never does, wherever the target is.
+- **A command may run for 180 seconds** (`DefaultShellTimeout`). The per-agent/mode
+  `shell_timeout` setting overrides it and takes effect on the next capability
+  rebuild, without rebuilding the image. A timeout keeps the output produced so
+  far and appends `[timeout]` with the limit and where the full output lives.
+- **One result carries a 64 KiB body** (`DefaultMaxToolResultChars`), plus the
+  marker and paging footer above it. A command's body is a *prefix*; the whole
+  output is saved at `<agent home>/.nanosec/tool-output/<id>.log` (32 MiB per
+  call) and the `[truncated]` line names it. A file read that can be continued
+  with `offset` is a page, not a truncation, and carries no marker.
+
 ## Design decisions
 
 - **The container is the boundary.** A user's files, memory and transcript never

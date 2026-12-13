@@ -77,6 +77,14 @@ func (r ResolvedAgent) settingDuration(key string, fallback time.Duration) time.
 	return fallback
 }
 
+// ShellTimeout is the definition's `shell_timeout` setting (0 = unset). The
+// runtime prefers it over the global tools.shell.timeout, so one agent (or one
+// of its modes) can raise or lower its command limit without a rebuild of the
+// binary — the next capability rebuild picks it up (FR-4).
+func (r ResolvedAgent) ShellTimeout() time.Duration {
+	return r.settingDuration("shell_timeout", 0)
+}
+
 // settingBoolPresent returns a boolean definition setting and whether it was
 // explicitly set (a tri-state so callers can distinguish "inherit" from false).
 func (r ResolvedAgent) settingBoolPresent(key string) (*bool, bool) {

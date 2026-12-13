@@ -343,10 +343,7 @@ func (m *SubagentManager) execute(ctx context.Context, profile SubagentProfile, 
 			if maxChars <= 0 {
 				maxChars = m.cfg.MaxToolResultChars
 			}
-			if maxChars > 0 && len(res) > maxChars {
-				truncated := len(res) - maxChars
-				res = res[:maxChars] + fmt.Sprintf("\n\n[...truncated %d characters]", truncated)
-			}
+			res = capToolResult(res, maxChars)
 			// Always append the result — including for denied/failed tools — so
 			// every assistant tool call is answered. Otherwise the next request
 			// is rejected with "tool_calls must be followed by tool messages".

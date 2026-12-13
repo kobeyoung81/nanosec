@@ -90,8 +90,8 @@ func benchModes(prompt string) (Config, ResolvedAgent, ResolvedAgent) {
 // on the list's length.
 func benchRegistry(workspace, shared, memoryDir string) *tool.Registry {
 	reg := tool.NewRegistry()
-	reg.Register(tool.NewShellTool(2*time.Minute, workspace))
-	reg.Register(tool.NewReadOnlyShellTool(2*time.Minute, workspace))
+	reg.Register(tool.NewShellTool(tool.Runtime{Timeout: 2*time.Minute, Workspace: workspace}))
+	reg.Register(tool.NewReadOnlyShellTool(tool.Runtime{Timeout: 2*time.Minute, Workspace: workspace}))
 	reg.Register(&tool.ReadFileTool{Workspace: workspace, SharedWorkspace: shared})
 	reg.Register(&tool.WriteFileTool{Workspace: workspace, SharedWorkspace: shared})
 	reg.Register(&tool.EditFileTool{Workspace: workspace, SharedWorkspace: shared})

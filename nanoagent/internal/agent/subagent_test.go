@@ -93,7 +93,7 @@ func TestSubagent_TruncatesToolResult(t *testing.T) {
 	factory := func(p SubagentProfile, _ tool.CallerPolicy) *tool.Registry {
 		reg := tool.NewRegistry()
 		reg.Register(&MockTool{NameVal: "big", ExecuteFunc: func(ctx context.Context, params map[string]any) (string, error) {
-			return strings.Repeat("x", 100), nil
+			return strings.Repeat("x", 5000), nil
 		}})
 		return reg
 	}
@@ -122,8 +122,10 @@ func TestSubagent_TruncatesToolResult(t *testing.T) {
 	if !strings.Contains(toolMsg, "truncated") {
 		t.Fatalf("tool result was not truncated: %q", toolMsg)
 	}
-	if strings.Contains(toolMsg, strings.Repeat("x", 30)) {
-		t.Fatalf("tool result kept too much content: %q", toolMsg)
+	// The profile budget is the body; the marker and paging footer may use the
+	// reserve above it, and nothing more.
+	if limit := 20 + toolResultFooterReserve; len(toolMsg) > limit+64 {
+		t.Fatalf("tool result kept too much content: %d bytes, limit %d", len(toolMsg), limit)
 	}
 }
 

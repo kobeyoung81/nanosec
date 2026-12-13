@@ -196,9 +196,19 @@ func TestCheckReadOnlyCommand_BoundsWorkspace(t *testing.T) {
 // process starts: a refused command must not touch the filesystem.
 func TestReadOnlyShellTool_RefusesBeforeExecuting(t *testing.T) {
 	dir := t.TempDir()
-	tool := NewReadOnlyShellTool(0, dir)
+	tool := NewReadOnlyShellTool(Runtime{Workspace: dir})
 
+	// A recursive forced delete is refused by the deletion guard, which runs
+	// before the whitelist: the marker is the answer, and nothing started.
 	_, err := tool.Execute(context.Background(), map[string]any{"command": "rm -rf " + dir + "/x"})
+	if err == nil {
+		t.Fatal("expected the delete to be refused")
+	}
+	if !strings.Contains(err.Error(), MarkerRFRM) {
+		t.Errorf("unexpected error: %v", err)
+	}
+
+	_, err = tool.Execute(context.Background(), map[string]any{"command": "touch " + dir + "/y"})
 	if err == nil {
 		t.Fatal("expected the write command to be refused")
 	}
@@ -209,7 +219,7 @@ func TestReadOnlyShellTool_RefusesBeforeExecuting(t *testing.T) {
 
 func TestReadOnlyShellTool_ExecutesWhitelisted(t *testing.T) {
 	dir := t.TempDir()
-	tool := NewReadOnlyShellTool(0, dir)
+	tool := NewReadOnlyShellTool(Runtime{Workspace: dir})
 
 	out, err := tool.Execute(context.Background(), map[string]any{"command": "pwd && ls | wc -l"})
 	if err != nil {
@@ -224,7 +234,7 @@ func TestReadOnlyShellTool_ExecutesWhitelisted(t *testing.T) {
 // compound command that cds inside the workspace and pipes through a filter.
 func TestReadOnlyShellTool_CdThenFilter(t *testing.T) {
 	dir := t.TempDir()
-	tool := NewReadOnlyShellTool(0, dir)
+	tool := NewReadOnlyShellTool(Runtime{Workspace: dir})
 
 	out, err := tool.Execute(context.Background(),
 		map[string]any{"command": "cd " + dir + " && printf 'b\\na\\nb\\n' | sort | uniq -c"})
@@ -237,7 +247,7 @@ func TestReadOnlyShellTool_CdThenFilter(t *testing.T) {
 }
 
 func TestReadOnlyShellTool_Name(t *testing.T) {
-	if got := NewReadOnlyShellTool(0, "").Name(); got != "readonly_bash" {
+	if got := NewReadOnlyShellTool(Runtime{}).Name(); got != "readonly_bash" {
 		t.Errorf("Name() = %q, want readonly_bash", got)
 	}
 }

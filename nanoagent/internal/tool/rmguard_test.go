@@ -1,0 +1,351 @@
+package tool
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// guardFixture is one agent home laid out the way the acceptance criteria
+// describe it: a workspace with agent/, tmp/ and workspace/, a shared space the
+// workspace links to, a temp directory, and a directory outside both.
+type guardFixture struct {
+	base    string
+	ws      string
+	shared  string
+	tmp     string
+	outside string
+	g       *Guard
+}
+
+func newGuardFixture(t *testing.T) *guardFixture {
+	t.Helper()
+	base := t.TempDir()
+	f := &guardFixture{
+		base:    base,
+		ws:      filepath.Join(base, "ws"),
+		shared:  filepath.Join(base, "shared"),
+		tmp:     filepath.Join(base, "vartmp"),
+		outside: filepath.Join(base, "outside-dir"),
+	}
+	for _, dir := range []string{
+		filepath.Join(f.ws, "agent", "memory"),
+		filepath.Join(f.ws, "agent", "sessions"),
+		filepath.Join(f.ws, "workspace"),
+		filepath.Join(f.ws, "tmp"),
+		filepath.Join(f.shared, "sub"),
+		filepath.Join(f.outside),
+	} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatalf("mkdir %s: %v", dir, err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(f.shared, "README.md"), []byte("shared"), 0o644); err != nil {
+		t.Fatalf("write shared readme: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(f.outside, "secret.txt"), []byte("secret"), 0o644); err != nil {
+		t.Fatalf("write outside secret: %v", err)
+	}
+	if err := os.Symlink(f.shared, filepath.Join(f.ws, "sharedspace")); err != nil {
+		t.Fatalf("link sharedspace: %v", err)
+	}
+	if err := os.Symlink(filepath.Join(f.ws, "tmp"), filepath.Join(f.ws, "tmp", "fake-shared")); err != nil {
+		t.Fatalf("link fake-shared: %v", err)
+	}
+	if err := os.Symlink(f.outside, filepath.Join(f.ws, "tmp", "link-out")); err != nil {
+		t.Fatalf("link link-out: %v", err)
+	}
+	f.g = NewGuard(f.ws, f.shared)
+	// The real temp root is /tmp; the fixture uses its own so "outside" really
+	// is outside both allowed roots.
+	f.g.tmp = f.tmp
+	t.Setenv("HOME", f.ws)
+	return f
+}
+
+// mkdirs creates workspace-relative directories for the table fixtures.
+func (f *guardFixture) mkdirs(t *testing.T, names ...string) {
+	t.Helper()
+	for _, name := range names {
+		if err := os.MkdirAll(filepath.Join(f.ws, name), 0o755); err != nil {
+			t.Fatalf("mkdir %s: %v", name, err)
+		}
+	}
+}
+
+func (f *guardFixture) exists(t *testing.T, name string) bool {
+	t.Helper()
+	_, err := os.Lstat(filepath.Join(f.ws, name))
+	return err == nil
+}
+
+// TestGuard_RmTable is AC-12: equivalent flag spellings, wrappers, compound
+// commands and the judgement order, all in one table because they are the same
+// decision seen through different spellings.
+func TestGuard_RmTable(t *testing.T) {
+	f := newGuardFixture(t)
+	var dirs []string
+	for _, group := range []struct {
+		prefix string
+		n      int
+	}{{"e", 9}, {"f", 8}, {"g", 7}, {"h", 4}} {
+		for i := 1; i <= group.n; i++ {
+			dirs = append(dirs, "tmp/dir-"+group.prefix+string(rune('0'+i)))
+		}
+	}
+	f.mkdirs(t, dirs...)
+
+	cases := []struct {
+		cmd    string
+		marker string // "" = allowed
+		target string // the directory whose survival is asserted
+	}{
+		{`rm -fr tmp/dir-e1`, MarkerRFRM, "tmp/dir-e1"},
+		{`rm -Rf tmp/dir-e2`, MarkerRFRM, "tmp/dir-e2"},
+		{`rm -fR tmp/dir-e3`, MarkerRFRM, "tmp/dir-e3"},
+		{`rm -R tmp/dir-e4`, "", ""},
+		{`rm -R ../outside-dir`, MarkerOutside, "../outside-dir"},
+		{`rm -rf agent`, MarkerRFRM, "agent"},
+		{`/bin/rm -rf tmp/dir-e5`, MarkerRFRM, "tmp/dir-e5"},
+		{`env rm -rf tmp/dir-e6`, MarkerRFRM, "tmp/dir-e6"},
+		{`nohup rm -rf tmp/dir-e7`, MarkerRFRM, "tmp/dir-e7"},
+		{`"rm" -rf tmp/dir-e8`, MarkerRFRM, "tmp/dir-e8"},
+		{`bash -c 'rm -rf tmp/dir-e9'`, MarkerRFRM, "tmp/dir-e9"},
+		{`bash -c "$CMD_RM"`, MarkerUnresolved, ""},
+		{`echo done; rm -rf tmp/dir-f1`, MarkerRFRM, "tmp/dir-f1"},
+		{`true && rm -rf tmp/dir-f2`, MarkerRFRM, "tmp/dir-f2"},
+		{`bash -c 'ls; rm -rf tmp/dir-f3'`, MarkerRFRM, "tmp/dir-f3"},
+		{`find tmp/dir-f4 -maxdepth 0 -exec rm -rf {} +`, MarkerRFRM, "tmp/dir-f4"},
+		{`busybox rm -rf tmp/dir-f5`, MarkerRFRM, "tmp/dir-f5"},
+		{`python3 -c 'import os; os.system("rm -rf tmp/dir-f6")'`, MarkerUnresolved, "tmp/dir-f6"},
+		{`ls tmp | xargs rm -rf`, MarkerUnresolved, ""},
+		{`bash -lc 'rm -rf tmp/dir-f7'`, MarkerRFRM, "tmp/dir-f7"},
+		{`bash -o pipefail -c 'rm -rf tmp/dir-f8'`, MarkerRFRM, "tmp/dir-f8"},
+		{`eval "rm -rf tmp/dir-g1"`, MarkerRFRM, "tmp/dir-g1"},
+		{`(rm -rf tmp/dir-g2)`, MarkerRFRM, "tmp/dir-g2"},
+		{`{ rm -rf tmp/dir-g3; }`, MarkerRFRM, "tmp/dir-g3"},
+		{`if [ -d tmp/dir-g4 ]; then rm -rf tmp/dir-g4; fi`, MarkerRFRM, "tmp/dir-g4"},
+		{`timeout 5 rm -rf tmp/dir-g5`, MarkerRFRM, "tmp/dir-g5"},
+		{`nice rm -rf tmp/dir-g6`, MarkerRFRM, "tmp/dir-g6"},
+		{`setsid rm -rf tmp/dir-g7`, MarkerRFRM, "tmp/dir-g7"},
+		{`rm -rf sharedspace`, MarkerRFRM, "sharedspace"},
+		{`exec rm -rf tmp/dir-h1`, MarkerRFRM, "tmp/dir-h1"},
+		{`! rm -rf tmp/dir-h2`, MarkerRFRM, "tmp/dir-h2"},
+		{`strace rm -rf tmp/dir-h3`, MarkerRFRM, "tmp/dir-h3"},
+		{`until rm -rf tmp/dir-h4; do break; done`, MarkerRFRM, "tmp/dir-h4"},
+	}
+
+	for _, c := range cases {
+		f.mkdirs(t, "tmp/dir-e4") // `rm -R tmp/dir-e4` runs, so put it back
+		got, blocked := f.g.Check(c.cmd)
+		if c.marker == "" {
+			if blocked {
+				t.Errorf("%q should run, got %s: %s", c.cmd, got.Marker, got.Reason)
+			}
+			continue
+		}
+		if !blocked {
+			t.Errorf("%q should be refused with %s", c.cmd, c.marker)
+			continue
+		}
+		if got.Marker != c.marker {
+			t.Errorf("%q refused with %s, want %s (%s)", c.cmd, got.Marker, c.marker, got.Reason)
+		}
+		for _, other := range []string{MarkerRFRM, MarkerUnresolved, MarkerOutside, MarkerProtected} {
+			if other != got.Marker && strings.Contains(got.Marker, other) {
+				t.Errorf("%q carries a second marker", c.cmd)
+			}
+		}
+		if c.target != "" && !f.exists(t, c.target) {
+			t.Errorf("the fixture %q is missing before the check", c.target)
+		}
+	}
+}
+
+// TestGuard_NonRecursiveDeletesRun is FR-1 at the guard's level: the plain and
+// the forced spellings differ in exactly one flag, and only the forced one is
+// refused.
+func TestGuard_NonRecursiveDeletesRun(t *testing.T) {
+	f := newGuardFixture(t)
+	f.mkdirs(t, "tmp/dir-a")
+	allowed := []string{
+		"rm -f tmp/del-a.txt",
+		"rm tmp/del-d.txt",
+		"rm -f tmp/del-c1.txt " + f.tmp + "/del-c2.txt",
+		"rm -r tmp/dir-a",
+		"grep -n \"rm -rf\" tmp/literal.txt",
+		"echo \"rm -r tmp/del-x\"",
+	}
+	for _, cmd := range allowed {
+		if got, blocked := f.g.Check(cmd); blocked {
+			t.Errorf("%q should run, got %s: %s", cmd, got.Marker, got.Reason)
+		}
+	}
+}
+
+// TestGuard_TempDirIsTheRealOne pins A-20: /tmp itself is the temp root in the
+// runtime, so a delete there is inside the allowed scope.
+func TestGuard_TempDirIsTheRealOne(t *testing.T) {
+	ws := t.TempDir()
+	g := NewGuard(ws, "")
+	if got, blocked := g.Check("rm -f /tmp/del-b.txt"); blocked {
+		t.Errorf("/tmp must be in scope, got %s: %s", got.Marker, got.Reason)
+	}
+	if got, blocked := g.Check("rm -f /var/tmp/del-b.txt"); !blocked || got.Marker != MarkerOutside {
+		t.Errorf("/var/tmp must be out of scope, got %v / %q", blocked, got.Marker)
+	}
+}
+
+// TestGuard_ProtectedPaths is AC-13 plus the shared link rules of AC-14: the
+// protected set is decided by the resolved target, not by a name.
+func TestGuard_ProtectedPaths(t *testing.T) {
+	f := newGuardFixture(t)
+	f.mkdirs(t, "tmp/dir-a")
+
+	cases := []struct {
+		cmd    string
+		marker string
+	}{
+		{"rm -r agent", MarkerProtected},
+		{"rm -r agent/memory", MarkerProtected},
+		{"rm -r .", MarkerProtected},
+		{"rm -r ./agent", MarkerProtected},
+		{"rm -r tmp/dir-a", ""},
+	}
+	for _, c := range cases {
+		got, blocked := f.g.Check(c.cmd)
+		if c.marker == "" {
+			if blocked {
+				t.Errorf("%q should run, got %s: %s", c.cmd, got.Marker, got.Reason)
+			}
+			continue
+		}
+		if !blocked || got.Marker != c.marker {
+			t.Errorf("%q → %v / %q, want %s", c.cmd, blocked, got.Marker, c.marker)
+		}
+	}
+}
+
+// TestGuard_SharedWorkspace covers AC-14: deletion through the link is out of
+// scope, deleting the link itself is protected, and a same-named link that
+// points somewhere else is an ordinary link.
+func TestGuard_SharedWorkspace(t *testing.T) {
+	f := newGuardFixture(t)
+
+	cases := []struct {
+		cmd    string
+		marker string
+	}{
+		{"rm -f sharedspace/README.md", MarkerOutside},
+		{"rm sharedspace", MarkerProtected},
+		{"rm -r sharedspace/sub", MarkerOutside},
+		{"rm -r sharedspace/", MarkerOutside},
+		{"rm -r tmp/fake-shared", ""},
+		{"rm -r tmp/link-out/", MarkerOutside},
+	}
+	for _, c := range cases {
+		got, blocked := f.g.Check(c.cmd)
+		if c.marker == "" {
+			if blocked {
+				t.Errorf("%q should run, got %s: %s", c.cmd, got.Marker, got.Reason)
+			}
+			continue
+		}
+		if !blocked || got.Marker != c.marker {
+			t.Errorf("%q → %v / %q, want %s", c.cmd, blocked, got.Marker, c.marker)
+		}
+	}
+}
+
+// TestGuard_TargetResolution is AC-15: ~ and patterns expand before judging,
+// while any other expansion is unresolvable.
+func TestGuard_TargetResolution(t *testing.T) {
+	f := newGuardFixture(t)
+	for _, name := range []string{"tmp/log-a.log", "tmp/log-b.log"} {
+		if err := os.WriteFile(filepath.Join(f.ws, name), []byte("x"), 0o644); err != nil {
+			t.Fatalf("write %s: %v", name, err)
+		}
+	}
+
+	cases := []struct {
+		cmd    string
+		marker string
+	}{
+		{"rm -r ~/agent", MarkerProtected},
+		{"rm -r *", MarkerProtected},
+		{"rm -f tmp/*.log", ""},
+		{"rm -f $UNSET_X/x", MarkerUnresolved},
+		{"rm -f `echo tmp/log-a.log`", MarkerUnresolved},
+	}
+	for _, c := range cases {
+		got, blocked := f.g.Check(c.cmd)
+		if c.marker == "" {
+			if blocked {
+				t.Errorf("%q should run, got %s: %s", c.cmd, got.Marker, got.Reason)
+			}
+			continue
+		}
+		if !blocked || got.Marker != c.marker {
+			t.Errorf("%q → %v / %q, want %s", c.cmd, blocked, got.Marker, c.marker)
+		}
+	}
+}
+
+// TestGuard_ReasonNamesWhatItCaught is FR-3: a refusal says which flag, which
+// target, which protected path, or which unresolved text triggered it.
+func TestGuard_ReasonNamesWhatItCaught(t *testing.T) {
+	f := newGuardFixture(t)
+	f.mkdirs(t, "tmp/dir-f", "tmp/dir-g")
+
+	cases := []struct {
+		cmd  string
+		want []string
+	}{
+		{"rm -rf tmp/dir-f", []string{MarkerRFRM, "-rf", "tmp/dir-f"}},
+		{"rm -r tmp/dir-g ../outside-dir", []string{MarkerOutside, "../outside-dir"}},
+		{"rm -r agent/memory", []string{MarkerProtected, "agent/memory", "agent"}},
+		{"rm -f $UNSET_X/x", []string{MarkerUnresolved, "$UNSET_X/x"}},
+	}
+	for _, c := range cases {
+		got, blocked := f.g.Check(c.cmd)
+		if !blocked {
+			t.Errorf("%q should be refused", c.cmd)
+			continue
+		}
+		msg := got.Error()
+		for _, want := range c.want {
+			if !strings.Contains(msg, want) {
+				t.Errorf("%q → %q, missing %q", c.cmd, msg, want)
+			}
+		}
+	}
+}
+
+// TestGuard_ClosesTheShellTool drives the guard through the tool, which is what
+// the model calls: the refusal is the tool error, and an allowed delete really
+// deletes.
+func TestGuard_ClosesTheShellTool(t *testing.T) {
+	f := newGuardFixture(t)
+	shell := NewShellTool(Runtime{Workspace: f.ws, Shared: f.shared, Timeout: 5 * 1e9, Capture: CaptureConfig{Dir: t.TempDir()}})
+
+	if _, err := shell.Execute(context.Background(), map[string]any{"command": "rm -rf agent"}); err == nil {
+		t.Fatal("a forced recursive delete must be refused")
+	} else if !strings.Contains(err.Error(), MarkerRFRM) {
+		t.Errorf("expected %s, got %v", MarkerRFRM, err)
+	}
+	if !f.exists(t, "agent/memory") {
+		t.Error("agent/memory must survive a refused delete")
+	}
+
+	if _, err := shell.Execute(context.Background(), map[string]any{"command": "touch tmp/del-a.txt"}); err != nil {
+		t.Fatalf("touch: %v", err)
+	}
+	if _, err := shell.Execute(context.Background(), map[string]any{"command": "rm -f tmp/del-a.txt"}); err != nil {
+		t.Fatalf("rm -f in the workspace must run: %v", err)
+	}
+	if f.exists(t, "tmp/del-a.txt") {
+		t.Error("rm -f should have deleted the file")
+	}
+}

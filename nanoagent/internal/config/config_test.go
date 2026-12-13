@@ -108,9 +108,27 @@ func TestResolveTunnelURL_FlagWinsOverEnvAndBus(t *testing.T) {
 
 func TestDefaultAgentConfig_ShellTimeout(t *testing.T) {
 	cfg := DefaultAgentConfig()
-	want := 60 * time.Second
+	// Three minutes: a test suite or a dependency install has to finish, and
+	// the per-agent/mode shell_timeout is the knob that raises or lowers it
+	// (FR-4).
+	want := 180 * time.Second
 	if cfg.Tools.Shell.Timeout != want {
 		t.Errorf("Shell.Timeout = %v, want %v", cfg.Tools.Shell.Timeout, want)
+	}
+	if DefaultShellTimeout != want {
+		t.Errorf("DefaultShellTimeout = %v, want %v", DefaultShellTimeout, want)
+	}
+}
+
+func TestDefaultAgentConfig_MaxToolResultChars(t *testing.T) {
+	cfg := DefaultAgentConfig()
+	// The default body budget is 64 KiB: a single tool result has to carry a
+	// real page, not the 16 KB the old default allowed (FR-6).
+	if want := 64 << 10; cfg.Agent.MaxToolResultChars != want {
+		t.Errorf("MaxToolResultChars = %d, want %d", cfg.Agent.MaxToolResultChars, want)
+	}
+	if DefaultMaxToolResultChars != 64<<10 {
+		t.Errorf("DefaultMaxToolResultChars = %d, want 64 KiB", DefaultMaxToolResultChars)
 	}
 }
 

@@ -66,7 +66,7 @@ func TestRegistry(t *testing.T) {
 }
 
 func TestShellTool(t *testing.T) {
-	st := NewShellTool(1*time.Second, "")
+	st := NewShellTool(Runtime{Timeout: 1 * time.Second})
 
 	if st.Name() != "bash" {
 		t.Errorf("Expected name 'bash', got '%s'", st.Name())
@@ -96,21 +96,22 @@ func TestShellTool(t *testing.T) {
 }
 
 func TestShellTool_DenyList_RmRf(t *testing.T) {
-	st := NewShellTool(1*time.Second, "")
+	st := NewShellTool(Runtime{Timeout: 1 * time.Second})
 	cmds := []string{"rm -rf /", "rm -r /home", "rm -fr /tmp"}
 	for _, cmd := range cmds {
 		_, err := st.Execute(context.Background(), map[string]any{"command": cmd})
 		if err == nil {
 			t.Errorf("expected '%s' to be blocked", cmd)
+			continue
 		}
-		if err != nil && !strings.Contains(err.Error(), "command blocked") {
-			t.Errorf("expected 'command blocked' error for '%s', got: %v", cmd, err)
+		if !strings.Contains(err.Error(), MarkerRFRM) && !strings.Contains(err.Error(), MarkerOutside) {
+			t.Errorf("expected a deletion-guard marker for '%s', got: %v", cmd, err)
 		}
 	}
 }
 
 func TestShellTool_DenyList_Mkfs(t *testing.T) {
-	st := NewShellTool(1*time.Second, "")
+	st := NewShellTool(Runtime{Timeout: 1 * time.Second})
 	_, err := st.Execute(context.Background(), map[string]any{"command": "mkfs.ext4 /dev/sda1"})
 	if err == nil {
 		t.Fatal("expected mkfs to be blocked")
@@ -121,7 +122,7 @@ func TestShellTool_DenyList_Mkfs(t *testing.T) {
 }
 
 func TestShellTool_DenyList_ForkBomb(t *testing.T) {
-	st := NewShellTool(1*time.Second, "")
+	st := NewShellTool(Runtime{Timeout: 1 * time.Second})
 	_, err := st.Execute(context.Background(), map[string]any{"command": ":(){ :|:& };:"})
 	if err == nil {
 		t.Fatal("expected fork bomb to be blocked")
@@ -132,7 +133,7 @@ func TestShellTool_DenyList_ForkBomb(t *testing.T) {
 }
 
 func TestShellTool_DenyList_DD(t *testing.T) {
-	st := NewShellTool(1*time.Second, "")
+	st := NewShellTool(Runtime{Timeout: 1 * time.Second})
 	_, err := st.Execute(context.Background(), map[string]any{"command": "dd if=/dev/zero of=/dev/sda"})
 	if err == nil {
 		t.Fatal("expected dd to be blocked")
@@ -143,7 +144,7 @@ func TestShellTool_DenyList_DD(t *testing.T) {
 }
 
 func TestShellTool_DenyList_SafeRm(t *testing.T) {
-	st := NewShellTool(1*time.Second, "")
+	st := NewShellTool(Runtime{Timeout: 1 * time.Second})
 	// "rm file.txt" should NOT be blocked (no -rf flags)
 	_, err := st.Execute(context.Background(), map[string]any{"command": "rm file.txt"})
 	// err may be non-nil because the file doesn't exist, but it should NOT be "command blocked"
@@ -153,7 +154,7 @@ func TestShellTool_DenyList_SafeRm(t *testing.T) {
 }
 
 func TestShellTool_DenyList_SafeCommand(t *testing.T) {
-	st := NewShellTool(1*time.Second, "")
+	st := NewShellTool(Runtime{Timeout: 1 * time.Second})
 	cmds := []string{"ls -la", "echo hello", "pwd", "cat /dev/null"}
 	for _, cmd := range cmds {
 		_, err := st.Execute(context.Background(), map[string]any{"command": cmd})
@@ -169,7 +170,7 @@ func TestShellTool_DenyList_SafeCommand(t *testing.T) {
 // background sleep that would outlive a 300ms timeout; the tool must return at
 // the deadline.
 func TestShellTool_TimeoutKillsProcessGroup(t *testing.T) {
-	st := NewShellTool(300*time.Millisecond, "")
+	st := NewShellTool(Runtime{Timeout: 300 * time.Millisecond})
 	start := time.Now()
 	_, err := st.Execute(context.Background(), map[string]any{
 		// Spawn a background child that holds the pipe open well past the

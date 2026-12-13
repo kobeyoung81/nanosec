@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"sync"
 	"syscall"
@@ -394,6 +395,11 @@ func runAgent(userID string, bindingID int64, agentID, busURL string, readyFD in
 	// later, once it is assigned.
 	var subMgr *agent.SubagentManager
 
+	// toolOutputDir is where a command's full output is saved. It sits inside the
+	// agent home and is created once, after the home is resolved; the tool
+	// closures below read it at call time.
+	toolOutputDir := ""
+
 	// Skills are materialized into paths.SkillsDir by the hypervisor from the
 	// platform catalog; the agent process only reads them.
 	skillLoader := skill.NewLoader(paths.SkillsDir)
@@ -403,13 +409,12 @@ func runAgent(userID string, bindingID int64, agentID, busURL string, readyFD in
 	// poll loop (which routes answers) and the tool (which waits).
 	qBroker := question.NewBroker()
 
-	// The read tool's window is derived from the tool-result budget (3/4 of it)
-	// so that its paging footer — the line naming the next offset — survives the
-	// global truncation, which keeps the head of a result. 0 means "tool
-	// default".
-	readWindowBytes := 0
-	if n := merged.Agent.MaxToolResultChars; n > 0 {
-		readWindowBytes = n * 3 / 4
+	// The read tool's window is its own budget, not a fraction of the total: it
+	// has to fit a whole 64 KiB body, and its paging footer has to survive the
+	// global safety net below (A-18).
+	readWindowBytes := 64 << 10
+	if n := merged.Agent.MaxToolResultChars; n > readWindowBytes {
+		readWindowBytes = n
 	}
 
 	// buildToolsWith builds a tool registry with optional per-profile overrides
@@ -425,10 +430,25 @@ func runAgent(userID string, bindingID int64, agentID, busURL string, readyFD in
 			ws, sh = "", ""
 		}
 		// Read the shell timeout at call time so a capability rebuild picks up
-		// live changes to the agent's effective settings.
-		shTimeout := time.Duration(merged.Tools.Shell.Timeout)
+		// live changes to the agent's effective settings: the agent's own
+		// shell_timeout wins, the global tools.shell.timeout is the fallback,
+		// and a subagent profile override wins over both.
+		shTimeout := agentsMap[defaultAgent].ShellTimeout()
+		if shTimeout <= 0 {
+			shTimeout = time.Duration(merged.Tools.Shell.Timeout)
+		}
 		if shellTimeout > 0 {
 			shTimeout = shellTimeout
+		}
+		shellRuntime := tool.Runtime{
+			Workspace: ws,
+			Shared:    sh,
+			Timeout:   shTimeout,
+			Guard:     tool.NewGuard(ws, sh),
+			Capture: tool.CaptureConfig{
+				Dir:     toolOutputDir,
+				BodyCap: merged.Agent.MaxToolResultChars,
+			},
 		}
 		registry := tool.NewRegistry()
 
@@ -437,14 +457,10 @@ func runAgent(userID string, bindingID int64, agentID, busURL string, readyFD in
 		}
 
 		if keep("bash") {
-			shellTool := tool.NewShellTool(shTimeout, ws)
-			if sh != "" {
-				shellTool = shellTool.WithSharedWorkspace(sh)
-			}
-			registry.Register(shellTool)
+			registry.Register(tool.NewShellTool(shellRuntime))
 		}
 		if keep("readonly_bash") {
-			registry.Register(tool.NewReadOnlyShellTool(shTimeout, ws))
+			registry.Register(tool.NewReadOnlyShellTool(shellRuntime))
 		}
 		if keep("read") {
 			registry.Register(&tool.ReadFileTool{Workspace: ws, SharedWorkspace: sh, MaxBytes: readWindowBytes})
@@ -582,6 +598,15 @@ func runAgent(userID string, bindingID int64, agentID, busURL string, readyFD in
 	}
 	agentHome := wsMgr.AgentWorkspace()
 	sharedWS := wsMgr.SharedWorkspace()
+
+	// Full command output lives inside the agent home and nowhere else: a path
+	// outside it could be a symlink into the shared workspace (FR-8, NFR-4).
+	toolOutputDir = filepath.Join(agentHome, ".nanosec", "tool-output")
+	if err := os.MkdirAll(toolOutputDir, 0o700); err != nil {
+		slog.Warn("tool output directory unavailable; command output will not be saved in full",
+			"dir", toolOutputDir, "error", err)
+		toolOutputDir = ""
+	}
 
 	// mcpToolsByServer holds the connected MCP tool adapters grouped by server
 	// id, refreshed on every capability rebuild (idle-deferred, so reads by the

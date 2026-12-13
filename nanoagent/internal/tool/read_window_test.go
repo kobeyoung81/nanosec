@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 	"unicode/utf16"
+	"unicode/utf8"
 )
 
 func readFile(t *testing.T, dir, name string, params map[string]any) string {
@@ -43,7 +44,7 @@ func TestRead_LargeTextIsWindowed(t *testing.T) {
 	writeFixture(t, dir, "big.txt", []byte(b.String()))
 
 	out := readFile(t, dir, "big.txt", nil)
-	if len(out) > 14000 {
+	if len(out) > defaultReadWindowBytes+1024 {
 		t.Fatalf("window should stay within the budget, got %d bytes", len(out))
 	}
 	if !strings.Contains(out, "[window: lines 1-") || !strings.Contains(out, "of 20000") {
@@ -204,17 +205,26 @@ func TestRead_NulBeyondTheSampleIsReported(t *testing.T) {
 	}
 }
 
-// TestRead_LongLineIsTruncated pins the minified-bundle case.
+// TestRead_LongLineIsTruncated pins the minified-bundle case: a single line
+// longer than the whole body is cut inside the line (FR-7's exception), and the
+// marker reports bytes rather than a line count.
 func TestRead_LongLineIsTruncated(t *testing.T) {
 	dir := t.TempDir()
-	writeFixture(t, dir, "bundle.js", []byte(strings.Repeat("a", 50000)+"\n"))
+	source := strings.Repeat("a", 200_000) + "\n"
+	writeFixture(t, dir, "bundle.js", []byte(source))
 
 	out := readFile(t, dir, "bundle.js", nil)
-	if !strings.Contains(out, "a line was truncated at") {
-		t.Errorf("expected a long-line notice, got: %q", tailOf(out, 200))
+	if !strings.Contains(out, "[truncated] 行内截断") {
+		t.Fatalf("expected an inline truncation marker, got: %q", tailOf(out, 200))
 	}
-	if len(out) > 14000 {
+	if !strings.Contains(out, fmt.Sprintf("总 %d 字节", len(source))) {
+		t.Errorf("the marker must report the file size, got: %q", tailOf(out, 240))
+	}
+	if len(out) > defaultReadWindowBytes+1024 {
 		t.Errorf("window %d bytes exceeds the budget", len(out))
+	}
+	if !utf8.ValidString(out) {
+		t.Error("the window must not split a UTF-8 character")
 	}
 }
 

@@ -175,14 +175,27 @@ var sedWriteScript = regexp.MustCompile(`(^|[;[:space:]/0-9$])(w|e)([[:space:]]|
 type ReadOnlyShellTool struct {
 	Timeout   time.Duration
 	Workspace string
+	// Guard judges deletion before the whitelist runs: `rm` is not on the
+	// whitelist at all, so this only makes the refusal a guard marker rather
+	// than a whitelist message.
+	Guard *Guard
+	// Capture keeps the full output and hands back its prefix, with the same
+	// size and timeout rules as bash (A-14).
+	Capture CaptureConfig
 }
 
-// NewReadOnlyShellTool creates a read-only shell tool rooted at workspace.
-func NewReadOnlyShellTool(timeout time.Duration, workspace string) *ReadOnlyShellTool {
+// NewReadOnlyShellTool creates a read-only shell tool rooted at workspace. A
+// zero Timeout means the 180-second default shared with bash.
+func NewReadOnlyShellTool(rt Runtime) *ReadOnlyShellTool {
+	timeout := rt.Timeout
 	if timeout == 0 {
-		timeout = 60 * time.Second
+		timeout = defaultShellTimeout
 	}
-	return &ReadOnlyShellTool{Timeout: timeout, Workspace: workspace}
+	guard := rt.Guard
+	if guard == nil {
+		guard = NewGuard(rt.Workspace, rt.Shared)
+	}
+	return &ReadOnlyShellTool{Timeout: timeout, Workspace: rt.Workspace, Guard: guard, Capture: rt.Capture}
 }
 
 func (t *ReadOnlyShellTool) Name() string {
@@ -237,11 +250,16 @@ func (t *ReadOnlyShellTool) Execute(ctx context.Context, params map[string]any) 
 		return "", fmt.Errorf("missing or invalid 'command' parameter")
 	}
 
+	if t.Guard != nil {
+		if f, blocked := t.Guard.Check(cmdStr); blocked {
+			return "", f
+		}
+	}
 	if err := CheckReadOnlyCommand(cmdStr, t.Workspace); err != nil {
 		return "", err
 	}
 
-	return execShell(ctx, cmdStr, t.Workspace, t.Timeout)
+	return execShell(ctx, cmdStr, t.Workspace, t.Timeout, t.Capture)
 }
 
 // CheckReadOnlyCommand reports whether cmd is composed solely of whitelisted,

@@ -44,14 +44,15 @@ func TestLoggingTransport_InjectsSessionID(t *testing.T) {
 		t.Fatalf("X-Session-Id = %q, want sess-abc", got)
 	}
 
-	// No session ID => no header injected.
-	got = "unset"
+	// No session ID => a one-time value instead of a missing header: an
+	// unlabelled call still leaves, it just cannot be pinned to a conversation.
+	got = ""
 	req2, _ := http.NewRequest(http.MethodPost, "http://example.test/v1/chat/completions", strings.NewReader(`{}`))
 	if _, err := tr.RoundTrip(req2); err != nil {
 		t.Fatalf("RoundTrip: %v", err)
 	}
-	if got != "" {
-		t.Fatalf("X-Session-Id = %q, want empty when no session is set", got)
+	if got == "" || !labelShape.MatchString(got) {
+		t.Fatalf("X-Session-Id = %q, want a one-time label when no session is set", got)
 	}
 }
 
@@ -471,5 +472,114 @@ func TestChatStream_ExplicitTemperatureReachesTheWire(t *testing.T) {
 	}
 	if !strings.Contains(bodies[2], `"temperature":0.7`) {
 		t.Errorf("a non-zero temperature was lost: %s", bodies[2])
+	}
+}
+
+// labelCapture is what one served request tells us about the labels that
+// reached the wire.
+type labelCapture struct {
+	ua        string
+	session   string
+	requestID string
+	parent    string
+	parentSet bool
+	body      string
+}
+
+// serveStream stands up an OpenAI-compatible SSE endpoint that records the
+// labels of every request before answering with a short stream.
+func serveStream(t *testing.T, captures *[]labelCapture) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		_, parentSet := r.Header[http.CanonicalHeaderKey(headerParentID)]
+		*captures = append(*captures, labelCapture{
+			ua:        r.Header.Get("User-Agent"),
+			session:   r.Header.Get(headerSessionID),
+			requestID: r.Header.Get(headerRequestID),
+			parent:    r.Header.Get(headerParentID),
+			parentSet: parentSet,
+			body:      string(raw),
+		})
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(http.StatusOK)
+		fmt.Fprint(w, `data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}`+"\n\n")
+		fmt.Fprint(w, "data: [DONE]\n\n")
+		if f, ok := w.(http.Flusher); ok {
+			f.Flush()
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func drainStream(t *testing.T, p *OpenAIProvider, req ChatRequest) {
+	t.Helper()
+	stream, err := p.ChatStream(context.Background(), req)
+	if err != nil {
+		t.Fatalf("ChatStream: %v", err)
+	}
+	for ev := range stream {
+		if ev.Err != nil {
+			t.Fatalf("stream error: %v", ev.Err)
+		}
+	}
+}
+
+// TestOpenAI_EndToEndLabels walks the real transport: the labels must be on the
+// wire, the session must be stable across calls of the same conversation, the
+// request id must not be, and nothing may be added to the request body.
+func TestOpenAI_EndToEndLabels(t *testing.T) {
+	setVersion(t, "dev-ed53dc9")
+	var captures []labelCapture
+	srv := serveStream(t, &captures)
+	p := NewOpenAI("test-key", srv.URL, "test-model", 5*time.Second)
+
+	drainStream(t, p, ChatRequest{SessionID: "web:abc", Messages: []Message{{Role: "user", Content: "hi"}}})
+	drainStream(t, p, ChatRequest{SessionID: "web:abc", Messages: []Message{{Role: "user", Content: "again"}}})
+
+	if len(captures) != 2 {
+		t.Fatalf("captured %d requests, want 2", len(captures))
+	}
+	for i, c := range captures {
+		if !strings.HasPrefix(c.ua, "nanosec/dev-ed53dc9 (") {
+			t.Errorf("request %d: user agent = %q", i, c.ua)
+		}
+		if c.session != "web:abc" {
+			t.Errorf("request %d: session = %q, want web:abc", i, c.session)
+		}
+		if c.requestID == "" || !labelShape.MatchString(c.requestID) {
+			t.Errorf("request %d: request id = %q", i, c.requestID)
+		}
+	}
+	if captures[0].session != captures[1].session {
+		t.Errorf("session changed between calls: %q != %q", captures[0].session, captures[1].session)
+	}
+	if captures[0].requestID == captures[1].requestID {
+		t.Errorf("request id repeated: %q", captures[0].requestID)
+	}
+	// AC-29: labels are headers, never body fields.
+	for _, key := range []string{"session_id", "parent_session_id", "client_request_id"} {
+		if strings.Contains(captures[0].body, `"`+key+`"`) {
+			t.Errorf("request body carries %q: %s", key, captures[0].body)
+		}
+	}
+}
+
+// TestOpenAI_ParentOnlyWhenSet pins both sides of the parent header: absent for
+// a main-conversation call, present verbatim for a delegated one.
+func TestOpenAI_ParentOnlyWhenSet(t *testing.T) {
+	var captures []labelCapture
+	srv := serveStream(t, &captures)
+	p := NewOpenAI("test-key", srv.URL, "test-model", 5*time.Second)
+
+	drainStream(t, p, ChatRequest{SessionID: "web:abc", Messages: []Message{{Role: "user", Content: "hi"}}})
+	drainStream(t, p, ChatRequest{SessionID: "sub:child", ParentSessionID: "web:abc", Messages: []Message{{Role: "user", Content: "hi"}}})
+
+	if captures[0].parentSet {
+		t.Errorf("main conversation carried a parent header: %q", captures[0].parent)
+	}
+	if !captures[1].parentSet || captures[1].parent != "web:abc" {
+		t.Errorf("subagent parent header = %q (set=%v), want web:abc", captures[1].parent, captures[1].parentSet)
 	}
 }

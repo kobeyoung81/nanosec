@@ -196,3 +196,38 @@ func TestMaybeTitle_DefaultWindowIsTen(t *testing.T) {
 		}
 	}
 }
+
+// TestMaybeTitle_SessionValueStable pins the title session value: the same
+// conversation keeps the same title namespace across generations, and it is
+// namespaced apart from the main conversation.
+func TestMaybeTitle_SessionValueStable(t *testing.T) {
+	a, mock, store := newTitleTestAgent(t, 2)
+	sess := store.GetOrCreate("t:1")
+	sess.AddMessage(provider.Message{Role: "user", Content: "hello world"})
+	sess.AddMessage(provider.Message{Role: "assistant", Content: "hi"})
+
+	a.maybeTitle(context.Background(), sess)
+	if len(mock.Calls) != 1 {
+		t.Fatalf("first title call: captured %d calls, want 1", len(mock.Calls))
+	}
+	first := mock.Calls[0].SessionID
+	if !strings.HasPrefix(first, "t:1:") {
+		t.Fatalf("title session = %q, want the conversation namespace with a suffix", first)
+	}
+
+	// Force a second generation: the trigger is message growth since the last
+	// title, and the value must not move.
+	sess.AddMessage(provider.Message{Role: "user", Content: "more"})
+	sess.AddMessage(provider.Message{Role: "assistant", Content: "ok"})
+	sess.SetMeta(titleCountMetaKey, "0")
+	a.maybeTitle(context.Background(), sess)
+	if len(mock.Calls) != 2 {
+		t.Fatalf("second title call: captured %d calls, want 2", len(mock.Calls))
+	}
+	if got := mock.Calls[1].SessionID; got != first {
+		t.Fatalf("title session changed: %q != %q", got, first)
+	}
+	if got := mock.Calls[1].ParentSessionID; got != "" {
+		t.Fatalf("title call carries a parent session %q", got)
+	}
+}

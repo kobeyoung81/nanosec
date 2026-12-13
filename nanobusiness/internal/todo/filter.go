@@ -86,6 +86,10 @@ type Item struct {
 	Deleted         bool
 	BatchID         string
 	TriageOpen      bool
+	// TriageRequested means somebody asked for triage at least once. The triage
+	// view reads this, not TriageOpen: whether the request is still unanswered
+	// is a different fact (AC-34, "与状态无关").
+	TriageRequested bool
 	TransferState   string // "", "pending", "accepted", "returned"
 	TransferFromOrg string
 	TransferFromBU  string
@@ -120,7 +124,7 @@ func Match(it Item, f Filter) bool {
 			return false
 		}
 	case ViewTriage:
-		if it.OrgID != f.OrgID || it.BUID != f.BUID || !it.TriageOpen || it.Deleted {
+		if it.OrgID != f.OrgID || it.BUID != f.BUID || !it.TriageRequested || it.Deleted {
 			return false
 		}
 	default:

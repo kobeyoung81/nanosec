@@ -374,7 +374,9 @@ func todoFilterDoc(f todo.Filter) bson.M {
 		}
 	case todo.ViewTriage:
 		q["org_id"], q["bu_id"] = f.OrgID, f.BUID
-		q["triage.open"] = true
+		// "Was triage asked for", not "is the request still unanswered": a row
+		// remains in this view after somebody confirms triage (AC-34).
+		q["triage.requested_by"] = bson.M{"$exists": true, "$ne": ""}
 	default:
 		q["org_id"], q["bu_id"] = f.OrgID, f.BUID
 	}
@@ -431,6 +433,7 @@ func todoItem(t store.Todo) todo.Item {
 	}
 	if t.Triage != nil {
 		it.TriageOpen = t.Triage.Open
+		it.TriageRequested = t.Triage != nil && t.Triage.RequestedBy != ""
 	}
 	if t.Transfer != nil {
 		it.TransferState = t.Transfer.State

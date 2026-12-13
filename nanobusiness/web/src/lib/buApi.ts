@@ -7,6 +7,7 @@
 // what keeps a passing visual check from hiding an unwired panel.
 
 import { authorizedFetch } from './fetch'
+import { withTaskKeys, type RawInstanceTask } from './instanceTasks'
 import {
   verdictField, verdictFor, verdictRows, verdictTargets, type AssetAccess, type Verdict,
 } from './assetVerdict'
@@ -963,7 +964,11 @@ export const buApi = {
 
   async instance(id: string): Promise<InstanceData> {
     if (fixturesEnabled()) fixtureOnly()
-    return call<InstanceData>(`/workflows/${encodeURIComponent(id)}`)
+    // The API calls the key `task_key`; the panel reads `key`. Normalising here
+    // keeps every consumer (chips, title lookup, history table) on one shape
+    // (AC-44).
+    const data = await call<InstanceData & { tasks?: RawInstanceTask[] }>(`/workflows/${encodeURIComponent(id)}`)
+    return { ...data, tasks: withTaskKeys(data?.tasks) }
   },
 
   async approvals(id: string): Promise<ApprovalRow[]> {

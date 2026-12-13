@@ -23,4 +23,19 @@ describe('workbench partition mounting', () => {
     expect(source).toMatch(/data-partition-detail="run"\s*\n\s*className=\{[^}]*'hidden'/)
     expect(source).not.toMatch(/\?\s*todoDetail\s*:\s*runDetail/)
   })
+
+  it('renders each detail pane child unconditionally', () => {
+    // A `{state.partition === 'run' ? runDetail : null}` inside the wrapper
+    // would keep the hidden class and still unmount the child, which is the
+    // defect this batch fixed (review N4).
+    for (const [attr, child] of [
+      ['data-partition-detail="todo"', '{todoDetail}'],
+      ['data-partition-detail="run"', '{runDetail}'],
+    ]) {
+      const start = source.indexOf(attr)
+      const openEnd = source.indexOf('>', source.indexOf('className', start))
+      const close = source.indexOf('</div>', openEnd)
+      expect(source.slice(openEnd + 1, close).trim()).toBe(child)
+    }
+  })
 })

@@ -10,8 +10,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/kobeyoung81/nanosec/nanoprotocol"
 	"github.com/kobeyoung81/nanosec/nanoagent/internal/provider"
+	"github.com/kobeyoung81/nanosec/nanoprotocol"
 )
 
 // maxParallelCalls bounds one batch. The loop runs the calls of an assistant

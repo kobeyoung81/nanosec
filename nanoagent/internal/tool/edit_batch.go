@@ -468,9 +468,13 @@ func renderFailure(req editRequest, out []editOutcome, first *editFailure) error
 		}
 	}
 	// Entries that never reached validation (a malformed entry stops parsing)
-	// still have to appear as "not applied".
+	// still have to appear as "not applied" — and the one that stopped parsing
+	// still counts as a failure, even though it has no outcome.
 	if missing := req.count - len(out); missing > 0 {
 		notApplied += missing
+	}
+	if _, represented := byIndex[first.index]; !represented {
+		failed++
 	}
 
 	var b strings.Builder

@@ -4,6 +4,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 // A 40-byte probe line. Long enough that changing one byte costs at most three
@@ -231,5 +232,50 @@ func TestClosestLines_ShortAnchor(t *testing.T) {
 	cands := closestLines(content, "z", 1)
 	if len(cands) != 1 || cands[0].line != 3 {
 		t.Fatalf("candidates = %v, want line 3", cands)
+	}
+}
+
+// TestClosestLines_LongLineTruncated keeps one runaway line from spending the
+// whole result budget: the echo is cut and marked, the line number survives.
+func TestClosestLines_LongLineTruncated(t *testing.T) {
+	long := strings.Repeat("a", candidateTextLimit+50)
+	cands := closestLines(long+"\ntail", strings.Repeat("a", 40), 1)
+	if len(cands) != 1 {
+		t.Fatalf("got %d candidates, want 1", len(cands))
+	}
+	if len(cands[0].text) > candidateTextLimit+len("…") {
+		t.Errorf("echoed %d bytes, want at most %d", len(cands[0].text), candidateTextLimit+len("…"))
+	}
+	if !strings.HasSuffix(cands[0].text, "…") {
+		t.Errorf("truncated echo lacks the marker: %q", cands[0].text)
+	}
+}
+
+// TestClosestLines_CJKStaysValidUTF8 pins the cut to a rune boundary: CJK text
+// is three bytes per character, so a byte-count cut lands mid-character.
+func TestClosestLines_CJKStaysValidUTF8(t *testing.T) {
+	line := strings.Repeat("中", candidateTextLimit)
+	cands := closestLines(line, "中中中", 1)
+	if len(cands) != 1 {
+		t.Fatalf("got %d candidates, want 1", len(cands))
+	}
+	if !utf8.ValidString(cands[0].text) {
+		t.Errorf("the echoed line is not valid UTF-8: %q", cands[0].text)
+	}
+}
+
+// TestClosestLines_MultiLineAnchorUsesFirstNonEmptyLine pins the probe: a
+// multi-line anchor that starts with a blank line is still compared by a line
+// that has content.
+func TestClosestLines_MultiLineAnchorUsesFirstNonEmptyLine(t *testing.T) {
+	cands := closestLines("###\nabcxyz\n###", "\nabcxyz\nmore", 1)
+	if len(cands) != 1 || cands[0].line != 2 {
+		t.Fatalf("candidates = %v, want line 2", cands)
+	}
+}
+
+func TestLineOfClampsNegative(t *testing.T) {
+	if got := lineOf(lineIndex("a\nb"), -1); got != 1 {
+		t.Errorf("lineOf(-1) = %d, want 1", got)
 	}
 }

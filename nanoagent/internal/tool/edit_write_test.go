@@ -290,3 +290,44 @@ func TestAtomicReplace_ErrorKeepsOriginal(t *testing.T) {
 		t.Errorf("directory has %v, want only keep.txt", names)
 	}
 }
+
+// TestCommitFiles_StopsAtTheFirstFailure pins the write stage's contract: the
+// files before the failure keep their new content, the one that failed and
+// everything after it do not. There is no rollback and no later attempt.
+func TestCommitFiles_StopsAtTheFirstFailure(t *testing.T) {
+	requireMutableDir(t)
+	first, second, third := t.TempDir(), t.TempDir(), t.TempDir()
+	a := editFixture(t, first, "a.txt", "old-a", 0o644)
+	b := editFixture(t, second, "b.txt", "old-b", 0o644)
+	c := editFixture(t, third, "c.txt", "old-c", 0o644)
+
+	files := []*targetFile{
+		{requested: "a.txt", resolved: a, mode: 0o644, content: "new-a"},
+		{requested: "b.txt", resolved: b, mode: 0o644, content: "new-b"},
+		{requested: "c.txt", resolved: c, mode: 0o644, content: "new-c"},
+	}
+	if err := os.Chmod(second, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.Chmod(second, 0o755) }()
+
+	fails := commitFiles(files)
+	if len(fails) != 3 {
+		t.Fatalf("got %d outcomes, want one per file", len(fails))
+	}
+	if fails[0] != nil {
+		t.Errorf("the first file failed: %+v", fails[0])
+	}
+	if fails[1] == nil {
+		t.Error("the file in the read-only directory reported success")
+	}
+	if got := readFixture(t, a); got != "new-a" {
+		t.Errorf("a.txt = %q, want the new content", got)
+	}
+	if got := readFixture(t, b); got != "old-b" {
+		t.Errorf("b.txt = %q, want the old content", got)
+	}
+	if got := readFixture(t, c); got != "old-c" {
+		t.Errorf("c.txt = %q, want the old content (the batch stopped at b.txt)", got)
+	}
+}

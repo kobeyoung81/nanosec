@@ -193,29 +193,6 @@
         }
       }
     },
-    "intentSpec": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "desired",
-        "acceptance",
-        "evaluator"
-      ],
-      "properties": {
-        "desired": {
-          "type": "string"
-        },
-        "acceptance": {
-          "type": "string"
-        },
-        "evaluator": {
-          "type": "string"
-        },
-        "horizon": {
-          "type": "string"
-        }
-      }
-    },
     "joinSpec": {
       "type": "object",
       "additionalProperties": false,
@@ -241,8 +218,7 @@
       "additionalProperties": false,
       "required": [
         "id",
-        "grant",
-        "intent"
+        "grant"
       ],
       "properties": {
         "id": {
@@ -274,12 +250,6 @@
         "rework_limit": {
           "type": "integer",
           "minimum": 0
-        },
-        "intent": {
-          "type": [
-            "string",
-            "object"
-          ]
         },
         "commitment": {
           "type": "object"
@@ -365,7 +335,6 @@
         "id",
         "name",
         "description",
-        "intent",
         "tasks",
         "transitions"
       ],
@@ -378,9 +347,6 @@
         },
         "description": {
           "type": "string"
-        },
-        "intent": {
-          "$ref": "#/$defs/intentSpec"
         },
         "assets": {
           "type": "array",
@@ -460,27 +426,6 @@
           "items": {
             "$ref": "#/$defs/workflowSpec"
           }
-        },
-        "delivery": {
-          "$ref": "#/$defs/deliverySpec"
-        }
-      }
-    },
-    "deliverySpec": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "branch_pattern": {
-          "type": "string"
-        },
-        "gate_keys": {
-          "type": "object",
-          "additionalProperties": {
-            "type": "string"
-          }
-        },
-        "gate_required": {
-          "$ref": "#/$defs/stringArray"
         }
       }
     },

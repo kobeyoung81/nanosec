@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"sync"
 	"time"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
@@ -49,12 +48,8 @@ type Service struct {
 	// WorkLease is the effective silence window; zero means defaultWorkLease.
 	WorkLease time.Duration
 
-	// Heads resolves a branch head for gate reports; nil means git ls-remote.
-	Heads     HeadResolver
-	headsOnce sync.Once
 	// bodyFn replaces the revision lookup in unit tests; nil reads the database.
 	bodyFn func(ctx context.Context, workflowID, asset string) (content, producedBy string, ok bool)
-	heads  HeadResolver
 	// rows replaces the three role-binding operations a rename needs; nil uses
 	// the database. A unit test injects a map so the migration order is provable.
 	rows roleRows
@@ -85,19 +80,6 @@ type seams struct {
 	// the MCP tools project it, and that projection is what AC-12 pins.
 	AssetBindings func(ctx context.Context, orgID, buID string) ([]spec.AssetBinding, error)
 	Aliases       func(ctx context.Context, orgID, buID string) (map[string]store.RoleAlias, error)
-}
-
-// headResolver returns the configured resolver or the git one, built once.
-func (s *Service) headResolver() HeadResolver {
-	if s.Heads != nil {
-		return s.Heads
-	}
-	s.headsOnce.Do(func() {
-		if s.heads == nil {
-			s.heads = NewGitHeads()
-		}
-	})
-	return s.heads
 }
 
 // New builds a service over a database.

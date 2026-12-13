@@ -9,13 +9,11 @@
 package spec
 
 import (
-	"bytes"
 	"encoding/json"
 	"strings"
 )
 
-// BusinessUnit is one container document. The eight fields are the definition's
-// own; Delivery is the optional ninth, a project's delivery convention.
+// BusinessUnit is one container document: the eight fields of the definition.
 type BusinessUnit struct {
 	ID          string      `json:"id"`
 	Name        string      `json:"name"`
@@ -25,10 +23,6 @@ type BusinessUnit struct {
 	Roles       []Role      `json:"roles"`
 	Assets      []Asset     `json:"assets"`
 	Workflows   []Workflow  `json:"workflows"`
-	// Delivery is optional: a unit that declares nothing keeps the platform
-	// default, which is byte-identical to what the engine wrote before this
-	// field existed.
-	Delivery *Delivery `json:"delivery,omitempty"`
 }
 
 // Parameter is a value the importer fills per organization.
@@ -93,58 +87,10 @@ type Workflow struct {
 	ID          string       `json:"id"`
 	Name        string       `json:"name"`
 	Description string       `json:"description"`
-	Intent      Intent       `json:"intent"`
 	Parameters  []Parameter  `json:"parameters,omitempty"`
 	Assets      []Asset      `json:"assets,omitempty"`
 	Tasks       []Task       `json:"tasks"`
 	Transitions []Transition `json:"transitions"`
-}
-
-// Intent accepts both shapes found in the wild: the evaluator object the spec
-// asks for, and the sentence the shipped example still carries.
-type Intent struct {
-	Text       string
-	Desired    string
-	Acceptance string
-	Evaluator  string
-	Horizon    string
-	Params     map[string]any
-}
-
-// UnmarshalJSON reads a string as Text, or an object as the evaluator form.
-func (in *Intent) UnmarshalJSON(b []byte) error {
-	b = bytes.TrimSpace(b)
-	if len(b) == 0 || bytes.Equal(b, []byte("null")) {
-		return nil
-	}
-	if b[0] == '"' {
-		return json.Unmarshal(b, &in.Text)
-	}
-	var obj struct {
-		Desired    string         `json:"desired"`
-		Acceptance string         `json:"acceptance"`
-		Evaluator  string         `json:"evaluator"`
-		Horizon    string         `json:"horizon"`
-		Params     map[string]any `json:"params"`
-	}
-	if err := json.Unmarshal(b, &obj); err != nil {
-		return err
-	}
-	in.Desired, in.Acceptance, in.Evaluator, in.Horizon = obj.Desired, obj.Acceptance, obj.Evaluator, obj.Horizon
-	in.Params = obj.Params
-	return nil
-}
-
-// MarshalJSON round-trips whichever shape was read.
-func (in Intent) MarshalJSON() ([]byte, error) {
-	if in.Text != "" && in.Desired == "" && in.Acceptance == "" && in.Evaluator == "" {
-		return json.Marshal(in.Text)
-	}
-	return json.Marshal(map[string]any{
-		"desired": in.Desired, "acceptance": in.Acceptance,
-		"evaluator": in.Evaluator, "horizon": in.Horizon,
-		"params": in.Params,
-	})
 }
 
 // Task is the only node kind. `preset` pre-fills a form; it never decides
@@ -156,7 +102,6 @@ type Task struct {
 	Prompt      string     `json:"prompt,omitempty"`
 	Preset      string     `json:"preset,omitempty"`
 	Grant       string     `json:"grant"`
-	Intent      Intent     `json:"intent"`
 	Commitment  *Commit    `json:"commitment,omitempty"`
 	Reads       []AssetRef `json:"reads,omitempty"`
 	Writes      []AssetRef `json:"writes,omitempty"`

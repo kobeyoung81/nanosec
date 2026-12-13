@@ -87,7 +87,6 @@ func Validate(raw []byte) (*Report, error) {
 	}
 
 	add("S-1", Block, checkShape(topKeys, buKeys), "只允许 business_unit 一个顶层键；八个必填字段齐全，可选 delivery")
-	add("S-2", Block, checkIntentPresence(doc.BusinessUnit), "每个任务都要有 intent；每条流程要有 desired 或 acceptance")
 	add("B-1", Block, checkContainer(doc.BusinessUnit), "流程 id、角色 id 唯一；scope 只能是 unit/workflow/task")
 	add("B-2", Block, checkResolve(doc.BusinessUnit), "grant 必须解析到角色；reads/writes 必须指向已声明资产")
 	add("B-3", Block, checkInstanceFields(doc.BusinessUnit), "定义只写语义：locator 与 format 属于资产绑定；交付规则只声明键名与分支模式")

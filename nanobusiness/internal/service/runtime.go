@@ -486,7 +486,6 @@ func (s *Service) Start(ctx context.Context, orgID, buID, workflowID, actor stri
 		ID: newID("wf"), OrgID: orgID, BUID: buID, WorkflowID: workflowID,
 		VersionID: version.ID, State: "running", CreatedBy: actor, StartedAt: now,
 		IdempotencyKey: idem, Parameters: params, AssetBindings: effective,
-		Delivery: buDoc.BusinessUnit.Delivery,
 	}
 	if _, err := s.DB.Collection("bu_workflows").InsertOne(ctx, wfdoc); err != nil {
 		return nil, err
@@ -603,32 +602,6 @@ func (s *Service) RetryWorkflow(ctx context.Context, orgID, id, actor, idem stri
 	}
 	res.Workflow.RetryOf = id
 	return res, nil
-}
-
-// Reevaluate re-runs the goal decision on a blocked instance. It is the way out
-// of a not_met verdict: the evidence changed, so the same question is asked
-// again. A met answer completes the instance; anything else stays blocked.
-func (s *Service) Reevaluate(ctx context.Context, orgID, id, actor string) (*StartResult, error) {
-	wf, ok := s.Store.LoadWorkflow(id)
-	if !ok || wf.OrgID != orgID {
-		return nil, ErrNotFound
-	}
-	if wf.State != "blocked" {
-		return nil, fmt.Errorf("%w: instance is %s", ErrConflict, wf.State)
-	}
-	wfSpec, err := s.workflowSpec(ctx, wf)
-	if err != nil {
-		return nil, err
-	}
-	verdict, reason := goalVerdict(wfSpec, newDBFacts(s, ctx, orgID, wf, wfSpec))
-	if verdict == engine.Met {
-		if err := s.completeWorkflow(ctx, orgID, wf); err != nil {
-			return nil, err
-		}
-	} else if _, err := s.emit(ctx, orgID, wf, "intent."+string(verdict), "", "", reason, actor); err != nil {
-		return nil, err
-	}
-	return s.Instance(ctx, orgID, id)
 }
 
 // Instance loads one instance with its tasks in definition order.
@@ -905,7 +878,6 @@ func (s *Service) TaskDetail(ctx context.Context, orgID, taskID string) (*TaskRe
 		res.TaskSpec = def
 		res.Next = nextOutcomes(wfSpec, t.Key)
 		if facts, ferr := s.factsFor(ctx, wf); ferr == nil {
-			facts.Gate = s.gateFindings(ctx, wf, wfSpec)
 			res.Reason = ReasonFor(t, def, wfSpec, facts, s.Now())
 		}
 	}
@@ -993,11 +965,6 @@ func (s *Service) SubmitTask(ctx context.Context, orgID, taskID, actor, outcome 
 		return nil, fmt.Errorf("%w: %s", ErrBadOutcome, outcome)
 	}
 	if err := s.checkWrites(wf, def, assets); err != nil {
-		return nil, err
-	}
-	// A gate report is judged here, before the fallback below writes a revision
-	// for an asset nobody delivered: a rejected report must not bump the number.
-	if err := s.checkGates(ctx, wf, def); err != nil {
 		return nil, err
 	}
 	for _, asset := range assets {
@@ -1646,27 +1613,8 @@ func (s *Service) completeWorkflow(ctx context.Context, orgID string, wf *store.
 	if cur.State == "completed" {
 		return nil
 	}
-	// Decision point 6. A definition that names an evaluator may only end when
-	// that evaluator says met; anything else keeps the instance blocked, so the
-	// ledger still shows why it did not finish. A definition with no evaluator
-	// leaves the judgement to a person and keeps its old behaviour.
-	if wfSpec, err := s.workflowSpec(ctx, cur); err == nil {
-		// A stale gate report blocks the ending before the workflow intent is
-		// even asked: an approval count cannot make a wrong commit right.
-		if reason, stale := s.blockOnStaleGates(ctx, cur, wfSpec); stale {
-			if _, err := s.emit(ctx, orgID, cur, "intent.not_met", "", "", reason, "engine"); err != nil {
-				return err
-			}
-			return s.refreshBlocked(ctx, cur)
-		}
-		verdict, reason := goalVerdict(wfSpec, newDBFacts(s, ctx, orgID, cur, wfSpec))
-		if verdict != engine.Met {
-			if _, err := s.emit(ctx, orgID, cur, "intent."+string(verdict), "", "", reason, "engine"); err != nil {
-				return err
-			}
-			return s.refreshBlocked(ctx, cur)
-		}
-	}
+	// The graph is the goal: reaching $end means every approval the definition
+	// asked for already happened. There is no second judgement here.
 	if err := s.Store.CompleteWorkflow(wf.ID); err != nil && !errors.Is(err, store.ErrConflict) {
 		return err
 	}
@@ -1715,6 +1663,11 @@ func (s *Service) checkWrites(wf *store.Workflow, def *spec.Task, provided []str
 		given[a] = true
 	}
 	for _, want := range def.Writes {
+		// A write marked required:false is allowed to be absent: the task still
+		// promises the slot, but not a delivery in it.
+		if want.Required != nil && !*want.Required {
+			continue
+		}
 		if !given[want.Asset] {
 			return fmt.Errorf("%w: %s", ErrMissingWrite, want.Asset)
 		}

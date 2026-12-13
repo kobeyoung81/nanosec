@@ -21,10 +21,10 @@ func baseDoc() Document {
 		},
 		Workflows: []Workflow{
 			{
-				ID: "W1", Name: "一", Description: "一", Intent: Intent{Text: "完成一"},
+				ID: "W1", Name: "一", Description: "一",
 				Tasks: []Task{{
 					ID: "T1", Title: "做事", Preset: "execute", Grant: "role:r",
-					Intent: Intent{Text: "做完"}, Writes: []AssetRef{{Asset: "a"}},
+					Writes: []AssetRef{{Asset: "a"}},
 				}},
 				Transitions: []Transition{
 					{ID: "x1", On: EventPattern{Type: "workflow.started"}, Activate: "T1"},
@@ -32,10 +32,10 @@ func baseDoc() Document {
 				},
 			},
 			{
-				ID: "W2", Name: "二", Description: "二", Intent: Intent{Text: "完成二"},
+				ID: "W2", Name: "二", Description: "二",
 				Tasks: []Task{{
 					ID: "T2", Title: "做事", Preset: "execute", Grant: "role:r",
-					Intent: Intent{Text: "做完"}, Writes: []AssetRef{{Asset: "b"}},
+					Writes: []AssetRef{{Asset: "b"}},
 				}},
 				Transitions: []Transition{
 					{ID: "y1", On: EventPattern{Type: "workflow.started"}, Activate: "T2"},
@@ -75,8 +75,8 @@ func validateDoc(t *testing.T, d Document) *Report {
 	if err != nil {
 		t.Fatalf("validate: %v", err)
 	}
-	if len(rep.Checks) != 17 {
-		t.Fatalf("want 17 checks, got %d", len(rep.Checks))
+	if len(rep.Checks) != 16 {
+		t.Fatalf("want 16 checks, got %d", len(rep.Checks))
 	}
 	return rep
 }
@@ -165,7 +165,7 @@ func TestChecks_EachCheckCatchesItsOwnCase(t *testing.T) {
 	t.Run("W-2 unreachable task", func(t *testing.T) {
 		d := clone(baseDoc())
 		w := &d.BusinessUnit.Workflows[0]
-		w.Tasks = append(w.Tasks, Task{ID: "Z", Grant: "role:r", Intent: Intent{Text: "孤岛"}})
+		w.Tasks = append(w.Tasks, Task{ID: "Z", Grant: "role:r"})
 		w.Transitions = append(w.Transitions, Transition{ID: "z1", On: EventPattern{Type: "task.completed", Node: "NOPE"}, Activate: "Z"})
 		mustFail(t, validateDoc(t, d), "W-2")
 	})
@@ -191,7 +191,7 @@ func TestChecks_EachCheckCatchesItsOwnCase(t *testing.T) {
 		w.Assets = []Asset{{ID: "w", Name: "W", Description: "produced, never read", Scope: "workflow"}}
 		w.Tasks[0].Writes = append(w.Tasks[0].Writes, AssetRef{Asset: "w"})
 		// T1 must have a successor, otherwise its output is a final deliverable.
-		w.Tasks = append(w.Tasks, Task{ID: "T9", Title: "收尾", Preset: "execute", Grant: "role:r", Intent: Intent{Text: "收尾"}})
+		w.Tasks = append(w.Tasks, Task{ID: "T9", Title: "收尾", Preset: "execute", Grant: "role:r"})
 		w.Transitions = append(w.Transitions,
 			Transition{ID: "x3", On: EventPattern{Type: "task.completed", Node: "T1", Outcome: "done"}, Activate: "T9"},
 			Transition{ID: "x4", On: EventPattern{Type: "task.completed", Node: "T9", Outcome: "done"}, Activate: End},
@@ -200,13 +200,6 @@ func TestChecks_EachCheckCatchesItsOwnCase(t *testing.T) {
 		if c.Level != Warn {
 			t.Fatalf("W-5 must be a warning, got %s", c.Level)
 		}
-	})
-
-	t.Run("W-6 evaluator is the executor", func(t *testing.T) {
-		d := clone(baseDoc())
-		task := &d.BusinessUnit.Workflows[0].Tasks[0]
-		task.Intent = Intent{Text: "做完", Evaluator: "role:r"}
-		mustFail(t, validateDoc(t, d), "W-6")
 	})
 
 	t.Run("C-1 unknown call target", func(t *testing.T) {
@@ -344,7 +337,7 @@ func TestChecks_W5OnlyLooksAtProducedFlowAssets(t *testing.T) {
 	w.Tasks[0].Writes = append(w.Tasks[0].Writes, AssetRef{Asset: "ledger"})
 	// A unit record is written by a task that still has a successor; a terminal
 	// writer is exempt for a different reason.
-	w.Tasks = append(w.Tasks, Task{ID: "T9", Title: "收尾", Preset: "execute", Grant: "role:r", Intent: Intent{Text: "收尾"}})
+	w.Tasks = append(w.Tasks, Task{ID: "T9", Title: "收尾", Preset: "execute", Grant: "role:r"})
 	w.Transitions = append(w.Transitions,
 		Transition{ID: "x3", On: EventPattern{Type: "task.completed", Node: "T1", Outcome: "done"}, Activate: "T9"},
 		Transition{ID: "x4", On: EventPattern{Type: "task.completed", Node: "T9", Outcome: "done"}, Activate: End},
@@ -381,35 +374,5 @@ func TestChecks_MissingStartTransition(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("W-2 must name the workflow without a start, got %v", c.IDs)
-	}
-}
-
-// S-2 closes the gap the schema left open: JSON Schema said intent was
-// required, but the runtime never read the schema, so a task could be shipped
-// with no acceptance at all and still pass every other check.
-func TestChecks_S2RequiresTaskIntent(t *testing.T) {
-	d := baseDoc()
-	d.BusinessUnit.Workflows[0].Tasks[0].Intent = Intent{}
-	c := mustFail(t, validateDoc(t, d), "S-2")
-	if len(c.IDs) != 1 || c.IDs[0] != "T1" {
-		t.Fatalf("S-2 must name the task with no intent, got %v", c.IDs)
-	}
-	if c.Level != Block {
-		t.Fatalf("S-2 must block, got %s", c.Level)
-	}
-}
-
-func TestChecks_S2RequiresWorkflowIntent(t *testing.T) {
-	d := baseDoc()
-	d.BusinessUnit.Workflows[1].Intent = Intent{}
-	c := mustFail(t, validateDoc(t, d), "S-2")
-	found := false
-	for _, id := range c.IDs {
-		if id == "W2" {
-			found = true
-		}
-	}
-	if !found {
-		t.Fatalf("S-2 must name the workflow with no intent, got %v", c.IDs)
 	}
 }

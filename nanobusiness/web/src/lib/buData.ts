@@ -158,7 +158,7 @@ export type ApiSpec = {
         preset?: string
         intent?: string | { desired?: string }
         reads?: { asset: string; revision?: number }[]
-        writes?: { asset: string }[]
+        writes?: { asset: string; required?: boolean }[]
       }[]
       transitions?: { id?: string; on?: { type?: string; node?: string; outcome?: string }; activate?: string; from?: string; to?: string; condition?: string }[]
     }[]
@@ -236,7 +236,7 @@ export type ApiTaskDetail = {
     preset?: string
     intent?: string | { desired?: string }
     reads?: { asset: string; revision?: number }[]
-    writes?: { asset: string }[]
+    writes?: { asset: string; required?: boolean }[]
     rework_limit?: number
   }
   asset_views?: AssetView[]
@@ -259,19 +259,18 @@ export type TaskView = {
   leaseUntil?: string
   block?: BlockReason
   reads: { asset: string; state: string; note: string; revision?: number; latest?: number; locator?: Locator }[]
-  writes: { asset: string; state: string; note: string; revision?: number; locator?: Locator; produced?: boolean; budget?: AssetBudget }[]
+  writes: { asset: string; state: string; note: string; revision?: number; locator?: Locator; produced?: boolean; budget?: AssetBudget; required?: boolean }[]
   dispatchAttempts: number
   /** The deployment's receipt window, seconds; the server sends it with the
    *  detail so the hint never hard-codes five minutes again. */
   ackWindowSeconds: number
-  condition: string
   description: string
   preset?: string
   agentView: string
 }
 
 export type TimelineRow = { actor: string; at: string; text: string; payload: string }
-export type DefinitionTask = { key: string; title: string; role: string; output: string; state: string; intent: string }
+export type DefinitionTask = { key: string; title: string; role: string; output: string; state: string }
 export type DefinitionTransition = { id: string; from: string; to: string; condition: string; gate: string }
 
 /** The seventeen checks, in card order; the service sends the ids and outcome. */
@@ -415,12 +414,6 @@ export function toInboxRows(tasks: ApiInboxTask[], now: Date): InboxRow[] {
   return (tasks ?? []).map((t) => toInboxRow(t, now))
 }
 
-function intentText(intent: string | { desired?: string } | undefined): string {
-  if (!intent) return '—'
-  if (typeof intent === 'string') return intent
-  return intent.desired || '—'
-}
-
 /** brakeAttribution answers who sent the task back last, and when. A task waiting
  *  for a person because of the rework cap carries its own author; without that
  *  the newest round's author is the previous bounce (a braked bounce appends no
@@ -457,14 +450,16 @@ export function toTaskView(detail: ApiTaskDetail): TaskView {
   })
   const writes = (s?.writes ?? []).map((w) => {
     const v = views.get(w.asset)
+    const required = w.required !== false
     return {
       asset: w.asset,
       state: v ? 'filled' : 'empty',
-      note: v ? `第 ${v.revision} 版` : '提交时必交',
+      note: v ? `第 ${v.revision} 版` : (required ? '必交' : '可选'),
       revision: v?.revision,
       locator: v?.locator,
       budget: v?.budget,
       produced: Boolean(v && v.task === detail.task.id),
+      required,
     }
   })
   const rounds = detail.task.rounds ?? []
@@ -503,7 +498,6 @@ export function toTaskView(detail: ApiTaskDetail): TaskView {
     block: detail.reason,
     reads,
     writes,
-    condition: intentText(s?.intent),
     description: s?.description || '',
     preset: s?.preset || '',
     agentView: [
@@ -613,7 +607,6 @@ export function toDefinition(spec: ApiSpec | undefined): {
         role: roleNames[(t.grant ?? '').replace(/^role:/, '')] || (t.grant ?? '').replace(/^role:/, '') || '—',
         output: (t.writes ?? []).map((w) => w.asset).join(', ') || '—',
         state: t.preset || '—',
-        intent: intentText(t.intent),
       })
     }
     for (const [i, tr] of (wf.transitions ?? []).entries()) {

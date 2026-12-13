@@ -40,7 +40,6 @@ type PatchOp struct {
 	// To is role.rename's new id. A rename is its own op because it also moves
 	// what no other op may touch: the bindings.
 	To          string          `json:"to,omitempty"`
-	Delivery    json.RawMessage `json:"delivery,omitempty"`
 	Parameter   json.RawMessage `json:"parameter,omitempty"`
 	ParameterID string          `json:"parameter_id,omitempty"`
 }
@@ -230,22 +229,6 @@ func applyOne(bu map[string]any, op PatchOp) error {
 			// far from here.
 			return fmt.Errorf("role %q is still referenced by %s", from, ref)
 		}
-		return nil
-
-	case "delivery.set":
-		if len(op.Delivery) == 0 || strings.TrimSpace(string(op.Delivery)) == "null" {
-			delete(bu, "delivery")
-			return nil
-		}
-		var block map[string]any
-		if err := json.Unmarshal(op.Delivery, &block); err != nil {
-			return fmt.Errorf("delivery is not an object: %w", err)
-		}
-		if len(block) == 0 {
-			delete(bu, "delivery")
-			return nil
-		}
-		bu["delivery"] = block
 		return nil
 
 	case "parameter.upsert":

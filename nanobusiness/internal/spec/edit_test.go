@@ -302,21 +302,3 @@ func TestApply_KeepsFieldsTheGoTypesDoNotModel(t *testing.T) {
 }
 
 // The result must round-trip through the same decoder activation uses.
-func TestApply_ResultDecodes(t *testing.T) {
-	out, err := Apply([]byte(editDoc), []PatchOp{
-		{Kind: "task.upsert", Workflow: "flow", Task: raw(t, map[string]any{
-			"id": "T1", "grant": "role:dev", "intent": "approvals >= 1",
-		})},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	doc, err := Decode(out)
-	if err != nil {
-		t.Fatalf("decode: %v", err)
-	}
-	wf := doc.BusinessUnit.Workflows[0]
-	if wf.Tasks[0].Intent.Text != "approvals >= 1" {
-		t.Fatalf("intent did not survive: %+v", wf.Tasks[0].Intent)
-	}
-}

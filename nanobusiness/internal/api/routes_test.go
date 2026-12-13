@@ -14,8 +14,8 @@ import (
 // and the wrong method must be 405 rather than 404.
 func TestRoutes(t *testing.T) {
 	all := Routes()
-	if len(all) != 66 {
-		t.Fatalf("want 66 routes, got %d", len(all))
+	if len(all) != 65 {
+		t.Fatalf("want 65 routes, got %d", len(all))
 	}
 	h := New(config.Defaults(), metrics.New())
 

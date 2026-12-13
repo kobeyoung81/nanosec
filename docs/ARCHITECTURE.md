@@ -1183,18 +1183,15 @@ value reaches both dispatch and redispatch, and the reason sentences quote it).
 acts on an expired receipt runs every `NANOSEC_BUSINESS_TICK` (default `1s`), not
 on a constant, so a five-second window for a test is actually honoured.
 
-A `gate-report` is judged as evidence, not as a file: the body is inline JSON with
-`exit_code`, `commit` (40 lowercase hex) and `branch`; the branch must be the
-producing task's own `task/<workflow>-<task>` (a suffix is allowed, matching is
-case-insensitive), and a `pr`, when present, must resolve to the same commit
-(it is not demanded: no definition field declares one, and the engineer's
-container has no GitHub credential). Submission and workflow completion ask the
-repository for the branch head with `git ls-remote` (3s timeout, 30s cache); a head
-that moved refuses the submission (`gate_report_commit_mismatch`) or blocks the
-ending (`gate_report_stale`), and a branch that is gone is accepted on the review
-side because the squash merge deleted it. The image therefore ships `git`, and
-`/healthz`, MCP `initialize` and `nanobusiness version` all print the same build id
-from `internal/buildinfo`.
+The engine does not judge a delivery. It records what a task wrote and who
+submitted it; whether the evidence is any good is the reviewer's call, and the
+review tasks are where that judgement lives. A task completes when it submits
+and every output marked required has a revision; an instance completes when the
+graph reaches `$end`. There is no gate report, no branch-head lookup, no
+evaluator and no goal verdict in this module: `delivery`, `intent`, the five
+evaluators and the `/evaluate` endpoint were removed on 2026-12-13 because a
+form that both asks for evidence and grades it cannot be reused by a team whose
+delivery is not a git branch.
 
 ## 9. Revision History
 

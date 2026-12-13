@@ -376,9 +376,22 @@ export function TaskDetail({
             )}
           </div>
         </section>
-        <section data-task-block="condition" className="rounded-md border p-3">
-          <h3 className="text-xs font-semibold">{ctx.t('bu.task.condition')}</h3>
-          <p className="mt-1 text-sm">{t.condition || '—'}</p>
+        <section data-task-block="evidence" className="rounded-md border p-3">
+          <h3 className="text-xs font-semibold">
+            证据清单：必填 {t.writes.filter((w) => w.required !== false).length} / 已交{' '}
+            {t.writes.filter((w) => w.required !== false && w.state === 'filled').length} / 未交{' '}
+            {t.writes.filter((w) => w.required !== false && w.state !== 'filled').length}
+          </h3>
+          <ul className="mt-1 flex flex-col gap-0.5 text-xs">
+            {t.writes.map((w) => (
+              <li key={w.asset} data-evidence={w.asset} data-evidence-required={w.required !== false ? '1' : '0'}>
+                <span className="font-mono">{w.asset}</span>
+                <span className="text-muted-foreground">
+                  {' — '}{w.required !== false ? '必填' : '可选'} · {w.state === 'filled' ? w.note : '未交'}
+                </span>
+              </li>
+            ))}
+          </ul>
         </section>
       </div>
 

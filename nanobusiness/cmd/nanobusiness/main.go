@@ -194,14 +194,12 @@ func start(args []string) int {
 			return exitFailure
 		}
 		fmt.Print(engine.JSONL(events))
-		verdict, reason := loop.Intent()
 		done := loop.Completed()
 		b, _ := json.Marshal(map[string]any{
-			"workflow": wf.ID, "completed": done, "intent": verdict,
-			"reason": reason, "events": len(events),
+			"workflow": wf.ID, "completed": done, "events": len(events),
 		})
 		fmt.Println(string(b))
-		if !done || verdict != engine.Met {
+		if !done {
 			allMet = false
 		}
 	}
@@ -273,8 +271,8 @@ func replay(args []string) int {
 			fmt.Fprintf(os.Stderr, "run %d: %v\n", run, err)
 			return exitFailure
 		}
-		if v, reason := loop.Intent(); v != engine.Met {
-			fmt.Fprintf(os.Stderr, "run %d ended with %s (%s)\n", run, v, reason)
+		if !loop.Completed() {
+			fmt.Fprintf(os.Stderr, "run %d did not reach the end\n", run)
 			return exitFailure
 		}
 		sig := ledgerSignature(events)
@@ -515,10 +513,6 @@ func serve() int {
 		log.Warn("a silence window under 1m will mark tasks stalled in normal use",
 			"work_lease", cfg.WorkLease)
 	}
-	if !service.GitAvailable() {
-		log.Warn("gate: git unavailable, gate reports will block")
-	}
-
 	log.Info("business module starting",
 		"addr", cfg.Addr, "enabled", cfg.Enabled,
 		"tick", cfg.Tick, "workers", cfg.Workers,

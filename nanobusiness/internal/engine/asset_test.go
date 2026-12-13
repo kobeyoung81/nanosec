@@ -80,23 +80,8 @@ func TestAssets_FailedSubmitDoesNotCreateARevision(t *testing.T) {
 	loop := NewLoop(bu.Workflows[0])
 	loop.tasks["T1"].state = store.TaskInProgress
 	_ = loop.SubmitWith("T1", "cli", "done", nil, "")
-	if got := loop.Facts().AssetRevision("a"); got != 0 {
+	if got := loop.book.Revision("a"); got != 0 {
 		t.Fatalf("revision %d after a refused submit", got)
-	}
-}
-
-func TestAssets_IntentReadsTheBook(t *testing.T) {
-	bu := loadFixture(t, "minimal")
-	wf := bu.Workflows[0]
-	loop := NewLoop(wf)
-	if v, _ := loop.Intent(); v != NotMet {
-		t.Fatalf("before any write: %s", v)
-	}
-	if _, err := loop.Run("cli"); err != nil {
-		t.Fatal(err)
-	}
-	if v, reason := loop.Intent(); v != Met {
-		t.Fatalf("after the run: %s (%s)", v, reason)
 	}
 }
 

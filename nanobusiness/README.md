@@ -68,13 +68,12 @@ Design rules worth keeping: events are the only truth (append, then CAS, then
 mark applied); `unknown` never counts as met; writes always produce a new
 revision; a task with a `revise` inbound must use `join: any`.
 
-### Gate reports
+### Deliveries are recorded, not judged
 
-A `gate-report` body is inline JSON: `exit_code`, `commit` (40 lowercase hex),
-`branch` (`task/<workflow>-<task>`), and `pr` when the task writes a repo-bound
-asset. The service asks the repository for the branch head (`git ls-remote`, 3s
-timeout, 30s cache, image ships `git`) and refuses a submission whose report does
-not match it; a review task and the workflow ending read the same claim, where a
-deleted branch means "merged" and a moved head means `gate_report_stale`. The
-receipt window is `NANOSEC_BUSINESS_ACK_LEASE` (default `5m`). `/healthz`, MCP
-`initialize` and `nanobusiness version` print one build id from `internal/buildinfo`.
+The engine records what each task wrote and who submitted it. It does not read a
+report to decide whether the work is good: the review tasks do that, and the
+graph already says which approvals an instance needs before it can reach `$end`.
+A task completes when it submits and every output marked required has a
+revision; an optional output may stay empty. The receipt window is
+`NANOSEC_BUSINESS_ACK_LEASE` (default `5m`). `/healthz`, MCP `initialize` and
+`nanobusiness version` print one build id from `internal/buildinfo`.

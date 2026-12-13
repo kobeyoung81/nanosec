@@ -63,10 +63,6 @@ func briefSections(wf *store.Workflow, task *store.Task, def *spec.Task, upstrea
 		}
 		sections = append(sections, briefSection{Lines: []string{"要写：" + strings.Join(names, "、") + "（先 asset_put，再 task_submit）"}, Mandatory: true})
 	}
-	if text := intentText(def.Intent); text != "" {
-		sections = append(sections, briefSection{Lines: []string{"完成条件：" + text}, Mandatory: true})
-	}
-
 	// What this task is for, in the definition's own words. An empty prompt is
 	// the difference between "do the task" and "do it the way this project
 	// expects", which is exactly what a new agent has no way to know.
@@ -79,11 +75,6 @@ func briefSections(wf *store.Workflow, task *store.Task, def *spec.Task, upstrea
 	// space the mandatory sections after it need.
 	if m := strings.TrimSpace(manual); m != "" {
 		sections = append(sections, briefSection{Title: "角色手册", Lines: strings.Split(m, "\n"), Soft: true})
-	}
-
-	// How this project delivers. One line: the brief is not a second document.
-	if wf.Delivery != nil {
-		sections = append(sections, briefSection{Title: "交付要求", Mandatory: true, Lines: []string{deliveryLine(wf.Delivery)}})
 	}
 
 	// What each upstream delivery says to its consumer. Without this the agent
@@ -240,22 +231,6 @@ func renderRedispatchNote(wf *store.Workflow, task *store.Task, def *spec.Task, 
 			cut--
 		}
 		out = out[:cut] + "…"
-	}
-	return out
-}
-
-// deliveryLine renders a unit's delivery convention as the one line the brief
-// carries. The default unit never sees this section: wf.Delivery is nil.
-func deliveryLine(d *spec.Delivery) string {
-	keys := make([]string, 0, len(d.GateKeys))
-	for semantic, key := range d.GateKeys {
-		keys = append(keys, semantic+"="+key)
-	}
-	sort.Strings(keys)
-	out := fmt.Sprintf("分支 %s（可带 - 后缀，忽略大小写）；门禁报告必含 %s",
-		d.Pattern(), strings.Join(d.Required(), "/"))
-	if len(keys) > 0 {
-		out += "；键名 " + strings.Join(keys, " ")
 	}
 	return out
 }

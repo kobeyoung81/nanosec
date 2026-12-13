@@ -32,27 +32,19 @@ export type BlockCode =
   | 'waiting_join'
   | 'inputs_missing'
   | 'outputs_missing'
-  | 'intent_unknown'
   | 'commitment_breached'
   | 'awaiting_ack'
   | 'awaiting_human'
-  | 'gate_report_stale'
-  | 'gate_report_invalid'
   | 'rework_limit'
-  | 'gate_report_missing_field'
 
 export const BLOCK_CODES: BlockCode[] = [
   'waiting_join',
   'inputs_missing',
   'outputs_missing',
-  'intent_unknown',
   'commitment_breached',
   'awaiting_ack',
   'awaiting_human',
-  'gate_report_stale',
-  'gate_report_invalid',
   'rework_limit',
-  'gate_report_missing_field',
 ]
 
 /** Blocked reasons are sentences; the five templates live in the locales. */
@@ -66,14 +58,10 @@ const CODE_LABELS: Record<string, string> = {
   waiting_join: '等汇合',
   inputs_missing: '缺资产',
   outputs_missing: '缺产出',
-  intent_unknown: '无法判定',
   commitment_breached: '超期',
   awaiting_ack: '待接手',
   awaiting_human: '待人工',
-  gate_report_stale: '报告失效',
-  gate_report_invalid: '报告不合格',
   rework_limit: '返工到顶',
-  gate_report_missing_field: '报告缺字段',
 }
 
 export function blockLabel(code: string): string {

@@ -254,16 +254,6 @@ func describeLocator(l spec.Locator) string {
 	return l.Type
 }
 
-func intentText(in spec.Intent) string {
-	if in.Text != "" {
-		return in.Text
-	}
-	if in.Acceptance != "" {
-		return in.Acceptance
-	}
-	return in.Desired
-}
-
 // retryDispatch re-posts tasks whose last dispatch failed and whose attempt is
 // old enough. It runs from the sweep, never from a request.
 func (s *Service) retryDispatch(ctx context.Context, now time.Time) {

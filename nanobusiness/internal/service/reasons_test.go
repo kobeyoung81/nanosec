@@ -69,12 +69,10 @@ func TestReasonFor(t *testing.T) {
 		t.Fatalf("commitment_breached: %+v", r)
 	}
 
-	// intent_unknown: the evaluator is not registered, so completion was never
-	// judged.
-	unknown := spec.Task{ID: "T2", Grant: "role:r", Intent: spec.Intent{Evaluator: "no_such_evaluator:result.md"}}
+	// A completed task has no reason: nothing is judged after the fact.
 	done := &store.Task{ID: "i:T2", Key: "T2", State: store.TaskCompleted}
-	if r := ReasonFor(done, &unknown, wf, factsFor(nil), now); r == nil || r.Code != "intent_unknown" {
-		t.Fatalf("intent_unknown: %+v", r)
+	if r := ReasonFor(done, &spec.Task{ID: "T2", Grant: "role:r"}, wf, factsFor(nil), now); r != nil {
+		t.Fatalf("completed task must have no reason: %+v", r)
 	}
 
 	// A ready task with nothing overdue is claimable: no reason.
@@ -109,7 +107,7 @@ func TestParseDue(t *testing.T) {
 func TestReasonAction(t *testing.T) {
 	for code, want := range map[string]string{
 		"waiting_join": "查看上游", "inputs_missing": "去补资产",
-		"outputs_missing": "去提交", "intent_unknown": "补充证据",
+		"outputs_missing":     "去提交",
 		"commitment_breached": "升级 / 转派",
 	} {
 		if got := ReasonAction(code); got != want {

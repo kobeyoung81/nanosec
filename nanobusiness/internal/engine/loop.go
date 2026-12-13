@@ -18,7 +18,7 @@ type Loop struct {
 	tasks     map[string]*taskState
 	events    []store.Event
 	seq       int64
-	facts     *memFacts
+	book      *AssetBook
 	completed bool
 	// ReviseOnce sends every review task down its revise edge on the first visit,
 	// which is how the fixture exercises the rework paths. The second visit
@@ -40,15 +40,12 @@ type taskState struct {
 
 // NewLoop seeds every task as pending.
 func NewLoop(wf spec.Workflow) *Loop {
-	l := &Loop{WF: wf, tasks: map[string]*taskState{}, facts: newMemFacts(), visits: map[string]int{}}
+	l := &Loop{WF: wf, tasks: map[string]*taskState{}, book: NewAssetBook(), visits: map[string]int{}}
 	for _, t := range wf.Tasks {
 		l.tasks[t.ID] = &taskState{id: t.ID, preset: t.Preset, state: store.TaskPending, arrivals: map[string]bool{}}
 	}
 	return l
 }
-
-// Facts exposes the run's asset revisions and sign-offs to evaluators.
-func (l *Loop) Facts() Facts { return l.facts }
 
 // Run starts the instance and lets a simulated actor complete whatever becomes
 // ready, until $end or no progress. The returned slice is the ledger.
@@ -83,7 +80,10 @@ func (l *Loop) Run(actor string) ([]store.Event, error) {
 			return l.events, fmt.Errorf("task %s left the definition", id)
 		}
 		for _, ref := range def.Writes {
-			if _, err := l.facts.put(ref.Asset, t.id); err != nil {
+			if ref.Required != nil && !*ref.Required {
+				continue
+			}
+			if _, err := l.book.Put(ref.Asset, t.id, t.id+"@"+ref.Asset); err != nil {
 				return l.events, err
 			}
 		}
@@ -94,10 +94,6 @@ func (l *Loop) Run(actor string) ([]store.Event, error) {
 				outcome = store.OutcomeRevise
 			}
 			l.visits[id]++
-			l.facts.signed(def.Grant, actor)
-			if outcome == store.OutcomeApproved {
-				l.facts.approve(id, actor)
-			}
 		}
 		l.append("task.completed", id, outcome, id, actor)
 		t.state = store.TaskCompleted
@@ -110,9 +106,6 @@ func (l *Loop) Events() []store.Event { return l.events }
 
 // Completed reports whether the run reached $end.
 func (l *Loop) Completed() bool { return l.completed }
-
-// Intent evaluates the workflow acceptance against the run's facts.
-func (l *Loop) Intent() (Verdict, string) { return Evaluate(l.WF.Intent, l.facts) }
 
 func (l *Loop) firstReady() (string, bool) {
 	var ids []string
@@ -235,56 +228,6 @@ func JSONL(events []store.Event) string {
 	return out
 }
 
-type memFacts struct {
-	book      *AssetBook
-	approvals map[string]map[string]bool
-	signoffs  map[string]int
-}
-
-func newMemFacts() *memFacts {
-	return &memFacts{book: NewAssetBook(), approvals: map[string]map[string]bool{}, signoffs: map[string]int{}}
-}
-
-func (f *memFacts) put(asset, task string) (int, error) {
-	return f.book.Put(asset, task, task+"@"+asset)
-}
-
-func (f *memFacts) signed(role, actor string) { f.signoffs[role]++ }
-
-// approve records one distinct approver for a task. The durable path writes the
-// same fact into bu_approvals; without it here an approval-based intent could
-// never be met in the dry run, and the dry run would be lying about the shape
-// of the check rather than about the data.
-func (f *memFacts) approve(task, actor string) {
-	if f.approvals[task] == nil {
-		f.approvals[task] = map[string]bool{}
-	}
-	f.approvals[task][actor] = true
-}
-
-func (f *memFacts) AssetRevision(asset string) int { return f.book.Revision(asset) }
-
-func (f *memFacts) ApprovalCount(task string, distinct bool) int { return len(f.approvals[task]) }
-
-func (f *memFacts) HumanSignoffs(role string) int { return f.signoffs[role] }
-
-// EventCount is zero in the in-memory dry run: the fixture has no ledger, so an
-// event-based intent is unknown rather than invented.
-func (f *memFacts) EventCount(eventType string, within time.Duration, outcome, node string) int {
-	return 0
-}
-
-// TaskDoneBeforeDue is unknown in the dry run for the same reason.
-func (f *memFacts) TaskDoneBeforeDue(taskKey string) (bool, bool) { return false, false }
-
-// AssetContent is empty in the dry run: the in-memory book keeps revisions, not
-// bytes, so a content-based intent is unknown here instead of inventing a pass.
-func (f *memFacts) AssetContent(asset string) (string, bool) { return "", false }
-
-// GateKey is the identity mapping: the engine has no project rules, and the
-// in-memory fixture is what the workflow unit tests drive.
-func (f *memFacts) GateKey(semantic string) string { return semantic }
-
 // Submit completes a claimed task with every declared write delivered.
 func (l *Loop) Submit(id, actor, outcome, comment string) error {
 	def := l.def(id)
@@ -318,19 +261,18 @@ func (l *Loop) SubmitWith(id, actor, outcome string, provided []string, _ string
 	}
 	declared := make([]string, 0, len(def.Writes))
 	for _, w := range def.Writes {
+		if w.Required != nil && !*w.Required {
+			continue
+		}
 		declared = append(declared, w.Asset)
 	}
 	if err := checkWrites(declared, provided, l.Locators); err != nil {
 		return err
 	}
 	for _, asset := range provided {
-		if _, err := l.facts.put(asset, id); err != nil {
+		if _, err := l.book.Put(asset, id, id+"@"+asset); err != nil {
 			return err
 		}
-	}
-	if def.Preset == "review" && outcome == store.OutcomeApproved {
-		l.facts.signed(def.Grant, actor)
-		l.facts.approve(id, actor)
 	}
 	t.state = store.TaskCompleted
 	t.outcome = outcome

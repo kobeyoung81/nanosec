@@ -51,7 +51,6 @@ func TestRenderTaskBrief_CarriesTheDefinitionAndUpstream(t *testing.T) {
 		Prompt: "只写关键决策，不超过 2000 字。",
 		Reads:  []spec.AssetRef{{Asset: "requirements"}},
 		Writes: []spec.AssetRef{{Asset: "architecture"}},
-		Intent: spec.Intent{Text: "architecture 有修订"},
 	}
 	out := renderTaskBrief(wf, task, def, spec.Workflow{}, map[string]string{
 		"requirements": "五条验收标准，见需求文档第 4 节",
@@ -60,7 +59,6 @@ func TestRenderTaskBrief_CarriesTheDefinitionAndUpstream(t *testing.T) {
 	for _, want := range []string{
 		"本任务要求：", "只写关键决策",
 		"上游要点：", "requirements：五条验收标准",
-		"完成条件：architecture 有修订",
 		"要写：architecture（先 asset_put，再 task_submit）",
 		"task_submit",
 	} {
@@ -91,7 +89,6 @@ func TestBrief_FixedInputsAreTheReads(t *testing.T) {
 		ID: "I1", Title: "实现", Grant: "role:engineer",
 		Reads:  []spec.AssetRef{{Asset: "brief"}, {Asset: "baseline"}},
 		Writes: []spec.AssetRef{{Asset: "source"}},
-		Intent: spec.Intent{Text: "实现完成"},
 	}
 	out := renderTaskBrief(wf, task, def, spec.Workflow{}, nil, "")
 
@@ -119,7 +116,6 @@ func TestBrief_FixedInputSaysWhenItIsProducedInside(t *testing.T) {
 	def := &spec.Task{ID: "R2", Title: "需求", Grant: "role:po",
 		Reads:  []spec.AssetRef{{Asset: "requirements"}},
 		Writes: []spec.AssetRef{{Asset: "brief"}},
-		Intent: spec.Intent{Text: "brief 有修订"},
 	}
 	out := renderTaskBrief(wf, &store.Task{ID: "wf_1:R2"}, def, spec.Workflow{}, nil, "")
 	if !strings.Contains(out, "- requirements：本流程内产出（先 asset_get）") {
@@ -134,10 +130,9 @@ func TestBrief_LimitAndMandatorySections(t *testing.T) {
 		Prompt: "一句话。",
 		Reads:  []spec.AssetRef{{Asset: "requirements"}},
 		Writes: []spec.AssetRef{{Asset: "architecture"}},
-		Intent: spec.Intent{Text: "architecture 有修订"},
 	}
 	out := renderTaskBrief(&store.Workflow{ID: "wf", BUID: "bu", WorkflowID: "flow"}, &store.Task{ID: "wf:D1"}, short, spec.Workflow{}, map[string]string{"requirements": "要点"}, "")
-	for _, want := range []string{"【业务单元任务】", "任务已派给你", "要读：", "要写：", "完成条件：", "本任务要求：", "上游要点：", "固定输入：", "完成任务的唯一方式"} {
+	for _, want := range []string{"【业务单元任务】", "任务已派给你", "要读：", "要写：", "本任务要求：", "上游要点：", "固定输入：", "完成任务的唯一方式"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("short brief is missing %q:\n%s", want, out)
 		}
@@ -151,13 +146,12 @@ func TestBrief_LimitAndMandatorySections(t *testing.T) {
 		Prompt: strings.Join(lines, "\n"),
 		Reads:  []spec.AssetRef{{Asset: "requirements"}},
 		Writes: []spec.AssetRef{{Asset: "architecture"}},
-		Intent: spec.Intent{Text: "architecture 有修订"},
 	}
 	out = renderTaskBrief(&store.Workflow{ID: "wf", BUID: "bu", WorkflowID: "flow"}, &store.Task{ID: "wf:D1"}, long, spec.Workflow{}, nil, "")
 	if len(out) > briefMaxBytes {
 		t.Fatalf("long brief is %d bytes, want <= %d", len(out), briefMaxBytes)
 	}
-	for _, want := range []string{"完成条件：architecture 有修订", "要写：architecture（先 asset_put，再 task_submit）", "（已省略 "} {
+	for _, want := range []string{"要写：architecture（先 asset_put，再 task_submit）", "（已省略 "} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("long brief is missing %q:\n%s", want, out)
 		}
@@ -172,13 +166,12 @@ func TestBrief_LimitAndMandatorySections(t *testing.T) {
 	huge := &spec.Task{ID: "D1", Title: "设计", Grant: "role:a",
 		Reads:  reads,
 		Writes: []spec.AssetRef{{Asset: "architecture"}},
-		Intent: spec.Intent{Text: "architecture 有修订"},
 	}
 	out = renderTaskBrief(&store.Workflow{ID: "wf", BUID: "bu", WorkflowID: "flow"}, &store.Task{ID: "wf:D1"}, huge, spec.Workflow{}, nil, "")
 	if len(out) <= briefMaxBytes {
 		t.Fatalf("brief is %d bytes; the mandatory section should have carried it over %d", len(out), briefMaxBytes)
 	}
-	for _, want := range []string{"完成条件：architecture 有修订", "要写：architecture（先 asset_put，再 task_submit）"} {
+	for _, want := range []string{"要写：architecture（先 asset_put，再 task_submit）"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("over-long brief lost %q", want)
 		}
@@ -197,7 +190,6 @@ func TestBrief_KeepsTheHeadingWhenASectionIsDropped(t *testing.T) {
 		Prompt: strings.Join(lines, "\n"),
 		Reads:  []spec.AssetRef{{Asset: "brief-x.md"}, {Asset: "baseline-x.md"}},
 		Writes: []spec.AssetRef{{Asset: "out.md"}},
-		Intent: spec.Intent{Text: "按两份输入写 out.md"},
 	}
 	wf := &store.Workflow{ID: "wf", BUID: "bu", WorkflowID: "flow",
 		AssetBindings: map[string]spec.AssetBinding{
@@ -210,7 +202,7 @@ func TestBrief_KeepsTheHeadingWhenASectionIsDropped(t *testing.T) {
 	}
 	// T3 reproduced this exact shape: a long prompt pushed "固定输入" out with
 	// neither heading nor marker, so the agent never learned what to read.
-	for _, want := range []string{"固定输入：", "（已省略 2 行）", "完成条件：按两份输入写 out.md", "要写：out.md（先 asset_put，再 task_submit）"} {
+	for _, want := range []string{"固定输入：", "（已省略 2 行）", "要写：out.md（先 asset_put，再 task_submit）"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("AC-6 violated: brief is missing %q\n--- brief ---\n%s", want, out)
 		}
@@ -227,7 +219,6 @@ func TestBrief_CutsThePromptByLines(t *testing.T) {
 	def := &spec.Task{ID: "D1", Title: "设计", Grant: "role:a",
 		Prompt: strings.Join(lines, "\n"),
 		Writes: []spec.AssetRef{{Asset: "architecture"}},
-		Intent: spec.Intent{Text: "architecture 有修订"},
 	}
 	out := renderTaskBrief(&store.Workflow{ID: "wf", BUID: "bu", WorkflowID: "flow"}, &store.Task{ID: "wf:D1"}, def, spec.Workflow{}, nil, "")
 

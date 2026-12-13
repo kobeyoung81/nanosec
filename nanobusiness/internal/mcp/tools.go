@@ -50,7 +50,7 @@ func patchOpSchema() map[string]any {
 				"task.upsert", "task.delete", "transition.upsert", "transition.delete",
 				"asset.upsert", "asset.delete", "role.upsert", "role.delete",
 				"parameter.upsert", "parameter.delete", "workflow.upsert", "workflow.delete",
-				"role.rename", "delivery.set",
+				"role.rename",
 			}},
 			"workflow":      map[string]any{"type": "string"},
 			"scope":         map[string]any{"type": "string", "enum": []string{"unit", "workflow", "task"}},

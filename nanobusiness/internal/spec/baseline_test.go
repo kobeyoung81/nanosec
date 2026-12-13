@@ -69,8 +69,14 @@ func TestBaseline_CheckRowsDoNotRegress(t *testing.T) {
 			t.Fatalf("check %d moved: %+v -> %+v", i, want[i], got[i])
 		}
 	}
-	// B-4 sits where the card puts it: after B-3, before W-1.
-	if got[5].ID != "B-4" || got[4].ID != "B-3" || got[6].ID != "W-1" {
-		t.Fatalf("B-4 is not in the card's position: %v", []string{got[4].ID, got[5].ID, got[6].ID})
+	// B-4 sits where the card puts it: immediately after B-3 and before W-1.
+	// The position is looked up rather than hard-coded, so removing a check
+	// elsewhere does not pretend the order changed.
+	at := map[string]int{}
+	for i, r := range got {
+		at[r.ID] = i
+	}
+	if at["B-4"] != at["B-3"]+1 || at["B-4"] != at["W-1"]-1 {
+		t.Fatalf("B-4 is not in the card's position: %v", []string{got[at["B-3"]].ID, got[at["B-4"]].ID, got[at["W-1"]].ID})
 	}
 }

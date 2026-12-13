@@ -122,9 +122,6 @@ type Workflow struct {
 	// frozen here on purpose: rebinding the unit later must not move the
 	// addresses an instance already reads and writes.
 	AssetBindings map[string]spec.AssetBinding `bson:"asset_bindings,omitempty" json:"asset_bindings,omitempty"`
-	// Delivery is the unit's delivery convention, frozen at start for the same
-	// reason: a rule change must not move the gate an instance is judged by.
-	Delivery *spec.Delivery `bson:"delivery,omitempty" json:"delivery,omitempty"`
 	// RetryOf points at the instance this one re-runs. The old row is never
 	// touched, so its history stays readable.
 	RetryOf   string     `bson:"retry_of,omitempty" json:"retry_of,omitempty"`

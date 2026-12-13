@@ -10,7 +10,6 @@ import (
 
 	"go.mongodb.org/mongo-driver/v2/bson"
 
-	"github.com/kobeyoung81/nanosec/nanobusiness/internal/engine"
 	"github.com/kobeyoung81/nanosec/nanobusiness/internal/spec"
 	"github.com/kobeyoung81/nanosec/nanobusiness/internal/store"
 )
@@ -38,9 +37,6 @@ type TaskFacts struct {
 	// AckLease is the deployment's receipt window; zero falls back to the
 	// default so a TaskFacts{} built by an old test keeps today's text.
 	AckLease time.Duration
-	// Gate carries post-completion gate findings, computed by the caller:
-	// ReasonFor stays pure and never touches the network.
-	Gate map[string]BlockReason
 }
 
 // ackWindow is the receipt window this reason should quote.
@@ -75,20 +71,6 @@ func ReasonFor(t *store.Task, def *spec.Task, wf spec.Workflow, facts TaskFacts,
 		return nil
 	}
 	if t.State == store.TaskCompleted || t.State == store.TaskFailed || t.State == store.TaskSkipped {
-		// The caller may have looked at the report and the branch head; a finding
-		// wins over "no reason", because a completed task whose evidence moved is
-		// exactly what a person must see.
-		if r, ok := facts.Gate[t.Key]; ok {
-			return &r
-		}
-		// A finished task can still be unknown: its evaluator is not registered,
-		// so "done" was never judged. That is the one post-completion reason.
-		if t.State == store.TaskCompleted && def.Intent.Evaluator != "" {
-			if _, ok := engine.Registry()[evaluatorID(def.Intent.Evaluator)]; !ok {
-				return &BlockReason{Code: "intent_unknown", Params: map[string]any{"evidence": def.Intent.Evaluator},
-					Text: fmt.Sprintf("无法判定：缺少能执行的评估器 %s", def.Intent.Evaluator)}
-			}
-		}
 		return nil
 	}
 	if r := breachReason(t, def, facts, now); r != nil {
@@ -270,6 +252,9 @@ func inputsReason(t *store.Task, def *spec.Task, facts TaskFacts) *BlockReason {
 func outputsReason(t *store.Task, def *spec.Task, facts TaskFacts) *BlockReason {
 	var missing []string
 	for _, ref := range def.Writes {
+		if ref.Required != nil && !*ref.Required {
+			continue
+		}
 		if !facts.Produced[ref.Asset][t.ID] {
 			missing = append(missing, ref.Asset)
 		}
@@ -290,8 +275,6 @@ func ReasonAction(code string) string {
 		return "去补资产"
 	case "outputs_missing":
 		return "去提交"
-	case "intent_unknown":
-		return "补充证据"
 	case "commitment_breached":
 		return "升级 / 转派"
 	case "awaiting_ack":
@@ -300,10 +283,6 @@ func ReasonAction(code string) string {
 		return "重新派发"
 	case "rework_limit":
 		return "重新派发"
-	case "gate_report_stale":
-		return "重新出报告"
-	case "gate_report_invalid":
-		return "补充报告"
 	}
 	return "去处理"
 }

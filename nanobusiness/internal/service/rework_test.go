@@ -19,7 +19,6 @@ func withLimit(f *ackFixture, limit *int) {
 			ID: "flow",
 			Tasks: []spec.Task{{
 				ID: "T1", Grant: "role:worker", Preset: "execute", ReworkLimit: limit,
-				Intent: spec.Intent{Text: "done"},
 			}},
 		}, nil
 	}
@@ -397,7 +396,7 @@ func TestRework_SubmitPathRecordsWhoSentItBack(t *testing.T) {
 		return spec.Workflow{
 			ID: "flow",
 			Tasks: []spec.Task{{
-				ID: "T1", Grant: "role:worker", Preset: "review", Intent: spec.Intent{Text: "done"},
+				ID: "T1", Grant: "role:worker", Preset: "review",
 			}},
 			Transitions: []spec.Transition{{
 				ID: "t9", On: spec.EventPattern{Type: "task.completed", Node: "T1", Outcome: "revise"},
@@ -432,7 +431,7 @@ func TestRework_SubmitPathBrakeNamesItsAuthor(t *testing.T) {
 		return spec.Workflow{
 			ID: "flow",
 			Tasks: []spec.Task{{
-				ID: "T1", Grant: "role:worker", Preset: "review", Intent: spec.Intent{Text: "done"},
+				ID: "T1", Grant: "role:worker", Preset: "review",
 				ReworkLimit: &zero,
 			}},
 			Transitions: []spec.Transition{{

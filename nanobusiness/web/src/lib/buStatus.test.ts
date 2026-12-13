@@ -10,16 +10,12 @@ describe('block codes', () => {
       'waiting_join',
       'inputs_missing',
       'outputs_missing',
-      'intent_unknown',
       'commitment_breached',
       'awaiting_ack',
       'awaiting_human',
-      'gate_report_stale',
-      'gate_report_invalid',
       'rework_limit',
-      'gate_report_missing_field',
     ])
-    expect(BLOCK_CODES).toHaveLength(11)
+    expect(BLOCK_CODES).toHaveLength(7)
   })
 
   it('maps an unknown code onto the join template instead of a raw key', () => {
@@ -32,14 +28,8 @@ describe('block codes', () => {
     expect(blockLabel('awaiting_human')).toBe('待人工')
   })
 
-  it('has a short label for the two gate codes', () => {
-    expect(blockLabel('gate_report_stale')).toBe('报告失效')
-    expect(blockLabel('gate_report_invalid')).toBe('报告不合格')
-  })
-
   it('has a short label for the brake and the missing-field code', () => {
     expect(blockLabel('rework_limit')).toBe('返工到顶')
-    expect(blockLabel('gate_report_missing_field')).toBe('报告缺字段')
     expect(blockCopyKey('rework_limit')).toBe('bu.block.rework_limit')
   })
 })

@@ -40,19 +40,18 @@ func TestLoop_MinimalReachesEndAndIsMet(t *testing.T) {
 			t.Fatalf("event %d is %s, want %s", i, events[i].Type, typ)
 		}
 	}
-	verdict, reason := loop.Intent()
-	if verdict != Met {
-		t.Fatalf("intent %s (%s)", verdict, reason)
+	if !loop.Completed() {
+		t.Fatal("the run did not reach the end")
 	}
 }
 
 func TestLoop_JoinAllWaitsForEveryArrival(t *testing.T) {
 	wf := spec.Workflow{
-		ID: "j", Name: "j", Description: "j", Intent: spec.Intent{Evaluator: "asset_exists:a"},
+		ID: "j", Name: "j", Description: "j",
 		Tasks: []spec.Task{
-			{ID: "A", Grant: "role:r", Intent: spec.Intent{Text: "a"}},
-			{ID: "B", Grant: "role:r", Intent: spec.Intent{Text: "b"}},
-			{ID: "T", Grant: "role:r", Intent: spec.Intent{Text: "t"}, Join: &spec.Join{Strategy: "all"}},
+			{ID: "A", Grant: "role:r"},
+			{ID: "B", Grant: "role:r"},
+			{ID: "T", Grant: "role:r", Join: &spec.Join{Strategy: "all"}},
 		},
 		Transitions: []spec.Transition{
 			{ID: "start", On: spec.EventPattern{Type: "workflow.started"}, Activate: "A"},
@@ -74,19 +73,5 @@ func TestLoop_JoinAllWaitsForEveryArrival(t *testing.T) {
 	l.append("task.completed", "B", "done", "B", "t")
 	if l.tasks["T"].state != store.TaskReady {
 		t.Fatalf("T is %s after both arrivals", l.tasks["T"].state)
-	}
-}
-
-func TestLoop_UnregisteredEvaluatorIsUnknown(t *testing.T) {
-	bu := loadFixture(t, "minimal")
-	wf := bu.Workflows[0]
-	wf.Intent = spec.Intent{Text: "x", Evaluator: "does_not_exist"}
-	l := NewLoop(wf)
-	if _, err := l.Run("cli"); err != nil {
-		t.Fatal(err)
-	}
-	verdict, reason := l.Intent()
-	if verdict != Unknown || reason == "" {
-		t.Fatalf("verdict %s reason %q", verdict, reason)
 	}
 }

@@ -1092,7 +1092,6 @@ export function BusinessConsolePage({ ctx }: { ctx: PageContext }) {
               <TableHead>{ctx.t('bu.console.form.preset')}</TableHead>
               <TableHead>{ctx.t('bu.console.design.role')}</TableHead>
               <TableHead>{ctx.t('bu.console.form.reads')} / {ctx.t('bu.console.form.writes')}</TableHead>
-              <TableHead>intent</TableHead>
               <TableHead />
             </TableRow></TableHeader>
             <TableBody>
@@ -1110,7 +1109,6 @@ export function BusinessConsolePage({ ctx }: { ctx: PageContext }) {
                   <TableCell className="font-mono text-xs">
                     {(t.reads ?? []).map((r) => r.asset).join(', ') || '—'} / {(t.writes ?? []).map((w) => w.asset).join(', ') || '—'}
                   </TableCell>
-                  <TableCell className="max-w-64 truncate text-xs text-muted-foreground">{typeof t.intent === 'string' ? t.intent : (t.intent?.desired ?? '')}</TableCell>
                   <TableCell className="text-right">
                     <Button variant="ghost" size="sm" data-row-edit="" onClick={(event: { stopPropagation: () => void }) => { event.stopPropagation(); if (!editing) void startEdit(); setTaskOpen(index) }}>
                       {ctx.t('bu.console.form.edit')}

@@ -22,7 +22,6 @@ func TestBaseline_BriefIsUnchangedByDefault(t *testing.T) {
 		}}
 	def := &spec.Task{
 		ID: "T1", Title: "做事", Grant: "role:dev", Prompt: "只写关键决策",
-		Intent: spec.Intent{Text: "做完"},
 		Reads:  []spec.AssetRef{{Asset: "req"}},
 		Writes: []spec.AssetRef{{Asset: "out"}},
 	}

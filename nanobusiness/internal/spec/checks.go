@@ -93,7 +93,6 @@ func checkInstanceFields(bu BusinessUnit) []problem {
 			out = append(out, problem{a.ID, "format 已移除，表示由绑定的 media_type 决定"})
 		}
 	}
-	out = append(out, checkDelivery(bu)...)
 	return out
 }
 
@@ -140,8 +139,11 @@ func checkResolve(bu BusinessUnit) []problem {
 				if !declared[ref.Asset] {
 					out = append(out, problem{t.ID, "writes 指向未声明资产 " + ref.Asset})
 				}
-				if ref.Revision != nil || ref.Required != nil {
-					out = append(out, problem{t.ID, "writes 不允许钉版本或标可选: " + ref.Asset})
+				// A write may be marked optional (required:false): the slot is
+				// promised, the delivery is not. Pinning a revision still makes
+				// no sense on the producing side.
+				if ref.Revision != nil {
+					out = append(out, problem{t.ID, "writes 不允许钉版本: " + ref.Asset})
 				}
 			}
 		}
@@ -350,15 +352,15 @@ func checkFlow(bu BusinessUnit) []problem {
 	return out
 }
 
+// checkGates keeps only the shape rules that still mean something once the
+// engine stopped judging goals: nothing here reads an evaluator or an
+// acceptance sentence.
 func checkGates(bu BusinessUnit) []problem {
 	var out []problem
 	for _, w := range bu.Workflows {
 		for _, t := range w.Tasks {
-			if t.Intent.Evaluator != "" && t.Intent.Evaluator == t.Grant {
-				out = append(out, problem{t.ID, "评估者就是执行者本人"})
-			}
-			if t.Preset == "review" && t.Intent.Acceptance == "" && t.Intent.Text == "" {
-				out = append(out, problem{t.ID, "评审任务没有可判定的 acceptance"})
+			if t.Preset != "" && t.Preset != "intake" && t.Preset != "execute" && t.Preset != "review" && t.Preset != "collect" {
+				out = append(out, problem{t.ID, "preset 只能是 intake/execute/review/collect"})
 			}
 		}
 	}
@@ -553,25 +555,6 @@ func sameSet(a, b []string) bool {
 		}
 	}
 	return true
-}
-
-// checkIntentPresence is S-2: a task with no intent has no acceptance, so
-// "submitted" silently means "done". The schema always said intent was
-// required, but the runtime never read the schema, which made the gap
-// invisible to every other check.
-func checkIntentPresence(bu BusinessUnit) []problem {
-	var out []problem
-	for _, w := range bu.Workflows {
-		if w.Intent.Text == "" && w.Intent.Desired == "" && w.Intent.Acceptance == "" {
-			out = append(out, problem{w.ID, "流程没有 intent：desired 或 acceptance 至少写一个"})
-		}
-		for _, t := range w.Tasks {
-			if t.Intent.Text == "" && t.Intent.Desired == "" && t.Intent.Acceptance == "" {
-				out = append(out, problem{t.ID, "任务没有 intent：提交即完成，等于没有验收"})
-			}
-		}
-	}
-	return out
 }
 
 func sorted(in []string) []string {

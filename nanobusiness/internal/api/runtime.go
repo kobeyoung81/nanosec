@@ -16,13 +16,6 @@ import (
 // writeServiceError maps the service's sentinels to the settled status codes.
 // The codes matter more than the text: the UI switches on them.
 func writeServiceError(w http.ResponseWriter, err error) {
-	var gp *service.GateProblem
-	if errors.As(err, &gp) {
-		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{
-			"code": gp.Code, "error": gp.Text, "params": gp.Params,
-		})
-		return
-	}
 	var tp *service.Problem
 	if errors.As(err, &tp) {
 		writeJSON(w, todoStatusOf(tp.Code), map[string]any{
@@ -294,24 +287,6 @@ func (s *server) hWorkflowApprovals(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"approvals": rows})
-}
-
-func (s *server) hWorkflowEvaluate(w http.ResponseWriter, r *http.Request) {
-	org, ok := s.requireUser(w, r)
-	if !ok {
-		return
-	}
-	id, ok := workflowIDFrom(r, "evaluate")
-	if !ok {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"code": "bad_path"})
-		return
-	}
-	res, err := s.svc.Reevaluate(r.Context(), org, id, org)
-	if err != nil {
-		writeServiceError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, res)
 }
 
 func (s *server) hWorkflowRetry(w http.ResponseWriter, r *http.Request) {

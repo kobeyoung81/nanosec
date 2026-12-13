@@ -13,7 +13,6 @@ describe('buActions', () => {
     expect(actionFor('waiting_join', 'blocked').kind).toBe('upstream')
     expect(actionFor('inputs_missing', 'blocked').kind).toBe('writes')
     expect(actionFor('outputs_missing', 'blocked').kind).toBe('writes')
-    expect(actionFor('intent_unknown', 'blocked').kind).toBe('evidence')
     expect(actionFor('commitment_breached', 'blocked').kind).toBe('escalate')
   })
 

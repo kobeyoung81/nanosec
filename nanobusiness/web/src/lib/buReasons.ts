@@ -41,10 +41,6 @@ export function paramsFor(reason: BlockReason): Record<string, string> | null {
       const asset = asString(p.asset) || asString(p.assets)
       return asset ? { asset } : null
     }
-    case 'intent_unknown': {
-      const evidence = asString(p.evidence)
-      return evidence ? { evidence } : null
-    }
     case 'commitment_breached': {
       const hours = asString(p.hours) || '0'
       const owner = asString(p.owner) || '负责人'
@@ -62,25 +58,10 @@ export function paramsFor(reason: BlockReason): Record<string, string> | null {
       const remaining = asString(p.remaining)
       return remaining ? { attempts, remaining } : null
     }
-    case 'gate_report_stale': {
-      const asset = asString(p.asset)
-      const expected = asString(p.expected)
-      const actual = asString(p.actual)
-      return asset && expected && actual ? { asset, expected, actual } : null
-    }
-    case 'gate_report_invalid': {
-      const asset = asString(p.asset)
-      return asset ? { asset } : null
-    }
     case 'rework_limit': {
       const rework = asString(p.rework) || '0'
       const limit = asString(p.limit) || '0'
       return { rework, limit }
-    }
-    case 'gate_report_missing_field': {
-      const asset = asString(p.asset)
-      const missing = asString(p.missing)
-      return asset && missing ? { asset, missing } : null
     }
     default:
       return null

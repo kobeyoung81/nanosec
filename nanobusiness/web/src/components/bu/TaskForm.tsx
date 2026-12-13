@@ -5,7 +5,6 @@ import { FormDrawer } from './Shell'
 import { KeyValueInput, NumberInput, SelectRow, SwitchRow, TagListInput, TextArea, TextInput } from './fields'
 
 type Ui = Record<string, any>
-type IntentObject = { desired?: string; acceptance?: string; evaluator?: string; horizon?: string }
 
 const PRESETS = [
   { value: 'intake', label: 'intake' },
@@ -18,12 +17,6 @@ const JOINS = [
   { value: 'any', label: 'any' },
   { value: 'n_of', label: 'n_of' },
 ]
-
-function asIntent(value: TaskSpec['intent']): IntentObject {
-  if (!value) return {}
-  if (typeof value === 'string') return { desired: value }
-  return value as IntentObject
-}
 
 /** TaskForm edits every field of one task. reads get their own rows because a
  *  read may be optional or pinned; writes are plain asset ids (the spec forbids
@@ -41,8 +34,6 @@ export function TaskForm({ ctx, open, value, isNew, assets, roles, onClose, onSa
 }) {
   const { Input, Switch, Button, FormField } = ctx.ui as Ui
   const [draft, setDraft] = useState<TaskSpec>({ ...value })
-  const [intent, setIntent] = useState<IntentObject>(asIntent(value.intent))
-  const [structured, setStructured] = useState(Boolean(value.intent && typeof value.intent === 'object'))
   const [reads, setReads] = useState<AssetRef[]>(value.reads ?? [])
   const [writes, setWrites] = useState<string[]>((value.writes ?? []).map((w) => w.asset))
   const [join, setJoin] = useState(value.join?.strategy ?? '')
@@ -58,7 +49,6 @@ export function TaskForm({ ctx, open, value, isNew, assets, roles, onClose, onSa
     if (draft.id.trim() === '') { setError(ctx.t('bu.console.form.needId')); return }
     const out: TaskSpec = {
       ...draft,
-      intent: structured ? { ...intent } : (intent.desired ?? ''),
       reads: reads.filter((r) => r.asset !== ''),
       writes: writes.filter((w) => w !== '').map((asset) => ({ asset })),
     }
@@ -105,22 +95,6 @@ export function TaskForm({ ctx, open, value, isNew, assets, roles, onClose, onSa
             patch({ rework_limit: Number.isFinite(n) && n >= 0 ? n : undefined })
           }}
         />
-
-        <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
-          {ctx.t('bu.console.form.intent')}
-          <Button type="button" size="sm" variant={structured ? 'outline' : 'secondary'} onClick={() => setStructured(false)}>{ctx.t('bu.console.form.intentText')}</Button>
-          <Button type="button" size="sm" variant={structured ? 'secondary' : 'outline'} onClick={() => setStructured(true)}>{ctx.t('bu.console.form.intentObject')}</Button>
-        </div>
-        {structured ? (
-          <div className="grid gap-3 sm:grid-cols-2">
-            <TextInput ctx={ctx} label={ctx.t('bu.console.form.desired')} value={intent.desired ?? ''} onChange={(desired) => setIntent((p) => ({ ...p, desired }))} />
-            <TextInput ctx={ctx} label={ctx.t('bu.console.form.acceptance')} value={intent.acceptance ?? ''} onChange={(acceptance) => setIntent((p) => ({ ...p, acceptance }))} />
-            <TextInput ctx={ctx} label={ctx.t('bu.console.form.evaluator')} value={intent.evaluator ?? ''} onChange={(evaluator) => setIntent((p) => ({ ...p, evaluator }))} mono />
-            <TextInput ctx={ctx} label={ctx.t('bu.console.form.horizon')} value={intent.horizon ?? ''} onChange={(horizon) => setIntent((p) => ({ ...p, horizon }))} mono />
-          </div>
-        ) : (
-          <TextInput ctx={ctx} label={ctx.t('bu.console.form.acceptance')} value={intent.desired ?? ''} onChange={(desired) => setIntent({ desired })} />
-        )}
 
         <div className="grid gap-3 sm:grid-cols-2">
           <TextInput ctx={ctx} label={ctx.t('bu.console.form.due')} value={(draft.commitment?.due as string) ?? ''} placeholder="PT24H" onChange={(due) => patch({ commitment: { ...(draft.commitment ?? {}), due } })} mono />

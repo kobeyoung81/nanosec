@@ -149,7 +149,7 @@ describe('buData', () => {
     expect(view.rework.lastBy).toBe('agent:reviewer')
     expect(view.durations.dispatchToAckSec).toBe(0)
     expect(view.durations.ackToDeliverSec).toBeUndefined()
-    expect(view.condition).toBe('收到 ≥ 10 条反馈')
+    expect(view.writes[0].required).toBe(true)
     expect(view.reads[0].note).toContain('第 2 版')
     expect(view.writes[0].asset).toBe('feedback.md')
     expect(view.agentView).toContain('role:product_owner')

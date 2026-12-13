@@ -181,6 +181,9 @@ func TestRead_LongLineInlineMarkerReportsBytes(t *testing.T) {
 	if returned <= 0 || returned > len(src) {
 		t.Errorf("marker returned is %d", returned)
 	}
+	if want := fmt.Sprintf("已省略 %d 字节", len(src)-returned); !strings.Contains(marker, want) {
+		t.Errorf("the marker must name the omitted bytes (%s), got %q", want, marker)
+	}
 	body := out[:strings.LastIndex(out, "[truncated]")]
 	body = strings.TrimRight(body, "\n")
 	if !utf8.ValidString(body) {

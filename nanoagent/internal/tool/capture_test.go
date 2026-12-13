@@ -144,6 +144,9 @@ func TestCapture_InlineCutIsOnACharacterBoundary(t *testing.T) {
 	if returned != len(body) {
 		t.Errorf("the marker says %d bytes returned, the body is %d", returned, len(body))
 	}
+	if want := fmt.Sprintf("已省略 %d 字节", len(src)-len(body)); !strings.Contains(marker, want) {
+		t.Errorf("the marker must name the omitted bytes (%s), got %q", want, marker)
+	}
 	if total != len(src) {
 		t.Errorf("the marker says %d bytes total, the source is %d", total, len(src))
 	}

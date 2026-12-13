@@ -244,3 +244,37 @@ func countHeaderWrites(t *testing.T) map[string]int {
 	}
 	return counts
 }
+
+// TestProbeModel_EmptyVersionFallsBack pins design §2.3: an unset version still
+// produces a well-formed user agent instead of "nanosec/ (".
+func TestProbeModel_EmptyVersionFallsBack(t *testing.T) {
+	var captures []probeCapture
+	srv := serveProbe(t, &captures, http.StatusOK, `{"choices":[{"message":{"content":"ok"}}]}`)
+
+	if _, err := ProbeModel(context.Background(), "openai", srv.URL, "key", "model", ""); err != nil {
+		t.Fatalf("ProbeModel: %v", err)
+	}
+	if len(captures) != 1 {
+		t.Fatalf("captured %d requests, want 1", len(captures))
+	}
+	want := "nanosec/dev (" + runtime.GOOS + "; " + runtime.GOARCH + ")"
+	if captures[0].ua != want {
+		t.Fatalf("user agent = %q, want %q", captures[0].ua, want)
+	}
+}
+
+// TestApplyLabels_NilHeader covers the defensive branch: a request built without
+// a header map must be labelled, not panic.
+func TestApplyLabels_NilHeader(t *testing.T) {
+	req := &http.Request{}
+	applyLabels(req, "dev-ed53dc9")
+	if req.Header == nil {
+		t.Fatal("applyLabels left the header map nil")
+	}
+	if got := req.Header.Get("User-Agent"); !strings.HasPrefix(got, "nanosec/dev-ed53dc9 (") {
+		t.Fatalf("user agent = %q", got)
+	}
+	if req.Header.Get(headerSessionID) == "" || req.Header.Get(headerRequestID) == "" {
+		t.Fatalf("labels missing: %v", req.Header)
+	}
+}

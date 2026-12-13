@@ -34,11 +34,10 @@ func SetClientVersion(v string) {
 	clientVersion.Store(v)
 }
 
+// clientVersionString reads the version stored by init and SetClientVersion,
+// both of which normalise an empty value to "dev".
 func clientVersionString() string {
 	v, _ := clientVersion.Load().(string)
-	if v == "" {
-		return "dev"
-	}
 	return v
 }
 

@@ -25,9 +25,6 @@ type Port interface {
 	InsertTask(t *Task) error
 	LoadTask(id string) (*Task, bool)
 	ListTasks(match func(*Task) bool) []*Task
-	// SweepTasks is the periodic scans' one read: the predicate goes to the
-	// backend instead of every task travelling to Go to be filtered.
-	SweepTasks(q TaskSweep) ([]*Task, error)
 	CASUpdateTask(id, expectState string, expectSeq int64, mutate func(*Task)) error
 
 	AppendEvent(ev *Event) (bool, error) // false when the id already exists
@@ -126,19 +123,6 @@ func (m *MemPort) ListTasks(match func(*Task) bool) []*Task {
 		}
 	}
 	return out
-}
-
-// SweepTasks runs the same predicate Doc sends to Mongo, through Match.
-func (m *MemPort) SweepTasks(q TaskSweep) ([]*Task, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	out := []*Task{}
-	for _, t := range m.tasks {
-		if q.Match(t) {
-			out = append(out, cloneTask(t))
-		}
-	}
-	return out, nil
 }
 
 func (m *MemPort) CASUpdateTask(id, expectState string, expectSeq int64, mutate func(*Task)) error {

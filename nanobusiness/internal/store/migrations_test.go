@@ -27,8 +27,8 @@ func loadMigrations(t *testing.T) map[string]collection {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(files) != 11 {
-		t.Fatalf("want 11 migration files, got %d", len(files))
+	if len(files) != 10 {
+		t.Fatalf("want 10 migration files, got %d", len(files))
 	}
 	all := map[string]collection{}
 	for _, f := range files {
@@ -117,51 +117,6 @@ func TestMigrations_KeyIndexes(t *testing.T) {
 	has("bu_tasks", "lease_until", false)
 	has("bu_tasks", "org_bu_state_updated", false)
 	has("bu_tasks", "org_assignee_state", false)
-}
-
-// The sweep reads one index per responsibility. Both are declared here because
-// a missing index does not break correctness, it only puts the per-tick full
-// collection scan back - and that is exactly the regression this batch removes.
-func TestMigrations_SweepIndexes(t *testing.T) {
-	all := loadMigrations(t)
-	keys := func(coll, name string) [][]any {
-		t.Helper()
-		for _, ix := range all[coll].Indexes {
-			if ix.Name == name {
-				if ix.Unique {
-					t.Fatalf("%s.%s is unique, a sweep index must not be", coll, name)
-				}
-				return ix.Keys
-			}
-		}
-		t.Fatalf("%s.%s missing", coll, name)
-		return nil
-	}
-	got := keys("bu_tasks", "sweep_state_updated")
-	want := [][]any{{"state", 1.0}, {"updated_at", 1.0}}
-	if !sameKeys(got, want) {
-		t.Fatalf("bu_tasks.sweep_state_updated keys = %v, want %v", got, want)
-	}
-	got = keys("bu_workflows", "sweep_state")
-	want = [][]any{{"state", 1.0}}
-	if !sameKeys(got, want) {
-		t.Fatalf("bu_workflows.sweep_state keys = %v, want %v", got, want)
-	}
-}
-
-func sameKeys(got, want [][]any) bool {
-	if len(got) != len(want) {
-		return false
-	}
-	for i := range got {
-		if len(got[i]) != 2 || len(want[i]) != 2 {
-			return false
-		}
-		if got[i][0] != want[i][0] || got[i][1] != want[i][1] {
-			return false
-		}
-	}
-	return true
 }
 
 func TestMigrations_DraftsExpire(t *testing.T) {

@@ -3,7 +3,6 @@ package service
 import (
 	"context"
 	"fmt"
-	"log/slog"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -258,19 +257,10 @@ func describeLocator(l spec.Locator) string {
 // retryDispatch re-posts tasks whose last dispatch failed and whose attempt is
 // old enough. It runs from the sweep, never from a request.
 func (s *Service) retryDispatch(ctx context.Context, now time.Time) {
-	old := now.Add(-dispatchRetry)
-	tasks, err := s.Store.SweepTasks(store.TaskSweep{
-		States:        []string{store.TaskReady},
-		NotDispatched: true,
-		DispatchError: true,
-		FailuresBelow: dispatchMaxAttempts,
-		UpdatedBefore: &old,
-	})
-	if err != nil {
-		slog.Error("sweep dispatch retry", "error", err)
-		return
-	}
-	for _, t := range tasks {
+	for _, t := range s.Store.ListTasks(func(t *store.Task) bool {
+		return t.State == store.TaskReady && t.DispatchedAt == nil && t.DispatchError != "" &&
+			t.DispatchFailures < dispatchMaxAttempts && now.Sub(t.UpdatedAt) >= dispatchRetry
+	}) {
 		wf, ok := s.Store.LoadWorkflow(t.WorkflowID)
 		if !ok {
 			continue

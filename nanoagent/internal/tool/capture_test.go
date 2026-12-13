@@ -283,28 +283,37 @@ func TestCapture_ConcurrentCallsDoNotShareFiles(t *testing.T) {
 // resolves it and refuses to write outside the agent home or into the shared
 // workspace. The command still runs; only the full-text file is skipped.
 func TestCapture_RefusesARedirectedOutputDirectory(t *testing.T) {
-	home := t.TempDir()
-	outside := t.TempDir()
-	shared := t.TempDir()
-
+	// Each case gets its own home: the shared workspace lives inside it, so the
+	// shared rule is what rejects that case — a shared root outside the home
+	// would be caught by the home bound and the shared check would go
+	// unexercised.
 	cases := []struct {
-		name   string
-		target string
+		name string
+		// target builds the link target inside the case's home.
+		target func(home string) string
 	}{
-		{"outside the home", outside},
-		{"the shared workspace", shared},
+		{"outside the home", func(string) string { return t.TempDir() }},
+		{"the shared workspace", func(home string) string {
+			shared := filepath.Join(home, "sharedspace")
+			if err := os.MkdirAll(shared, 0o755); err != nil {
+				t.Fatalf("mkdir shared: %v", err)
+			}
+			return shared
+		}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			base := filepath.Join(t.TempDir(), "home")
-			dir := filepath.Join(base, ".nanosec", "tool-output")
+			home := t.TempDir()
+			target := c.target(home)
+			shared := filepath.Join(home, "sharedspace")
+			dir := filepath.Join(home, ".nanosec", "tool-output")
 			if err := os.MkdirAll(filepath.Dir(dir), 0o700); err != nil {
 				t.Fatalf("mkdir: %v", err)
 			}
-			if err := os.Symlink(c.target, dir); err != nil {
+			if err := os.Symlink(target, dir); err != nil {
 				t.Skipf("symlink unavailable: %v", err)
 			}
-			cap, err := NewCapture(CaptureConfig{Dir: dir, Home: base, Shared: shared, BodyCap: 1024})
+			cap, err := NewCapture(CaptureConfig{Dir: dir, Home: home, Shared: shared, BodyCap: 1024})
 			if err != nil {
 				t.Fatalf("a redirected directory must degrade to body-only, not fail: %v", err)
 			}
@@ -318,7 +327,7 @@ func TestCapture_RefusesARedirectedOutputDirectory(t *testing.T) {
 			if path != "" {
 				t.Errorf("no full-text path may be offered, got %q", path)
 			}
-			entries, err := os.ReadDir(c.target)
+			entries, err := os.ReadDir(target)
 			if err != nil {
 				t.Fatalf("read target: %v", err)
 			}
@@ -327,7 +336,10 @@ func TestCapture_RefusesARedirectedOutputDirectory(t *testing.T) {
 			}
 		})
 	}
+
 	// Sanity: an ordinary directory inside the home still works.
+	home := t.TempDir()
+	shared := filepath.Join(home, "sharedspace")
 	dir := filepath.Join(home, ".nanosec", "tool-output")
 	cap, err := NewCapture(CaptureConfig{Dir: dir, Home: home, Shared: shared, BodyCap: 1024})
 	if err != nil {

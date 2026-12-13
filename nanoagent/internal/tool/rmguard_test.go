@@ -90,7 +90,7 @@ func TestGuard_RmTable(t *testing.T) {
 	for _, group := range []struct {
 		prefix string
 		n      int
-	}{{"e", 9}, {"f", 8}, {"g", 7}, {"h", 4}, {"j", 8}, {"k", 6}} {
+	}{{"e", 9}, {"f", 8}, {"g", 7}, {"h", 4}, {"j", 8}, {"k", 8}} {
 		for i := 1; i <= group.n; i++ {
 			dirs = append(dirs, "tmp/dir-"+group.prefix+string(rune('0'+i)))
 		}
@@ -157,6 +157,11 @@ func TestGuard_RmTable(t *testing.T) {
 		// fail-closed, so a delete under one is unresolvable rather than allowed.
 		{`pushd tmp/dir-k5; rm -f secret.txt`, MarkerUnresolved, ""},
 		{`popd; rm -f secret.txt`, MarkerUnresolved, ""},
+		// `bash -c` takes the next word as the command and hands it the rest: a
+		// bare `rm` there used to be judged with no target, so the flags and the
+		// directory went through (reviewer's B2, second spelling).
+		{`bash -c rm -rf tmp/dir-k6`, MarkerRFRM, "tmp/dir-k6"},
+		{`bash -lc rm -rf tmp/dir-k7`, MarkerRFRM, "tmp/dir-k7"},
 	}
 
 	for _, c := range cases {
@@ -406,6 +411,8 @@ func TestGuard_RefusesEveryForcedSpellingEndToEnd(t *testing.T) {
 		{"tmp/e2e-b", "rm --force --recursive tmp/e2e-b"},
 		{"tmp/e2e-c", "rm tmp/e2e-c -rf"},
 		{"tmp/e2e-d", "rm tmp/e2e-d -r -f"},
+		{"tmp/e2e-e", "eval rm -rf tmp/e2e-e"},
+		{"tmp/e2e-f", "bash -c rm -rf tmp/e2e-f"},
 	}
 	for _, c := range cases {
 		f.mkdirs(t, c.dir)

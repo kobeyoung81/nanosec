@@ -82,16 +82,21 @@ func (g *Guard) check(cmd string, depth int) (Finding, bool) {
 			"the script nested in this command is deeper than %d levels, so its targets cannot be resolved statically", guardMaxDepth)}, true
 	}
 	cwd := g.workspace
+	cwdBroken := false
 	for _, seg := range guardSegments(cmd) {
 		words := stripGuardReserved(splitSegmentFields(seg))
 		if len(words) == 0 {
 			continue
 		}
 		if words[0] == "cd" {
-			cwd = g.changeDir(cwd, words)
+			var ok bool
+			cwd, ok = g.changeDir(cwd, words)
+			if !ok {
+				cwdBroken = true
+			}
 			continue
 		}
-		if f, blocked := g.judgeSegment(words, cwd, depth); blocked {
+		if f, blocked := g.judgeSegment(words, cwd, cwdBroken, depth); blocked {
 			return f, true
 		}
 	}
@@ -99,33 +104,40 @@ func (g *Guard) check(cmd string, depth int) (Finding, bool) {
 }
 
 // changeDir tracks a leading `cd` so the targets that follow resolve against
-// the directory it selects. An unresolvable argument leaves cwd empty, which
-// makes a later delete target unresolvable rather than guessed.
-func (g *Guard) changeDir(cwd string, words []string) string {
+// the directory it selects. The second result is false when the directory
+// cannot be read: a later delete is then unresolvable rather than guessed.
+func (g *Guard) changeDir(cwd string, words []string) (string, bool) {
 	if len(words) != 2 || cwd == "" {
-		return ""
+		return "", false
 	}
 	dir := words[1]
+	if strings.ContainsAny(dir, "`") {
+		return "", false
+	}
 	if dir == "~" || strings.HasPrefix(dir, "~/") {
 		home, err := os.UserHomeDir()
 		if err != nil {
-			return ""
+			return "", false
 		}
 		dir = filepath.Join(home, strings.TrimPrefix(strings.TrimPrefix(dir, "~"), "/"))
 	} else if dir == "$HOME" || dir == "${HOME}" {
 		dir = os.Getenv("HOME")
+	} else if strings.Contains(dir, "$") {
+		// Any other expansion leaves the directory unknown, and an unknown
+		// working directory makes a later delete unresolvable.
+		return "", false
 	}
 	if !filepath.IsAbs(dir) {
 		dir = filepath.Join(cwd, dir)
 	}
-	return filepath.Clean(dir)
+	return filepath.Clean(dir), true
 }
 
 // judgeSegment decides one shell segment. Precedence inside the segment:
 // a pure-text command is exempt, a nested `-c`/`eval` script is parsed one
 // level down, an inline interpreter script that names rm is unresolvable, and
 // otherwise the first standalone `rm` word is judged.
-func (g *Guard) judgeSegment(words []string, cwd string, depth int) (Finding, bool) {
+func (g *Guard) judgeSegment(words []string, cwd string, cwdBroken bool, depth int) (Finding, bool) {
 	if pureTextCommand(words) {
 		return Finding{}, false
 	}
@@ -146,6 +158,10 @@ func (g *Guard) judgeSegment(words []string, cwd string, depth int) (Finding, bo
 	rm := guardRmIndex(words)
 	if rm < 0 {
 		return Finding{}, false
+	}
+	if cwdBroken {
+		return Finding{MarkerUnresolved, fmt.Sprintf(
+			"the working directory of %s cannot be resolved statically, so what this delete targets is unknown", strings.Join(words, " "))}, true
 	}
 	// `xargs rm` takes its targets from stdin: recognition itself fails before
 	// any flag is looked at, so it is reported as unresolvable.

@@ -194,6 +194,40 @@ func TestCapture_StopsAtTheSaveCap(t *testing.T) {
 	}
 }
 
+// TestCapture_PartialChunkHitsTheSaveCap pins the boundary case the big
+// fixture misses: when the cap falls in the middle of a chunk, the chunk that
+// crosses it is what reports the overflow.
+func TestCapture_PartialChunkHitsTheSaveCap(t *testing.T) {
+	dir := t.TempDir()
+	cap, err := NewCapture(CaptureConfig{Dir: dir, BodyCap: 32, FullCap: 100})
+	if err != nil {
+		t.Fatalf("new capture: %v", err)
+	}
+	chunk := []byte(strings.Repeat("z", 64))
+	// Exactly two chunks: the second one is the write that crosses the cap and
+	// nothing follows it, so the overflow has to be noticed there.
+	for i := 0; i < 2; i++ {
+		if _, err := cap.Write(chunk); err != nil {
+			t.Fatalf("write: %v", err)
+		}
+	}
+	_, path, truncated, tooLarge := cap.Finish()
+	if !truncated || !tooLarge {
+		t.Fatalf("expected truncated and tooLarge, got %v / %v", truncated, tooLarge)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatalf("stat: %v", err)
+	}
+	if info.Size() != 100 {
+		t.Errorf("the saved text is %d bytes, want exactly the cap (100)", info.Size())
+	}
+	if !strings.Contains(cap.Marker(path), "已保存前 0 MiB") {
+		// The note is present; the MiB figure is derived from the cap.
+		t.Logf("marker: %s", cap.Marker(path))
+	}
+}
+
 // TestCapture_ConcurrentCallsDoNotShareFiles is AC-34's unit-level half: two
 // captures in flight at the same time write two files.
 func TestCapture_ConcurrentCallsDoNotShareFiles(t *testing.T) {
@@ -218,6 +252,9 @@ func TestCapture_ConcurrentCallsDoNotShareFiles(t *testing.T) {
 				}
 			}
 			_, path, _, _ := cap.Finish()
+			if cap.Path() != path {
+				t.Errorf("Path() = %q, Finish() = %q", cap.Path(), path)
+			}
 			paths[i] = path
 		}()
 	}

@@ -323,6 +323,27 @@ func TestGuard_ReasonNamesWhatItCaught(t *testing.T) {
 	}
 }
 
+// TestGuard_FollowsACdPrefix is A-16's working-directory rule: a leading cd
+// moves the base the targets resolve against, and a cd the guard cannot read
+// leaves the following delete unresolvable rather than guessed.
+func TestGuard_FollowsACdPrefix(t *testing.T) {
+	f := newGuardFixture(t)
+	f.mkdirs(t, "tmp/dir-a", "workspace/inner")
+
+	// From tmp, ../workspace is the workspace's own subdirectory: inside.
+	if got, blocked := f.g.Check("cd tmp; rm -r ../workspace/inner"); blocked {
+		t.Errorf("the target resolves inside the workspace, got %s: %s", got.Marker, got.Reason)
+	}
+	// From the workspace itself the same string is the parent of the workspace,
+	// which is outside: the two answers differ only by the cd.
+	if got, blocked := f.g.Check("rm -r ../workspace/inner"); !blocked || got.Marker != MarkerOutside {
+		t.Errorf("without the cd the target is outside, got %v / %q", blocked, got.Marker)
+	}
+	if got, blocked := f.g.Check("cd $UNSET_DIR; rm -f x"); !blocked || got.Marker != MarkerUnresolved {
+		t.Errorf("a cd the guard cannot read makes the target unresolvable, got %v / %q", blocked, got.Marker)
+	}
+}
+
 // TestGuard_ClosesTheShellTool drives the guard through the tool, which is what
 // the model calls: the refusal is the tool error, and an allowed delete really
 // deletes.

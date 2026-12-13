@@ -605,7 +605,7 @@ func (a *Agent) processMessage(ctx context.Context, msg *nanoprotocol.InboundMes
 			if result == "" {
 				result = "(no output)"
 			}
-			result = capToolResult(result, a.config.MaxToolResultChars)
+			result = capToolResult(result, a.config.MaxToolResultChars, a.config.ToolCapture)
 			sess.AddMessage(provider.Message{
 				Role:       "tool",
 				ToolCallID: tc.ID,

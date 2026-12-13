@@ -576,7 +576,10 @@ func runAgent(userID string, bindingID int64, agentID, busURL string, readyFD in
 		// assistant message run one after another, so a caller that wants them at
 		// the same time asks here. The loop injects its dispatch per turn.
 		if keep("parallel_execution") {
-			registry.Register(tool.NewParallelTool())
+			parallel := tool.NewParallelTool()
+			parallel.MaxChars = merged.Agent.MaxToolResultChars
+			parallel.Capture = shellRuntime.Capture
+			registry.Register(parallel)
 		}
 
 		return registry
@@ -614,6 +617,9 @@ func runAgent(userID string, bindingID int64, agentID, busURL string, readyFD in
 			"dir", toolOutputDir, "error", err)
 		toolOutputDir = ""
 	}
+	// The loop and the subagents save what their safety net cuts, with the same
+	// bounds as a command capture.
+	subCfg.ToolCapture = tool.CaptureConfig{Dir: toolOutputDir, Home: agentHome, Shared: sharedWS}
 
 	// mcpToolsByServer holds the connected MCP tool adapters grouped by server
 	// id, refreshed on every capability rebuild (idle-deferred, so reads by the
@@ -684,6 +690,7 @@ func runAgent(userID string, bindingID int64, agentID, busURL string, readyFD in
 		Temperature:                 merged.Agent.Temperature,
 		TopP:                        merged.Agent.TopP,
 		MaxToolResultChars:          merged.Agent.MaxToolResultChars,
+		ToolCapture:                 tool.CaptureConfig{Dir: toolOutputDir, Home: agentHome, Shared: sharedWS},
 		SummarizeTokenPercent:       merged.Agent.SummarizeTokenPercent,
 		SummarizeMessageThreshold:   merged.Agent.SummarizeMessageThreshold,
 		TitleRefreshMessages:        merged.Agent.TitleRefreshMessages,

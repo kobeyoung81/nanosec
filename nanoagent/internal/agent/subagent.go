@@ -34,6 +34,9 @@ type SubagentConfig struct {
 	// MaxToolResultChars caps a subagent tool result fed back to the model
 	// (0 = uncapped). A profile's own setting overrides it.
 	MaxToolResultChars int
+	// ToolCapture is where the safety net saves a cut result so its marker can
+	// name the full text (FR-7). Empty means "do not save".
+	ToolCapture tool.CaptureConfig
 	// ReasoningEffort caps the subagent's thinking ("low"/"minimal"/...);
 	// empty = never send reasoning_effort, "none" = turn thinking off.
 	ReasoningEffort string
@@ -347,7 +350,7 @@ func (m *SubagentManager) execute(ctx context.Context, profile SubagentProfile, 
 			if maxChars <= 0 {
 				maxChars = m.cfg.MaxToolResultChars
 			}
-			res = capToolResult(res, maxChars)
+			res = capToolResult(res, maxChars, m.cfg.ToolCapture)
 			// Always append the result — including for denied/failed tools — so
 			// every assistant tool call is answered. Otherwise the next request
 			// is rejected with "tool_calls must be followed by tool messages".

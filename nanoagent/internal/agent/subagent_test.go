@@ -124,7 +124,9 @@ func TestSubagent_TruncatesToolResult(t *testing.T) {
 	}
 	// The profile budget is the body; the marker and paging footer may use the
 	// reserve above it, and nothing more.
-	if limit := 20 + toolResultFooterReserve; len(toolMsg) > limit+64 {
+	// The budget is the body; the marker (which now names where the cut text
+	// went) may use the reserve and its own length above it.
+	if limit := 20 + toolResultFooterReserve; len(toolMsg) > limit+256 {
 		t.Fatalf("tool result kept too much content: %d bytes, limit %d", len(toolMsg), limit)
 	}
 }

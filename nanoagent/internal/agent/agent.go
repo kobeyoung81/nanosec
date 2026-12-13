@@ -99,6 +99,9 @@ type Config struct {
 	Temperature               *float32
 	TopP                      float32
 	MaxToolResultChars        int
+	// ToolCapture is where a result cut by the safety net is saved so its marker
+	// can name the full text (FR-7). Empty means "do not save".
+	ToolCapture tool.CaptureConfig
 	SummarizeTokenPercent     int
 	SummarizeMessageThreshold int
 	// TitleRefreshMessages is the minimum number of new messages before an

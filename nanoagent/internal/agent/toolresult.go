@@ -3,6 +3,8 @@ package agent
 import (
 	"fmt"
 	"strings"
+
+	"github.com/kobeyoung81/nanosec/nanoagent/internal/tool"
 )
 
 // toolResultFooterReserve is the space kept free above the body budget so a
@@ -13,12 +15,18 @@ const toolResultFooterReserve = 1024
 // capToolResult bounds one tool result before it joins the transcript. maxChars
 // is the *body* budget, not the whole result: a tool that fills it still has to
 // fit its marker and its paging footer, so the cut sits one reserve above.
-func capToolResult(result string, maxChars int) string {
+//
+// This is the safety net for results no tool capped (an MCP server's answer, a
+// subagent's summary). When it fires the dropped text is saved and named, so the
+// old `[...truncated N characters]` — which said content was lost but not where
+// it went — is gone (design §4, FR-7).
+func capToolResult(result string, maxChars int, capture tool.CaptureConfig) string {
 	if maxChars <= 0 || len(result) <= maxChars+toolResultFooterReserve {
 		return result
 	}
 	limit := maxChars + toolResultFooterReserve
-	return result[:limit] + fmt.Sprintf("\n\n[...truncated %d characters]", len(result)-limit)
+	path := tool.SpillText(capture, []byte(result))
+	return result[:limit] + "\n\n" + tool.ByteMarker(len(result)-limit, len(result), path)
 }
 
 // toolResultForError renders a call that failed. What the tool did produce — a

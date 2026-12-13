@@ -108,6 +108,11 @@ func NewCapture(cfg CaptureConfig) (*Capture, error) {
 // workspace. It runs on every capture, not once at startup, because the
 // directory can be replaced between calls.
 func captureDir(cfg CaptureConfig) (string, bool) {
+	if cfg.Dir == "" {
+		// Empty means "body only". Resolving it would land on "." and write
+		// into whatever directory the process happens to run in.
+		return "", false
+	}
 	real, err := filepath.EvalSymlinks(cfg.Dir)
 	if err != nil {
 		return "", false
@@ -255,6 +260,38 @@ func captureCharBoundary(b []byte) int {
 		}
 	}
 	return cut
+}
+
+// SpillText saves a whole result in the capture directory and returns its path,
+// or "" when the directory is unusable. It is the escape hatch for the layers
+// that cut a result without running a command — the agent loop's safety net and
+// the parallel renderer: both drop content, so both must be able to name where
+// the whole text went (FR-7).
+func SpillText(cfg CaptureConfig, data []byte) string {
+	dir, ok := captureDir(cfg)
+	if !ok {
+		return ""
+	}
+	name, err := captureName()
+	if err != nil {
+		return ""
+	}
+	path := filepath.Join(dir, name)
+	if err := os.WriteFile(path, data, captureFilePerm); err != nil {
+		return ""
+	}
+	return path
+}
+
+// ByteMarker is the truncation marker for content cut by byte count rather than
+// by line (a merged batch, a safety net). It keeps the closed set's single
+// literal and names the amount, the total and where the full text is.
+func ByteMarker(omitted, total int, path string) string {
+	where := path
+	if where == "" {
+		where = "(本次调用未保存全文)"
+	}
+	return fmt.Sprintf("[truncated] 已省略 %d / 总 %d 字节；全文：%s", omitted, total, where)
 }
 
 // Marker renders the truncation marker lines for a finished capture (FR-7,

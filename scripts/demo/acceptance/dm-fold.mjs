@@ -415,13 +415,12 @@ async function runFolded(browser) {
           rows: await rowsIn(page).count(),
         })
 
-        // TP-22: a panel that went away comes back folded. Two routes, because the
-        // app has two: the activity-bar icon (close, then open) and the layout
-        // menu's own switch after the dock header's Hide button. The design's §9.2
-        // says "Hide dock, then click the icon once", but a single click only puts
-        // the tab back and leaves the dock at width 0 (measured on both the old and
-        // the new build), so that step would wait forever for a box that never
-        // comes. AC-13 does not name a route; this follows the two that work.
+        // TP-22: a panel that went away comes back folded. One click now restores
+        // the dock (fixed in this batch); this case keeps its two existing routes
+        // — the activity-bar icon (close, then open) and the layout menu's own
+        // switch after the dock header's Hide button — so it stays a regression of
+        // the routes it always tested. The one-click route is covered by
+        // dock-restore.mjs (D-2).
         const bar22 = page.locator('[data-activity-bar] [data-plugin-id="agents"]').first()
         await expandDMs(page)
         await bar22.click()

@@ -292,9 +292,20 @@ func parseDue(in string, from time.Time) (time.Time, bool) {
 	if from.IsZero() {
 		from = time.Now().UTC()
 	}
+	offset, ok := parseDueOffset(in)
+	if !ok {
+		return time.Time{}, false
+	}
+	return from.Add(offset), true
+}
+
+// parseDueOffset is parseDue without the anchor: the sweep caches the duration
+// per version and adds each instance's own start time, so the definition is read
+// once instead of per instance. One parser, so the two readers cannot disagree.
+func parseDueOffset(in string) (time.Duration, bool) {
 	s := strings.TrimSpace(strings.ToUpper(in))
 	if s == "" {
-		return time.Time{}, false
+		return 0, false
 	}
 	days := 0
 	rest := s
@@ -331,13 +342,13 @@ func parseDue(in string, from time.Time) (time.Time, bool) {
 		case "S":
 			// seconds do not change a sentence that says "hours"
 		default:
-			return time.Time{}, false
+			return 0, false
 		}
 	}
 	if days == 0 && hours == 0 && minutes == 0 {
-		return time.Time{}, false
+		return 0, false
 	}
-	return from.Add(time.Duration(days)*24*time.Hour + time.Duration(hours)*time.Hour + time.Duration(minutes)*time.Minute), true
+	return time.Duration(days)*24*time.Hour + time.Duration(hours)*time.Hour + time.Duration(minutes)*time.Minute, true
 }
 
 func leadingNumber(s string) int {

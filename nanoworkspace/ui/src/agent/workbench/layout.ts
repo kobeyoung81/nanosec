@@ -121,12 +121,29 @@ function removeFromDock(dock: DockState, panelId: string): string | null {
   return dock.active
 }
 
+// A hidden dock stays hidden until `hiddenSlots[dock]` is cleared: the header
+// control and the layout switch both just toggle that flag. A click on the
+// activity bar therefore has to clear it too, or the click only reshuffles
+// tabs inside a region nobody can see.
+function revealDock(layout: WorkbenchLayout, dock: DockId): void {
+  if (dock !== 'center' && layout.hiddenSlots[dock]) {
+    layout.hiddenSlots[dock] = false
+  }
+}
+
 // togglePlugin shows a hidden plugin (at its last dock, or its default dock) or
 // hides an active plugin. A visible-but-inactive plugin is just activated.
+// When the panel's dock is hidden the click reveals the dock instead: the panel
+// keeps its tab and becomes the active one, so only one click is needed.
 export function togglePlugin(layout: WorkbenchLayout, panelId: string, defaults: Record<string, DockId>): DockId {
   const current = findPanelDock(layout, panelId)
   if (current) {
     const dock = layout.docks[current]
+    if (current !== 'center' && layout.hiddenSlots[current]) {
+      revealDock(layout, current)
+      dock.active = panelId
+      return current
+    }
     if (dock.active === panelId) {
       removeFromDock(dock, panelId)
       return current
@@ -135,6 +152,7 @@ export function togglePlugin(layout: WorkbenchLayout, panelId: string, defaults:
     return current
   }
   const target = layout.lastSlot[panelId] ?? defaults[panelId]
+  revealDock(layout, target)
   const dock = layout.docks[target]
   dock.tabs.push(panelId)
   dock.active = panelId

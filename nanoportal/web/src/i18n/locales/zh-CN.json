@@ -2548,7 +2548,8 @@
         "status": "状态",
         "unit": "归属单元",
         "creator": "创建者",
-        "number": "编号"
+        "number": "编号",
+        "created": "创建时间"
       },
       "form": {
         "more": "补充类型、来源与经办人",
@@ -2678,7 +2679,15 @@
         "priorityInvalid": "优先级只能是 P0、P1、P2、P3 或留空",
         "notEditable": {
           "general": "字段 {{field}} 不可编辑：{{hint}}",
-          "restricted": "受限标记不可经编辑修改，请使用专门动作"
+          "restricted": "受限标记不可经编辑修改，请使用专门动作",
+          "hint": {
+            "status": "状态只能通过分诊、排期等动作改变",
+            "unit": "归属单元不可经编辑改变",
+            "batch": "批次归属只能通过批次动作改变",
+            "creator": "创建者不可改",
+            "number": "编号是分配出来的，不可改",
+            "restricted": "受限标记不可经编辑修改，请使用专门动作"
+          }
         },
         "transfer": {
           "pending": "待接收期间不可编辑",

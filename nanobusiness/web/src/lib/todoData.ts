@@ -123,6 +123,27 @@ export function deliverBlocked(todo: ApiTodo): '' | 'status' | 'batch' | 'transf
   return ''
 }
 
+// The service names the submitted key; the locale names the concept (the body
+// says bu_id/org_id, the person reads "owning unit").
+function fieldToken(field: string): string {
+  switch (field) {
+    case 'bu_id':
+    case 'org_id':
+      return 'unit'
+    case 'created_by':
+      return 'creator'
+    case 'batch_id':
+      return 'batch'
+    case 'number':
+      return 'number'
+    case 'status':
+      return 'status'
+    case 'restricted':
+      return 'restricted'
+  }
+  return field
+}
+
 // One place maps a service code to a sentence, so the panel and the page say
 // the same thing (NFR-5).
 export function todoErrorMessage(
@@ -140,10 +161,12 @@ export function todoErrorMessage(
       })
     case 'todo_field_not_editable': {
       if (params.reason === 'restricted') return t('bu.todo.error.notEditable.restricted')
-      const field = String(params.field ?? '')
+      const token = fieldToken(String(params.field ?? ''))
       return t('bu.todo.error.notEditable.general', {
-        field: field ? t(`bu.todo.field.${field}`) : '?',
-        hint: field ? t(`bu.todo.field.${field}`) : '?',
+        field: t(`bu.todo.field.${token}`),
+        // The hint explains why the field is outside an edit, so it is not the
+        // label repeated: "字段 状态 不可编辑：状态" was review F7.
+        hint: t(`bu.todo.error.notEditable.hint.${token}`),
       })
     }
     case 'todo_priority_invalid':

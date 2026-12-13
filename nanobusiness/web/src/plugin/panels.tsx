@@ -10,8 +10,10 @@ import {
   afterPage,
   afterPick,
   emptySelection,
+  fallbackFilter,
   isActionable,
   isHistory,
+  neverStarted as noInstances,
   pickCurrent,
   runBadge,
   taskTone,
@@ -30,7 +32,7 @@ import { PartitionTabs } from '../components/workbench/PartitionTabs'
 import { UnitSelect } from '../components/workbench/UnitSelect'
 import { TodoPartition } from '../components/workbench/TodoPartition'
 import { todoApi, type ApiBatch, type ApiChange, type ApiTodo, type ApiUnit } from '../lib/todoApi'
-import { errorMessage } from '../lib/todoData'
+import { todoErrorMessage } from '../lib/todoData'
 import { readSelectedUnit, resolveUnit, writeSelectedUnit } from '../lib/unitSelection'
 import {
   clearConditions,
@@ -86,6 +88,7 @@ export function TasksPanel({ ctx }: { ctx: PanelContext }) {
   const [selection, setSelection] = useState<RunSelection>(emptySelection)
   const [selectedTask, setSelectedTask] = useState('')
   const [starting, setStarting] = useState(false)
+  const [fallbackDone, setFallbackDone] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [split, setSplit] = useState(() => readSplitWidth())
@@ -95,7 +98,9 @@ export function TasksPanel({ ctx }: { ctx: PanelContext }) {
   const selectedRun = selection.selected
   const t = ctx.t
   const report = (err: unknown) => {
-    const message = errorMessage(err)
+    // The service's code is the message (NFR-5): a version conflict has to read
+    // in zh-CN with the current rev and the actor, not as an English sentence.
+    const message = todoErrorMessage(err, ctx.t)
     setError(message)
     ctx.toast.error(message)
   }
@@ -134,6 +139,7 @@ export function TasksPanel({ ctx }: { ctx: PanelContext }) {
     setRunPage(0)
     setDetail(null)
     setError('')
+    setFallbackDone(false)
     todoApi
       .batches({ org: unit.org_id, bu: unit.bu_id })
       .then((res) => setBatches(res.batches ?? []))
@@ -232,6 +238,19 @@ export function TasksPanel({ ctx }: { ctx: PanelContext }) {
       setSelectedTask(current?.id ?? '')
     }
   }, [tasks, current, currentActionable, selectedTask])
+
+  const runCounts = runs.data?.counts ?? { running: 0, completed: 0, cancelled: 0 }
+  // No running instance but history exists: show the history instead of an
+  // empty tasks partition. Once per unit, so switching back keeps the choice.
+  useEffect(() => {
+    if (fallbackDone || !unit?.home) return
+    const next = fallbackFilter(runCounts, state.run.state)
+    if (!next) return
+    setFallbackDone(true)
+    setState((current) => ({ ...current, run: { state: next } }))
+    setRunPage(0)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [runCounts.running, runCounts.completed, runCounts.cancelled, state.run.state, fallbackDone, unit?.home])
 
   const todoRows = todos.data?.todos ?? []
   const todoTotal = todos.data?.total ?? 0
@@ -367,6 +386,7 @@ export function TasksPanel({ ctx }: { ctx: PanelContext }) {
     setSelectedTask('')
   }
 
+  const isNeverStarted = noInstances(runCounts)
   const runList = (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex flex-wrap items-center gap-2 border-b px-2 py-1.5">
@@ -390,7 +410,14 @@ export function TasksPanel({ ctx }: { ctx: PanelContext }) {
         <>
           <div data-bu-run-list="" className="min-h-0 flex-1 overflow-y-auto">
             {runs.loading && runRows.length === 0 && [0, 1, 2, 3].map((i) => <Skeleton key={i} className="m-2 h-14" />)}
-            {!runs.loading && runTotal === 0 && (
+            {!runs.loading && isNeverStarted && (
+              <div data-bu-panel-empty="" className="flex flex-col items-start gap-2 p-4 text-xs text-muted-foreground">
+                <span className="text-sm font-medium text-foreground">{t('bu.panel.empty')}</span>
+                <span>{t('bu.panel.neverStarted')}</span>
+                <Button size="sm" onClick={() => setStarting(true)}>{t('bu.panel.start')}</Button>
+              </div>
+            )}
+            {!runs.loading && !isNeverStarted && runTotal === 0 && (
               <div className="flex flex-col items-start gap-2 p-4 text-xs text-muted-foreground">
                 <span>{t('bu.panel.noMatch')}</span>
               </div>

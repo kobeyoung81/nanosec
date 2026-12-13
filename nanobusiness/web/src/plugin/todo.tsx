@@ -4,11 +4,11 @@ import { setBuToken } from '../lib/fetch'
 import { setTranslator } from '../i18n'
 import type { PageContext } from '../contract'
 import {
-  todoApi, TodoApiError,
+  todoApi,
   type ApiBatch, type ApiChange, type ApiMember, type ApiStats, type ApiTodo, type ApiUnit,
 } from '../lib/todoApi'
 import { defaultFilter, filterToQuery, statsFilter, toggleValue, type TodoFilter } from '../lib/todoFilter'
-import { errorMessage } from '../lib/todoData'
+import { todoErrorMessage } from '../lib/todoData'
 import { TodoShell, type TodoTab } from '../components/todo/TodoShell'
 import { TodoForm } from '../components/todo/TodoForm'
 import { TodoList } from '../components/todo/TodoList'
@@ -47,7 +47,8 @@ export function TodoPage({ ctx }: { ctx: PageContext }) {
 
   const report = useCallback(
     (err: unknown) => {
-      const message = err instanceof TodoApiError ? `${err.code}: ${err.message}` : errorMessage(err)
+      // One mapping for every code, shared with the workbench panel (NFR-5).
+      const message = todoErrorMessage(err, ctx.t)
       setError(message)
       ctx.toast.error(message)
     },

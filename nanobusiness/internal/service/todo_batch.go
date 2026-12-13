@@ -205,9 +205,23 @@ func (s *Service) mutateBatch(ctx context.Context, b *store.TodoBatch, mutate fu
 // batchAdd puts scheduled todos in an open batch. Only a scheduled todo may
 // join, and only one uncancelled batch at a time (AC-28/29).
 func (s *Service) batchAdd(ctx context.Context, b *store.TodoBatch, principal string, ids []string) error {
+	_, err := s.batchAddJoined(ctx, b, principal, ids)
+	return err
+}
+
+// batchAddJoined reports the rows it actually wrote. There are no
+// multi-document transactions here, so a caller — or this function itself, when
+// a later member is refused — must put the written rows back; otherwise a todo
+// keeps a batch_id the batch never recorded (review F2).
+func (s *Service) batchAddJoined(ctx context.Context, b *store.TodoBatch, principal string, ids []string) ([]string, error) {
 	repo := s.todosRepo()
+	joined := []string{}
 	if len(ids) == 0 {
-		return todoField("member_ids")
+		return joined, todoField("member_ids")
+	}
+	rollback := func(err error) ([]string, error) {
+		s.releaseBatchMembers(ctx, principal, b.ID, joined)
+		return joined, err
 	}
 	now := s.todoClock()
 	// Every row is read before the batch CAS: the closure must not call back
@@ -216,25 +230,25 @@ func (s *Service) batchAdd(ctx context.Context, b *store.TodoBatch, principal st
 	for _, id := range ids {
 		t, err := repo.Load(ctx, id)
 		if err != nil {
-			return mapLoadErr(err)
+			return rollback(mapLoadErr(err))
 		}
 		// A hand-over in flight blocks both sides: the source may not freeze it
 		// into a batch, and the target may not either until it accepts (AC-27).
 		if t.Transfer != nil && t.Transfer.State == "pending" {
 			if t.Transfer.TargetOrg == b.OrgID && t.Transfer.TargetBU == b.BUID {
-				return todoTransferConflict("target", "pending")
+				return rollback(todoTransferConflict("target", "pending"))
 			}
-			return todoTransferConflict("source", "pending")
+			return rollback(todoTransferConflict("source", "pending"))
 		}
 		if t.OrgID != b.OrgID || t.BUID != b.BUID || t.DeletedAt != nil {
-			return todoNotFound()
+			return rollback(todoNotFound())
 		}
 		if !todo.IsBatchable(todo.Status(t.Status)) {
-			return todoBatchConflict("not_schedulable:" + t.Status)
+			return rollback(todoBatchConflict("not_schedulable:" + t.Status))
 		}
 		if t.BatchID != "" {
 			if other, err := repo.LoadBatch(ctx, t.BatchID); err == nil && other.State != "cancelled" {
-				return todoBatchConflict("already_batched:" + other.ID)
+				return rollback(todoBatchConflict("already_batched:" + other.ID))
 			}
 		}
 		if err := repo.CAS(ctx, t.ID, t.Rev, func(cur *store.Todo) {
@@ -242,14 +256,36 @@ func (s *Service) batchAdd(ctx context.Context, b *store.TodoBatch, principal st
 			cur.UpdatedBy, cur.UpdatedAt = principal, now
 			appendChange(cur, now, "batch", string(BatchAdd), principal, "", "", "", map[string]any{"batch_id": b.ID, "batch_name": b.Name})
 		}); err != nil {
-			return err
+			return rollback(err)
 		}
+		joined = append(joined, t.ID)
 		members = append(members, store.TodoBatchMember{ID: t.ID, Number: t.Number, Title: t.Title})
 	}
-	return s.mutateBatch(ctx, b, func(cur *store.TodoBatch) {
+	if err := s.mutateBatch(ctx, b, func(cur *store.TodoBatch) {
 		cur.Members = append(cur.Members, members...)
 		appendBatchChange(cur, now, "batch", string(BatchAdd), principal, "", "", "", map[string]any{"added": len(members)})
-	})
+	}); err != nil {
+		return rollback(err)
+	}
+	return joined, nil
+}
+
+// releaseBatchMembers clears batch_id on the rows a failed add wrote. It reads
+// each row again inside the loop because the CAS closure must stay pure.
+func (s *Service) releaseBatchMembers(ctx context.Context, principal, batchID string, ids []string) {
+	repo := s.todosRepo()
+	now := s.todoClock()
+	for _, id := range ids {
+		t, err := repo.Load(ctx, id)
+		if err != nil || t.BatchID != batchID {
+			continue
+		}
+		_ = repo.CAS(ctx, id, t.Rev, func(cur *store.Todo) {
+			cur.BatchID = ""
+			cur.UpdatedBy, cur.UpdatedAt = principal, now
+			appendChange(cur, now, "batch", string(BatchRemove), principal, "rollback", "", "", map[string]any{"batch_id": batchID})
+		})
+	}
 }
 
 func (s *Service) batchRemove(ctx context.Context, b *store.TodoBatch, principal string, ids []string) error {

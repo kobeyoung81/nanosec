@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -565,5 +566,76 @@ func TestTodoBatchCreate_RollsBackOnInvalidMember(t *testing.T) {
 	row, _ := f.repo.Load(context.Background(), fresh.ID)
 	if row.BatchID != "" {
 		t.Fatalf("a rolled-back batch left batch_id %q", row.BatchID)
+	}
+}
+
+// F2 of the review: when the second member cannot join, the first one must not
+// keep a batch_id pointing at a batch that is no longer listed.
+func TestTodoBatchCreate_RollsBackTheMembersItAlreadyWrote(t *testing.T) {
+	f := newTodoFixture(t)
+	good := f.schedulable(t, "u:a", "u:a", "bu1", "can join")
+	bad := f.create(t, "u:a", "u:a", "bu1", "still triage")
+	_, err := f.svc.TodoBatchCreate(context.Background(), "u:a", "u:a", "bu1", "half", []string{good.ID, bad.ID})
+	wantCode(t, err, CodeTodoBatch)
+	row, _ := f.repo.Load(context.Background(), good.ID)
+	if row.BatchID != "" {
+		t.Fatalf("the first member kept batch_id %q after the rollback", row.BatchID)
+	}
+	batches, err := f.svc.TodoBatches(context.Background(), "u:a", "u:a", "bu1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(batches) != 0 {
+		t.Fatalf("a rolled-back batch is still listed: %+v", batches)
+	}
+	// The rollback is in the register, so the change history explains the flip.
+	last := row.ChangeLog[len(row.ChangeLog)-1]
+	if last.Reason != "rollback" {
+		t.Fatalf("the rollback row = %+v", last)
+	}
+}
+
+// F4: saving without touching a content field is a no-op, not a revision.
+func TestTodoEdit_RevOnlyDoesNotBump(t *testing.T) {
+	f := newTodoFixture(t)
+	v := f.create(t, "u:a", "u:a", "bu1", "before")
+	k := len(v.ChangeLog)
+	same, err := f.edit(t, "u:a", v.ID, map[string]any{"rev": v.Rev})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if same.Rev != v.Rev || len(same.ChangeLog) != k {
+		t.Fatalf("rev-only edit = rev %d, %d change rows", same.Rev, len(same.ChangeLog))
+	}
+}
+
+// F3: the losing side of a CAS race still learns the current version, who holds
+// it and that the submission was its own.
+func TestEditCASError_CarriesTheActor(t *testing.T) {
+	p, ok := asProblem(editCASError(todoStateChanged(7, "u:winner", ""), 3, "u:stale", "agent:a-1"))
+	if !ok || p.Code != CodeTodoStateChanged {
+		t.Fatalf("cas error = %v", editCASError(todoStateChanged(7, "u:winner", ""), 3, "u:stale", "agent:a-1"))
+	}
+	if p.Params["rev"] != int64(7) || p.Params["by"] != "u:winner" || p.Params["actor"] != "agent:a-1" {
+		t.Fatalf("params = %+v", p.Params)
+	}
+	// A non-conflict error keeps its carrier.
+	if !errors.Is(editCASError(ErrNotFound, 3, "", "a"), ErrNotFound) {
+		t.Fatal("editCASError rewrote an unrelated error")
+	}
+}
+
+// F6 (second half of AC-3): with both unit keys in the body, both are named.
+func TestTodoEdit_ReportsBothUnitKeys(t *testing.T) {
+	f := newTodoFixture(t)
+	v := f.create(t, "u:a", "u:a", "bu1", "before")
+	_, err := f.edit(t, "u:a", v.ID, map[string]any{"rev": v.Rev, "org_id": "u:b", "bu_id": "bu2"})
+	p, ok := asProblem(err)
+	if !ok || p.Code != CodeTodoFieldNotEdit {
+		t.Fatalf("unit keys = %v", err)
+	}
+	fields, _ := p.Params["fields"].([]string)
+	if len(fields) != 2 {
+		t.Fatalf("fields = %v", fields)
 	}
 }

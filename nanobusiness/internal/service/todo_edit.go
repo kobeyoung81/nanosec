@@ -166,6 +166,13 @@ func (s *Service) TodoEdit(ctx context.Context, principal, id string, raw map[st
 	if patch.Rev != t.Rev {
 		return nil, todoStateChanged(t.Rev, t.UpdatedBy, principal)
 	}
+	// A rev-only submission has nothing to change; answering the row as it is
+	// keeps "save without touching a field" from adding a revision and an empty
+	// change row (review F4).
+	if patch.Title == nil && patch.Problem == nil && patch.Details == nil && patch.Type == nil &&
+		patch.Source == nil && patch.Assignee == nil && patch.Priority == nil {
+		return s.TodoGet(ctx, principal, id)
+	}
 	priority := todo.PriorityUnset
 	if patch.Priority != nil {
 		priority, _ = todo.ParsePriority(*patch.Priority)
@@ -199,7 +206,24 @@ func (s *Service) TodoEdit(ctx context.Context, principal, id string, raw map[st
 		appendChange(cur, now, "edit", "edit", principal, "", "", "", map[string]any{"from": from, "to": to})
 	})
 	if err != nil {
-		return nil, err
+		return nil, editCASError(err, t.Rev, t.UpdatedBy, principal)
 	}
 	return s.TodoGet(ctx, principal, id)
+}
+
+// editCASError fills the actor a competing writer cannot know: the repository
+// sees the winner's row, not who lost (review F3, AC-9).
+func editCASError(err error, expected int64, by, actor string) error {
+	p, ok := asProblem(err)
+	if !ok || p.Code != CodeTodoStateChanged {
+		return err
+	}
+	rev := expected
+	if v, ok := p.Params["rev"].(int64); ok {
+		rev = v
+	}
+	if v, ok := p.Params["by"].(string); ok && v != "" {
+		by = v
+	}
+	return todoStateChanged(rev, by, actor)
 }

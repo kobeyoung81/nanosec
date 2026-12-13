@@ -2548,7 +2548,8 @@
         "status": "Status",
         "unit": "Owning unit",
         "creator": "Creator",
-        "number": "Number"
+        "number": "Number",
+        "created": "Created"
       },
       "form": {
         "more": "Add type, source and assignee",
@@ -2678,7 +2679,15 @@
         "priorityInvalid": "Priority must be P0, P1, P2, P3 or empty",
         "notEditable": {
           "general": "The field {{field}} is not editable: {{hint}}",
-          "restricted": "The restricted flag cannot be changed by an edit; use the dedicated action"
+          "restricted": "The restricted flag cannot be changed by an edit; use the dedicated action",
+          "hint": {
+            "status": "the status changes through triage/schedule, not an edit",
+            "unit": "the owning unit cannot be changed by an edit",
+            "batch": "the batch changes through batch actions",
+            "creator": "the creator cannot be changed",
+            "number": "the number is assigned, not edited",
+            "restricted": "the restricted flag has its own action"
+          }
         },
         "transfer": {
           "pending": "Not editable while the hand-over is pending",

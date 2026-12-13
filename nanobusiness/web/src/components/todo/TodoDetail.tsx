@@ -83,6 +83,7 @@ export function TodoDetail({ todo, changes, busy, onClose, onAct, onEdit, onDele
         <Field label={t('bu.todo.field.priority')} value={priorityLabel(t, todo.priority)} />
         {todo.batch_id ? <Field label={t('bu.todo.field.batch')} value={batchLabel || todo.batch_id} /> : null}
         <Field label={t('bu.todo.field.details')} value={todo.details} />
+        <Field label={t('bu.todo.field.created')} value={formatWhen(todo.created_at)} />
         <Field label={t('bu.todo.field.updated')} value={formatWhen(todo.updated_at)} />
         {todo.deferral ? <Field label={t('bu.todo.field.deferReason')} value={todo.deferral.reason} /> : null}
         {todo.deferral ? <Field label={t('bu.todo.field.reviewCondition')} value={todo.deferral.review_condition} /> : null}

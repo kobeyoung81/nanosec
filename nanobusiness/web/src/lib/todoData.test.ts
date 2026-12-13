@@ -110,3 +110,20 @@ describe('priority and batch display', () => {
     expect(todoErrorMessage(pending, t)).toBe('bu.todo.error.transfer.pending')
   })
 })
+
+describe('field refusals read as concepts', () => {
+  const t = (key: string, options?: Record<string, unknown>) =>
+    options ? `${key}:${JSON.stringify(options)}` : key
+
+  it('names the unit for bu_id/org_id and hints with a sentence', () => {
+    const err = Object.assign(new Error('x'), {
+      code: 'todo_field_not_editable',
+      params: { field: 'bu_id', fields: ['bu_id', 'org_id'] },
+    })
+    const text = todoErrorMessage(err, t)
+    expect(text).toContain('bu.todo.field.unit')
+    expect(text).toContain('bu.todo.error.notEditable.hint.unit')
+    // The hint must not be the label again (review F7).
+    expect(text).not.toMatch(/"hint":"bu.todo.field.unit"/)
+  })
+})

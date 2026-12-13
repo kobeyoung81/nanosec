@@ -1,0 +1,146 @@
+{
+  "captured_from": "ed53dc96",
+  "note": "captured before the outbound-label batch; header values are recorded but not compared",
+  "fixtures": {
+    "chat": {
+      "body_keys": [
+        "messages",
+        "model"
+      ],
+      "ok": true,
+      "headers": [
+        "accept",
+        "accept-encoding",
+        "authorization",
+        "content-length",
+        "content-type",
+        "user-agent",
+        "x-session-id"
+      ],
+      "user_agent": "Go-http-client/1.1",
+      "session_header": "web:abc"
+    },
+    "main_stream": {
+      "body_keys": [
+        "messages",
+        "model",
+        "stream",
+        "stream_options"
+      ],
+      "deltas": [
+        "c0",
+        "c1"
+      ],
+      "ok": true,
+      "headers": [
+        "accept",
+        "accept-encoding",
+        "authorization",
+        "cache-control",
+        "connection",
+        "content-length",
+        "content-type",
+        "user-agent",
+        "x-session-id"
+      ],
+      "user_agent": "Go-http-client/1.1",
+      "session_header": "web:abc"
+    },
+    "stream_cut": {
+      "body_keys": [
+        "messages",
+        "model",
+        "stream",
+        "stream_options"
+      ],
+      "deltas": [
+        "c0"
+      ],
+      "ok": true,
+      "headers": [
+        "accept",
+        "accept-encoding",
+        "authorization",
+        "cache-control",
+        "connection",
+        "content-length",
+        "content-type",
+        "user-agent",
+        "x-session-id"
+      ],
+      "user_agent": "Go-http-client/1.1",
+      "session_header": "web:abc"
+    },
+    "subagent": {
+      "ok": true
+    },
+    "summarize": {
+      "ok": true,
+      "session_value": "test:sess:summarize"
+    },
+    "timeout": {
+      "body_keys": [
+        "messages",
+        "model"
+      ],
+      "error_kind": "request_timeout",
+      "error_text": "openai chat: llm request timeout (after 2s)",
+      "ok": false,
+      "headers": [
+        "accept",
+        "accept-encoding",
+        "authorization",
+        "content-length",
+        "content-type",
+        "user-agent",
+        "x-session-id"
+      ],
+      "user_agent": "Go-http-client/1.1",
+      "session_header": "web:abc"
+    },
+    "title": {
+      "ok": true,
+      "session_value": "t:1:title"
+    },
+    "upstream_4xx": {
+      "body_keys": [
+        "messages",
+        "model"
+      ],
+      "error_kind": "provider_auth",
+      "error_text": "openai chat: error, status code: 401, status: 401 Unauthorized, message: bad key",
+      "ok": false,
+      "headers": [
+        "accept",
+        "accept-encoding",
+        "authorization",
+        "content-length",
+        "content-type",
+        "user-agent",
+        "x-session-id"
+      ],
+      "user_agent": "Go-http-client/1.1",
+      "session_header": "web:abc"
+    },
+    "upstream_5xx": {
+      "body_keys": [
+        "messages",
+        "model"
+      ],
+      "error_kind": "provider_unavailable",
+      "error_text": "openai chat: error, status code: 502, status: 502 Bad Gateway, message: invalid character '\u003c' looking for beginning of value, body: \u003chtml\u003ebad gateway\u003c/html\u003e",
+      "ok": false,
+      "headers": [
+        "accept",
+        "accept-encoding",
+        "authorization",
+        "content-length",
+        "content-type",
+        "user-agent",
+        "x-session-id"
+      ],
+      "user_agent": "Go-http-client/1.1",
+      "session_header": "web:abc"
+    }
+  }
+}

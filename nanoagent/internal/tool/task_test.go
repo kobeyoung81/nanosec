@@ -141,3 +141,53 @@ func TestAttenuateEnabled(t *testing.T) {
 		t.Errorf("attenuation must not widen the profile, got %v", got)
 	}
 }
+
+// recordingTaskRunner keeps the whole request so the delegation's session can be
+// asserted.
+type recordingTaskRunner struct {
+	requests []TaskRequest
+}
+
+func (r *recordingTaskRunner) Run(_ context.Context, _ CallerPolicy, req TaskRequest, _, _ string) (string, error) {
+	r.requests = append(r.requests, req)
+	return "ok", nil
+}
+
+// TestTaskTool_PassesCallerSession pins the upstream half of the parent-session
+// header: the subagent cannot see the caller's session, so the tool has to hand
+// it over.
+func TestTaskTool_PassesCallerSession(t *testing.T) {
+	runner := &recordingTaskRunner{}
+	tool := NewTaskTool(runner)
+	tool.SetSessionContext("web:abc", "web", "chat")
+
+	if _, err := tool.Execute(context.Background(), map[string]any{"prompt": "go"}); err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	if len(runner.requests) != 1 || runner.requests[0].SessionID != "web:abc" {
+		t.Fatalf("runner saw %+v, want SessionID web:abc", runner.requests)
+	}
+
+	// A caller without a session delegates without one rather than with a
+	// placeholder.
+	noSession := &recordingTaskRunner{}
+	NewTaskTool(noSession).Execute(context.Background(), map[string]any{"prompt": "go"})
+	if len(noSession.requests) != 1 || noSession.requests[0].SessionID != "" {
+		t.Fatalf("runner saw %+v, want an empty SessionID", noSession.requests)
+	}
+}
+
+// TestReadOnlyTaskTool_PassesCallerSession covers the read-only variant, which
+// delegates through the same base tool.
+func TestReadOnlyTaskTool_PassesCallerSession(t *testing.T) {
+	runner := &recordingTaskRunner{}
+	tool := NewReadOnlyTaskTool(runner, []string{"explore", "scout"})
+	tool.SetSessionContext("web:abc", "web", "chat")
+
+	if _, err := tool.Execute(context.Background(), map[string]any{"prompt": "go"}); err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	if len(runner.requests) != 1 || runner.requests[0].SessionID != "web:abc" {
+		t.Fatalf("runner saw %+v, want SessionID web:abc", runner.requests)
+	}
+}

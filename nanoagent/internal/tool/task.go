@@ -8,8 +8,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/kobeyoung81/nanosec/nanoagent/internal/provider"
 	"github.com/google/uuid"
+	"github.com/kobeyoung81/nanosec/nanoagent/internal/provider"
 )
 
 // CallerPolicy is what the calling agent is allowed to use this turn. It is the
@@ -30,6 +30,9 @@ type TaskRequest struct {
 	SubagentType string
 	Description  string
 	Prompt       string
+	// SessionID is the session that asked for this delegation; the subagent
+	// reports it as its parent session. Empty when the caller has none.
+	SessionID string
 }
 
 // TaskRunner runs one subagent. A subagent is an ephemeral "newborn agent" with
@@ -160,8 +163,11 @@ func (t *TaskTool) Execute(ctx context.Context, params map[string]any) (string, 
 	}
 
 	t.mu.RLock()
-	channel, chatID, policy := t.channel, t.chatID, t.policy
+	sessionID, channel, chatID, policy := t.sessionID, t.channel, t.chatID, t.policy
 	t.mu.RUnlock()
+	// The subagent has no way back to this session, so the caller's ID rides on
+	// the request and becomes X-Parent-Session-Id on its model calls.
+	req.SessionID = sessionID
 
 	id := uuid.NewString()[:8]
 	start := time.Now()

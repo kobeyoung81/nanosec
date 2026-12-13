@@ -26,7 +26,7 @@ type ModelInfo struct {
 
 // ProbeProvider lists the models the provider exposes (validates base URL +
 // API key). Returns the model ids plus any metadata the provider reports.
-func ProbeProvider(ctx context.Context, kind, baseURL, apiKey string) ([]ModelInfo, error) {
+func ProbeProvider(ctx context.Context, kind, baseURL, apiKey, clientVersion string) ([]ModelInfo, error) {
 	if err := validate(kind, baseURL); err != nil {
 		return nil, err
 	}
@@ -36,6 +36,7 @@ func ProbeProvider(ctx context.Context, kind, baseURL, apiKey string) ([]ModelIn
 	}
 	req.Header.Set("Accept", "application/json")
 	setAuth(req, apiKey)
+	applyLabels(req, clientVersion)
 
 	resp, err := (&http.Client{}).Do(req)
 	if err != nil {
@@ -92,7 +93,7 @@ func firstNonZero(values ...int) int {
 
 // ProbeModel sends a single-token completion to validate that the model works
 // with the given credentials, and returns the reply text.
-func ProbeModel(ctx context.Context, kind, baseURL, apiKey, model string) (string, error) {
+func ProbeModel(ctx context.Context, kind, baseURL, apiKey, model, clientVersion string) (string, error) {
 	if err := validate(kind, baseURL); err != nil {
 		return "", err
 	}
@@ -112,6 +113,7 @@ func ProbeModel(ctx context.Context, kind, baseURL, apiKey, model string) (strin
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
 	setAuth(req, apiKey)
+	applyLabels(req, clientVersion)
 
 	resp, err := (&http.Client{}).Do(req)
 	if err != nil {

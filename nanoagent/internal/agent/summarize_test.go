@@ -230,3 +230,29 @@ func TestApplySettings_ReportsTriggerClamp(t *testing.T) {
 		t.Errorf("the clamp must be reported, log was: %q", buf.String())
 	}
 }
+
+// TestSummarize_SessionValueNamespace pins the summarizer's own namespace: it is
+// derived from the conversation but distinct from the main-conversation value,
+// and it never carries a parent.
+func TestSummarize_SessionValueNamespace(t *testing.T) {
+	mock := provider.NewMock()
+	mock.Response = &provider.ChatResponse{Content: "summary"}
+	s := newSummarizer(mock, "model", "")
+
+	if _, err := s.summarizeMessages(context.Background(), []provider.Message{
+		{Role: "user", Content: "hello"},
+		{Role: "assistant", Content: "hi"},
+	}, "", "test:sess", nil); err != nil {
+		t.Fatalf("summarizeMessages: %v", err)
+	}
+	if len(mock.Calls) != 1 {
+		t.Fatalf("captured %d calls, want 1", len(mock.Calls))
+	}
+	got := mock.Calls[0].SessionID
+	if got != "test:sess:summarize" {
+		t.Fatalf("summarize session = %q, want test:sess:summarize", got)
+	}
+	if mock.Calls[0].ParentSessionID != "" {
+		t.Fatalf("summarize call carries a parent session %q", mock.Calls[0].ParentSessionID)
+	}
+}

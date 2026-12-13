@@ -43,7 +43,7 @@ func TestSubagent_RetriesGatewayFailureOnce(t *testing.T) {
 		"test-user",
 	)
 
-	res, err := mgr.execute(context.Background(), SubagentProfile{MaxIterations: 3}, tool.CallerPolicy{}, "go", noSubagentProgress)
+	res, err := mgr.execute(context.Background(), SubagentProfile{MaxIterations: 3}, tool.CallerPolicy{}, "go", subagentSession{}, noSubagentProgress)
 	if err != nil {
 		t.Fatalf("execute: %v", err)
 	}
@@ -78,7 +78,7 @@ func TestSubagent_RetriesHtmlErrorPage(t *testing.T) {
 		"test-user",
 	)
 
-	if _, err := mgr.execute(context.Background(), SubagentProfile{MaxIterations: 3}, tool.CallerPolicy{}, "go", noSubagentProgress); err != nil {
+	if _, err := mgr.execute(context.Background(), SubagentProfile{MaxIterations: 3}, tool.CallerPolicy{}, "go", subagentSession{}, noSubagentProgress); err != nil {
 		t.Fatalf("execute: %v", err)
 	}
 	if calls != 2 {
@@ -109,7 +109,7 @@ func TestSubagent_DoesNotRetryFatalErrors(t *testing.T) {
 			&MockBusClient{},
 			"test-user",
 		)
-		if _, err := mgr.execute(context.Background(), SubagentProfile{MaxIterations: 3}, tool.CallerPolicy{}, "go", noSubagentProgress); err == nil {
+		if _, err := mgr.execute(context.Background(), SubagentProfile{MaxIterations: 3}, tool.CallerPolicy{}, "go", subagentSession{}, noSubagentProgress); err == nil {
 			t.Fatalf("expected an error for %q", msg)
 		}
 		if calls != 1 {

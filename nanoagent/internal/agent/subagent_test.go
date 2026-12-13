@@ -31,7 +31,7 @@ func TestSubagent_EmptyCompletionRetriesOnceThenFails(t *testing.T) {
 		"test-user",
 	)
 
-	_, err := mgr.execute(context.Background(), SubagentProfile{MaxIterations: 5}, tool.CallerPolicy{}, "do something", noSubagentProgress)
+	_, err := mgr.execute(context.Background(), SubagentProfile{MaxIterations: 5}, tool.CallerPolicy{}, "do something", subagentSession{}, noSubagentProgress)
 	if err == nil {
 		t.Fatal("expected an error for repeated empty completions")
 	}
@@ -65,7 +65,7 @@ func TestSubagent_EmptyCompletionThenSuccess(t *testing.T) {
 		"test-user",
 	)
 
-	res, err := mgr.execute(context.Background(), SubagentProfile{MaxIterations: 5}, tool.CallerPolicy{}, "do something", noSubagentProgress)
+	res, err := mgr.execute(context.Background(), SubagentProfile{MaxIterations: 5}, tool.CallerPolicy{}, "do something", subagentSession{}, noSubagentProgress)
 	if err != nil {
 		t.Fatalf("execute: %v", err)
 	}
@@ -107,7 +107,7 @@ func TestSubagent_TruncatesToolResult(t *testing.T) {
 		"test-user",
 	)
 
-	if _, err := mgr.execute(context.Background(), SubagentProfile{MaxIterations: 5}, tool.CallerPolicy{}, "go", noSubagentProgress); err != nil {
+	if _, err := mgr.execute(context.Background(), SubagentProfile{MaxIterations: 5}, tool.CallerPolicy{}, "go", subagentSession{}, noSubagentProgress); err != nil {
 		t.Fatalf("execute: %v", err)
 	}
 	if callCount != 2 {
@@ -158,7 +158,7 @@ func TestSubagent_FailedToolStillAppendsResult(t *testing.T) {
 		"test-user",
 	)
 
-	res, err := mgr.execute(context.Background(), SubagentProfile{MaxIterations: 5}, tool.CallerPolicy{}, "go", noSubagentProgress)
+	res, err := mgr.execute(context.Background(), SubagentProfile{MaxIterations: 5}, tool.CallerPolicy{}, "go", subagentSession{}, noSubagentProgress)
 	if err != nil {
 		t.Fatalf("execute: %v", err)
 	}
@@ -185,3 +185,106 @@ func TestSubagent_FailedToolStillAppendsResult(t *testing.T) {
 
 // noSubagentProgress is the no-op progress sink used by the subagent tests.
 func noSubagentProgress(string, string) {}
+
+// TestSubagent_CarriesOwnAndParent pins the delegated identity: the subagent
+// reports a session of its own and the session that asked for it, and the two
+// are different values.
+func TestSubagent_CarriesOwnAndParent(t *testing.T) {
+	mock := provider.NewMock()
+	mock.Response = &provider.ChatResponse{Content: "done"}
+	mgr := NewSubagentManager(
+		SubagentConfig{MaxIterations: 3, Workspace: t.TempDir()},
+		map[string]SubagentProfile{"test": {MaxIterations: 3}},
+		nil,
+		mock,
+		&MockBusClient{},
+		"test-user",
+	)
+
+	if _, err := mgr.Run(context.Background(), tool.CallerPolicy{}, tool.TaskRequest{SubagentType: "test", Prompt: "go", SessionID: "web:abc"}, "web", "chat"); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if len(mock.Calls) != 1 {
+		t.Fatalf("captured %d calls, want 1", len(mock.Calls))
+	}
+	got := mock.Calls[0]
+	if !strings.HasPrefix(got.SessionID, "sub:") {
+		t.Errorf("subagent session = %q, want a sub: value", got.SessionID)
+	}
+	if got.SessionID == "web:abc" {
+		t.Error("subagent reused its parent's session")
+	}
+	if got.ParentSessionID != "web:abc" {
+		t.Errorf("parent session = %q, want web:abc", got.ParentSessionID)
+	}
+}
+
+// TestSubagent_RetryKeepsSessions pins the retry boundary: a retried completion
+// keeps the same session and parent, and only the per-request id may change.
+func TestSubagent_RetryKeepsSessions(t *testing.T) {
+	fastRetry(t)
+	mock := provider.NewMock()
+	calls := 0
+	mock.ResponseFunc = func(ctx context.Context, req provider.ChatRequest) (*provider.ChatResponse, error) {
+		calls++
+		if calls == 1 {
+			return nil, fmt.Errorf("openai chat stream: error, status code: 502, message: Bad Gateway")
+		}
+		return &provider.ChatResponse{Content: "recovered"}, nil
+	}
+	mgr := NewSubagentManager(
+		SubagentConfig{MaxIterations: 3, Workspace: t.TempDir()},
+		map[string]SubagentProfile{"test": {MaxIterations: 3}},
+		nil,
+		mock,
+		&MockBusClient{},
+		"test-user",
+	)
+
+	if _, err := mgr.Run(context.Background(), tool.CallerPolicy{}, tool.TaskRequest{SubagentType: "test", Prompt: "go", SessionID: "web:abc"}, "web", "chat"); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if len(mock.Calls) != 2 {
+		t.Fatalf("captured %d calls, want 2 (1 + retry)", len(mock.Calls))
+	}
+	if mock.Calls[0].SessionID != mock.Calls[1].SessionID {
+		t.Errorf("session changed on retry: %q != %q", mock.Calls[0].SessionID, mock.Calls[1].SessionID)
+	}
+	if mock.Calls[0].ParentSessionID != mock.Calls[1].ParentSessionID || mock.Calls[1].ParentSessionID != "web:abc" {
+		t.Errorf("parent changed on retry: %q / %q", mock.Calls[0].ParentSessionID, mock.Calls[1].ParentSessionID)
+	}
+}
+
+// TestSubagent_ParallelSessionsDiffer pins that two delegations from the same
+// parent get their own sessions while pointing at the same parent.
+func TestSubagent_ParallelSessionsDiffer(t *testing.T) {
+	mock := provider.NewMock()
+	mock.Response = &provider.ChatResponse{Content: "done"}
+	mgr := NewSubagentManager(
+		SubagentConfig{MaxIterations: 3, Workspace: t.TempDir()},
+		map[string]SubagentProfile{"test": {MaxIterations: 3}},
+		nil,
+		mock,
+		&MockBusClient{},
+		"test-user",
+	)
+
+	req := tool.TaskRequest{SubagentType: "test", Prompt: "go", SessionID: "web:abc"}
+	if _, err := mgr.Run(context.Background(), tool.CallerPolicy{}, req, "web", "chat"); err != nil {
+		t.Fatalf("first Run: %v", err)
+	}
+	if _, err := mgr.Run(context.Background(), tool.CallerPolicy{}, req, "web", "chat"); err != nil {
+		t.Fatalf("second Run: %v", err)
+	}
+	if len(mock.Calls) != 2 {
+		t.Fatalf("captured %d calls, want 2", len(mock.Calls))
+	}
+	if mock.Calls[0].SessionID == mock.Calls[1].SessionID {
+		t.Errorf("two delegations shared the session %q", mock.Calls[0].SessionID)
+	}
+	for i, c := range mock.Calls {
+		if c.ParentSessionID != "web:abc" {
+			t.Errorf("call %d parent = %q, want web:abc", i, c.ParentSessionID)
+		}
+	}
+}

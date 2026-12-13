@@ -10,11 +10,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/kobeyoung81/nanosec/nanoprotocol"
+	"github.com/google/uuid"
 	"github.com/kobeyoung81/nanosec/nanoagent/internal/messageid"
 	"github.com/kobeyoung81/nanosec/nanoagent/internal/provider"
 	"github.com/kobeyoung81/nanosec/nanoagent/internal/tool"
-	"github.com/google/uuid"
+	"github.com/kobeyoung81/nanosec/nanoprotocol"
 )
 
 // SubagentConfig holds configuration shared by spawned subagents.
@@ -218,8 +218,12 @@ func (m *SubagentManager) Run(ctx context.Context, policy tool.CallerPolicy, req
 	ctx, cancel := context.WithTimeout(ctx, m.batchTimeout())
 	defer cancel()
 
+	// One run gets one identity: generating it here (not inside execute) keeps the
+	// value stable across the retries that happen in the chat hook.
+	sess := newSubagentSession(req.SessionID)
+
 	id := uuid.NewString()[:8]
-	out, err := m.execute(ctx, profile, policy, req.Prompt, m.progressReporter(id, req.Description, channel, chatID))
+	out, err := m.execute(ctx, profile, policy, req.Prompt, sess, m.progressReporter(id, req.Description, channel, chatID))
 	if errors.Is(err, errSubagentTimedOut) {
 		return out, fmt.Errorf("subagent exceeded its time budget (%s)", m.batchTimeout())
 	}
@@ -228,7 +232,7 @@ func (m *SubagentManager) Run(ctx context.Context, policy tool.CallerPolicy, req
 
 // execute runs the shared ReAct loop for a subagent with an isolated tool
 // registry. It uses the same executor as the main session agent.
-func (m *SubagentManager) execute(ctx context.Context, profile SubagentProfile, policy tool.CallerPolicy, prompt string, progress func(state, detail string)) (out string, err error) {
+func (m *SubagentManager) execute(ctx context.Context, profile SubagentProfile, policy tool.CallerPolicy, prompt string, sess subagentSession, progress func(state, detail string)) (out string, err error) {
 	defer func() {
 		if err != nil {
 			progress(taskStateError, tailText(err.Error(), 200))
@@ -377,10 +381,12 @@ func (m *SubagentManager) execute(ctx context.Context, profile SubagentProfile, 
 	})
 
 	content, _, _, err := reactLoop(ctx, reactRequest{
-		model:     model,
-		reasoning: subagentEffort(profile, m.cfg),
-		tools:     reg.Definitions(),
-		maxIter:   maxIter,
+		model:           model,
+		reasoning:       subagentEffort(profile, m.cfg),
+		sessionID:       sess.ID,
+		parentSessionID: sess.ParentID,
+		tools:           reg.Definitions(),
+		maxIter:         maxIter,
 	}, hooks)
 	if err != nil {
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {

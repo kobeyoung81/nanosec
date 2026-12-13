@@ -35,9 +35,14 @@ func (s *Service) releaseExpired(ctx context.Context) {
 	// waits for a person instead. It keeps its owner and its dispatch count: the
 	// panel has to say who did not pick it up, and how often the message went
 	// out. Nothing is re-posted here — a person decides whether to send it again.
-	for _, t := range s.Store.ListTasks(func(t *store.Task) bool {
-		return t.State == store.TaskAssigned && t.LeaseUntil != nil && !t.LeaseUntil.After(now)
-	}) {
+	ack, err := s.Store.SweepTasks(store.TaskSweep{
+		States:      []string{store.TaskAssigned},
+		LeaseBefore: &now,
+	})
+	if err != nil {
+		slog.Error("sweep lease", "error", err)
+	}
+	for _, t := range ack {
 		wf, ok := s.Store.LoadWorkflow(t.WorkflowID)
 		if !ok {
 			continue
@@ -58,9 +63,15 @@ func (s *Service) releaseExpired(ctx context.Context) {
 	// A task that was acknowledged keeps its owner when it goes quiet. Taking it
 	// back would throw away everything the agent already produced; the state is a
 	// signal for a person, not a transition.
-	for _, t := range s.Store.ListTasks(func(t *store.Task) bool {
-		return t.State == store.TaskInProgress && !t.Stalled && t.LeaseUntil != nil && !t.LeaseUntil.After(now)
-	}) {
+	silent, err := s.Store.SweepTasks(store.TaskSweep{
+		States:        []string{store.TaskInProgress},
+		LeaseBefore:   &now,
+		StalledNotSet: true,
+	})
+	if err != nil {
+		slog.Error("sweep silence", "error", err)
+	}
+	for _, t := range silent {
 		wf, ok := s.Store.LoadWorkflow(t.WorkflowID)
 		if !ok {
 			continue
@@ -82,12 +93,21 @@ func (s *Service) releaseExpired(ctx context.Context) {
 	}
 }
 
+// runningInstances lists the instances that can still move. The seam lets a
+// unit test drive the sweep without a database; production reads bu_workflows
+// through the sweep_state index.
+func (s *Service) runningInstances(ctx context.Context) ([]*store.Workflow, error) {
+	if s.instances != nil {
+		return s.instances(ctx)
+	}
+	return s.runningWorkflows(ctx)
+}
+
 // runningWorkflows lists instances that can still move.
-func (s *Service) runningWorkflows(ctx context.Context) []*store.Workflow {
+func (s *Service) runningWorkflows(ctx context.Context) ([]*store.Workflow, error) {
 	cur, err := s.DB.Collection("bu_workflows").Find(ctx, bson.M{"state": "running"})
 	if err != nil {
-		slog.Error("list running workflows", "error", err)
-		return nil
+		return nil, err
 	}
 	defer cur.Close(ctx)
 	var out []*store.Workflow
@@ -97,30 +117,62 @@ func (s *Service) runningWorkflows(ctx context.Context) []*store.Workflow {
 			out = append(out, &wf)
 		}
 	}
-	return out
+	return out, cur.Err()
 }
 
+// breachCommitments writes commitment.breached for tasks whose due date passed.
+//
+// The cost is one indexed query for the candidates, one for the running
+// instances, and one definition read per version (cached) — not one task-table
+// scan per instance. Everything after the two queries is in memory.
 func (s *Service) breachCommitments(ctx context.Context) {
-	for _, wf := range s.runningWorkflows(ctx) {
-		wfSpec, err := s.workflowSpec(ctx, wf)
-		if err != nil {
+	candidates, err := s.breachCandidates()
+	if err != nil {
+		slog.Error("sweep commitments", "error", err)
+		return
+	}
+	if len(candidates) == 0 {
+		return
+	}
+	instances, err := s.runningInstances(ctx)
+	if err != nil {
+		slog.Error("list running workflows", "error", err)
+		return
+	}
+	running := make(map[string]*store.Workflow, len(instances))
+	for _, wf := range instances {
+		running[wf.ID] = wf
+	}
+	// Grouping is what removes the multiplication: a task whose instance is not
+	// running is dropped here, and each version is asked for its table once.
+	byWorkflow := map[string][]*store.Task{}
+	var versionIDs []string
+	seenVersion := map[string]bool{}
+	for _, t := range candidates {
+		wf, ok := running[t.WorkflowID]
+		if !ok {
 			continue
 		}
-		facts, err := s.factsFor(ctx, wf)
-		if err != nil {
-			continue
+		byWorkflow[wf.ID] = append(byWorkflow[wf.ID], t)
+		if !seenVersion[wf.VersionID] {
+			seenVersion[wf.VersionID] = true
+			versionIDs = append(versionIDs, wf.VersionID)
 		}
-		for _, t := range s.Store.ListTasks(func(t *store.Task) bool {
-			return t.WorkflowID == wf.ID && t.BreachedAt == nil &&
-				(t.State == store.TaskReady || t.State == store.TaskInProgress ||
-					t.State == store.TaskPending || t.State == store.TaskAwaitingHuman)
-		}) {
-			def := defByID(wfSpec, t.Key)
-			if def == nil {
-				continue
-			}
-			reason := breachReason(t, def, facts, s.Now())
-			if reason == nil {
+	}
+	if len(byWorkflow) == 0 {
+		return
+	}
+	tables, err := s.commitmentTables(ctx, versionIDs)
+	if err != nil {
+		// The versions that loaded are still judged; the rest are retried on the
+		// next sweep because a load error is not cached.
+		slog.Error("load commitments", "error", err)
+	}
+	for wfID, tasks := range byWorkflow {
+		wf := running[wfID]
+		table := tables[wf.VersionID]
+		for _, t := range tasks {
+			if !table.breached(t.Key, wf.StartedAt, s.Now()) {
 				continue
 			}
 			at := s.Now()
@@ -135,4 +187,16 @@ func (s *Service) breachCommitments(ctx context.Context) {
 			}
 		}
 	}
+}
+
+// breachCandidates is one read of every unfinished task that has not breached
+// yet. It deliberately does not filter by instance state: the running set does
+// that in memory, exactly where the old loop did.
+func (s *Service) breachCandidates() ([]*store.Task, error) {
+	return s.Store.SweepTasks(store.TaskSweep{
+		States: []string{
+			store.TaskReady, store.TaskInProgress, store.TaskPending, store.TaskAwaitingHuman,
+		},
+		NoBreach: true,
+	})
 }

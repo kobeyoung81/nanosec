@@ -379,7 +379,7 @@ func (s *Server) testProvider(w http.ResponseWriter, r *http.Request, owner stri
 	ctx, cancel := context.WithTimeout(r.Context(), testProbeTimeout)
 	defer cancel()
 	start := time.Now()
-	models, err := llmprobe.ProbeProvider(ctx, kind, baseURL, apiKey)
+	models, err := llmprobe.ProbeProvider(ctx, kind, baseURL, apiKey, Version)
 	latency := time.Since(start).Milliseconds()
 	if err != nil {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "latency_ms": latency, "error": err.Error()})
@@ -435,7 +435,7 @@ func (s *Server) testModel(w http.ResponseWriter, r *http.Request, owner string)
 	ctx, cancel := context.WithTimeout(r.Context(), testProbeTimeout)
 	defer cancel()
 	start := time.Now()
-	reply, err := llmprobe.ProbeModel(ctx, p.Kind, p.BaseURL, p.APIKey, model)
+	reply, err := llmprobe.ProbeModel(ctx, p.Kind, p.BaseURL, p.APIKey, model, Version)
 	latency := time.Since(start).Milliseconds()
 	if err != nil {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "latency_ms": latency, "error": err.Error()})

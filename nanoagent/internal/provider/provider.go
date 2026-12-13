@@ -49,6 +49,11 @@ type ChatRequest struct {
 	// request prefix changes (e.g. a rotating conversation summary). Callers
 	// should namespace it per purpose ("<session>:summarize", ":title").
 	SessionID string `json:"session_id,omitempty"`
+	// ParentSessionID is the session that asked for this call, copied verbatim
+	// from the parent's SessionID. Set only by a delegated (subagent) call;
+	// empty means "no parent" and the header is omitted. json:"-" keeps it out
+	// of any request body: the label travels as a header, never as a field.
+	ParentSessionID string `json:"-"`
 	// ReasoningEffort caps the model's thinking for reasoning models
 	// ("low"/"minimal"/...). Passed through verbatim as the OpenAI
 	// reasoning_effort parameter; empty means the parameter is never sent

@@ -1,0 +1,14 @@
+{
+  "collections": {
+    "bu_tasks": {
+      "indexes": [
+        {"name": "sweep_state_updated", "keys": [["state", 1], ["updated_at", 1]]}
+      ]
+    },
+    "bu_workflows": {
+      "indexes": [
+        {"name": "sweep_state", "keys": [["state", 1]]}
+      ]
+    }
+  }
+}

@@ -176,6 +176,9 @@ func TestParseEdits_MissingKeyInMulti(t *testing.T) {
 	if !strings.Contains(text, "missing new_text") {
 		t.Errorf("error does not name the missing key:\n%s", text)
 	}
+	if !strings.Contains(text, "1 of 2 edits failed") {
+		t.Errorf("header does not count the malformed entry:\n%s", text)
+	}
 	if !strings.Contains(text, "2. ") || !strings.Contains(text, "未生效") {
 		t.Errorf("error does not point at the second edit:\n%s", text)
 	}

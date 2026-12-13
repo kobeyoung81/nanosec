@@ -45,11 +45,20 @@ func TestClientUserAgent_Shape(t *testing.T) {
 	if again := clientUserAgent(); again != ua {
 		t.Fatalf("user agent is not stable: %q != %q", again, ua)
 	}
-	// AC-9: no session, user, host or path leaks into the identity.
-	for _, bad := range []string{"@", "/home", "web:", " " + " "} {
-		if strings.Contains(strings.TrimPrefix(ua, "nanosec/"), bad) {
-			t.Fatalf("user agent %q contains %q", ua, bad)
+	// AC-6: neither the version nor a platform segment may contain a space, and
+	// the identity may not carry a session, user, host or path (AC-9).
+	inner := strings.TrimSuffix(strings.TrimPrefix(ua, "nanosec/"), ")")
+	version, platform, ok := strings.Cut(inner, " (")
+	if !ok {
+		t.Fatalf("user agent %q is not nanosec/<version> (<os>; <arch>)", ua)
+	}
+	for _, segment := range append([]string{version}, strings.Split(platform, "; ")...) {
+		if segment == "" || strings.ContainsAny(segment, " /@()") {
+			t.Fatalf("user agent segment %q is empty or carries a space, slash, @ or parenthesis", segment)
 		}
+	}
+	if strings.Contains(ua, "web:") || strings.Contains(ua, "/home") || strings.Contains(ua, "@") {
+		t.Fatalf("user agent %q leaks a session, path or account", ua)
 	}
 }
 
@@ -159,11 +168,17 @@ func TestApplyClientLabels_SizeBudget(t *testing.T) {
 		t.Fatalf("main-conversation header overhead = %d B, want <= 320", net)
 	}
 
+	// A delegated call also gains the X-Session-Id line it did not have before,
+	// so its increment is the main one plus that line plus the parent line.
 	parent := strings.Repeat("a", 40)
-	withParent := net + len(headerParentID) + 2 + len(parent) + 2
+	subagentSession := "sub:" + strings.Repeat("b", 36)
+	withParent := net +
+		len(headerSessionID) + 2 + len(subagentSession) + 2 +
+		len(headerParentID) + 2 + len(parent) + 2
 	if withParent > 320 {
 		t.Fatalf("subagent header overhead = %d B, want <= 320", withParent)
 	}
+	t.Logf("header overhead: main %d B, subagent %d B (limit 320)", net, withParent)
 
 	req := newLabeledRequest(t, "web:abc", parent)
 	for _, name := range []string{headerSessionID, headerParentID, headerRequestID} {
@@ -313,4 +328,23 @@ func parsePackageFiles(dir string) (map[string]*ast.File, error) {
 		out[name] = f
 	}
 	return out, nil
+}
+
+// TestApplyClientLabels_NilHeader covers the defensive branch: a request built
+// without a header map must be labelled, not panic.
+func TestApplyClientLabels_NilHeader(t *testing.T) {
+	req := &http.Request{}
+	if req.Header != nil {
+		t.Fatal("the zero request already has a header map")
+	}
+	applyClientLabels(req, "web:abc", "")
+	if req.Header == nil {
+		t.Fatal("applyClientLabels left the header map nil")
+	}
+	if got := req.Header.Get(headerSessionID); got != "web:abc" {
+		t.Fatalf("session = %q, want web:abc", got)
+	}
+	if got := req.Header.Get("User-Agent"); !strings.HasPrefix(got, "nanosec/") {
+		t.Fatalf("user agent = %q", got)
+	}
 }

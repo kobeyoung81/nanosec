@@ -244,3 +244,21 @@ func countHeaderWrites(t *testing.T) map[string]int {
 	}
 	return counts
 }
+
+// TestProbeModel_EmptyVersionFallsBack pins design §2.3: an unset version still
+// produces a well-formed user agent instead of "nanosec/ (".
+func TestProbeModel_EmptyVersionFallsBack(t *testing.T) {
+	var captures []probeCapture
+	srv := serveProbe(t, &captures, http.StatusOK, `{"choices":[{"message":{"content":"ok"}}]}`)
+
+	if _, err := ProbeModel(context.Background(), "openai", srv.URL, "key", "model", ""); err != nil {
+		t.Fatalf("ProbeModel: %v", err)
+	}
+	if len(captures) != 1 {
+		t.Fatalf("captured %d requests, want 1", len(captures))
+	}
+	want := "nanosec/dev (" + runtime.GOOS + "; " + runtime.GOARCH + ")"
+	if captures[0].ua != want {
+		t.Fatalf("user agent = %q, want %q", captures[0].ua, want)
+	}
+}

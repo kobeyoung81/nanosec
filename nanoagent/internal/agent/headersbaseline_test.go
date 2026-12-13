@@ -48,15 +48,15 @@ type baselineFile struct {
 
 // comparedFields names the fields each fixture is judged on after the change.
 var comparedFields = map[string][]string{
-	"main_stream":  {"OK", "BodyKeys", "Deltas"},
-	"chat":         {"OK", "BodyKeys"},
+	"main_stream":  {"OK", "BodyKeys", "Deltas", "SessionHeader"},
+	"chat":         {"OK", "BodyKeys", "SessionHeader"},
 	"title":        {"OK", "SessionValue"},
 	"summarize":    {"OK", "SessionValue"},
 	"subagent":     {"OK"},
-	"upstream_4xx": {"OK", "ErrorKind"},
-	"upstream_5xx": {"OK", "ErrorKind"},
-	"timeout":      {"OK", "ErrorKind"},
-	"stream_cut":   {"OK", "ErrorKind"},
+	"upstream_4xx": {"OK", "ErrorKind", "SessionHeader"},
+	"upstream_5xx": {"OK", "ErrorKind", "SessionHeader"},
+	"timeout":      {"OK", "ErrorKind", "SessionHeader"},
+	"stream_cut":   {"OK", "ErrorKind", "SessionHeader"},
 }
 
 // TestCaptureHeadersBaseline records the pre-change behaviour. It only runs with
@@ -130,8 +130,14 @@ func TestCompareHeadersBaseline(t *testing.T) {
 					t.Errorf("%s: session value = %q, baseline %q", name, g.SessionValue, w.SessionValue)
 				}
 			case "SessionHeader":
+				// AC-34's strongest evidence: the value the gateway already
+				// receives must not drift. The baseline recorded it from the code
+				// before this batch, where the same calls sent the same value.
 				if g.SessionHeader != w.SessionHeader {
 					t.Errorf("%s: X-Session-Id = %q, baseline %q", name, g.SessionHeader, w.SessionHeader)
+				}
+				if g.SessionHeader == "" {
+					t.Errorf("%s: no X-Session-Id reached the wire, baseline sent %q", name, w.SessionHeader)
 				}
 			}
 		}

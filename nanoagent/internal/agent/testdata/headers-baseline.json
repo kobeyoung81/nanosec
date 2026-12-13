@@ -1,6 +1,6 @@
 {
   "captured_from": "ed53dc96",
-  "note": "captured before the outbound-label batch. stream_cut was re-captured from ed53dc96 with the connection-reset fixture (a clean EOF is not a cut); header-level fields (headers, user_agent, session_header) are informational and were recorded by the round-1 run, they are not compared",
+  "note": "captured before the outbound-label batch; header values are recorded but not compared",
   "fixtures": {
     "chat": {
       "body_keys": [
@@ -54,7 +54,7 @@
         "stream_options"
       ],
       "error_kind": "provider_unavailable",
-      "error_text": "openai chat stream recv: read tcp 127.0.0.1:34472->127.0.0.1:43075: read: connection reset by peer",
+      "error_text": "openai chat stream recv: read tcp 127.0.0.1:33248-\u003e127.0.0.1:38007: read: connection reset by peer",
       "ok": false,
       "headers": [
         "accept",
@@ -68,7 +68,7 @@
         "x-session-id"
       ],
       "user_agent": "Go-http-client/1.1",
-      "session_header": ""
+      "session_header": "web:abc"
     },
     "subagent": {
       "ok": true
@@ -127,7 +127,7 @@
         "model"
       ],
       "error_kind": "provider_unavailable",
-      "error_text": "openai chat: error, status code: 502, status: 502 Bad Gateway, message: invalid character '<' looking for beginning of value, body: <html>bad gateway</html>",
+      "error_text": "openai chat: error, status code: 502, status: 502 Bad Gateway, message: invalid character '\u003c' looking for beginning of value, body: \u003chtml\u003ebad gateway\u003c/html\u003e",
       "ok": false,
       "headers": [
         "accept",

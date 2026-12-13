@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"log/slog"
+	"time"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
 
@@ -23,10 +24,15 @@ import (
 // It never invents work: a task only moves the way the definition says.
 func (s *Service) Tick(ctx context.Context) {
 	now := s.Now()
+	start := time.Now()
 	s.releaseExpired(ctx)
 	s.breachCommitments(ctx)
 	s.retryDispatch(ctx, now)
 	s.sweepTodos(ctx)
+	// The acceptance run needs the per-tick duration and page size to show that
+	// the bounded batch holds the peak down; both are debug-level so a normal
+	// deployment stays quiet.
+	slog.Debug("tick", "elapsed", time.Since(start))
 }
 
 func (s *Service) releaseExpired(ctx context.Context) {
@@ -120,56 +126,106 @@ func (s *Service) runningWorkflows(ctx context.Context) ([]*store.Workflow, erro
 	return out, cur.Err()
 }
 
+// sweepBatch bounds one tick's share of a sweep. The cursor below walks the
+// candidate set in pages, so a backlog of a few thousand tasks is judged over
+// several ticks instead of inside one 5-second window (PO tail-optimisation,
+// §25.5: the spike, not the average, was what missed AC-1).
+const sweepBatch = 200
+
 // breachCommitments writes commitment.breached for tasks whose due date passed.
 //
-// The cost is one indexed query for the candidates, one for the running
-// instances, and one definition read per version (cached) — not one task-table
-// scan per instance. Everything after the two queries is in memory.
+// One page per tick: at most sweepBatch candidates are decoded, and only the
+// workflows those candidates belong to are loaded, each once, by id. The cursor
+// carries the rest of the set to the next tick, so the per-tick cost stays flat
+// as history grows instead of scaling with it.
 func (s *Service) breachCommitments(ctx context.Context) {
-	candidates, err := s.breachCandidates()
+	candidates, err := s.Store.SweepTasksAfter(store.TaskSweep{
+		States: []string{
+			store.TaskReady, store.TaskInProgress, store.TaskPending, store.TaskAwaitingHuman,
+		},
+		NoBreach: true,
+	}, s.breachCursor, sweepBatch)
 	if err != nil {
 		slog.Error("sweep commitments", "error", err)
 		return
 	}
 	if len(candidates) == 0 {
+		s.breachCursor = ""
 		return
 	}
-	instances, err := s.runningInstances(ctx)
-	if err != nil {
-		slog.Error("list running workflows", "error", err)
-		return
+	start := time.Now()
+	s.breachCursor = candidates[len(candidates)-1].ID
+	if len(candidates) < sweepBatch {
+		// A short page is the end of the set: the next tick starts over.
+		s.breachCursor = ""
 	}
-	running := make(map[string]*store.Workflow, len(instances))
-	for _, wf := range instances {
-		running[wf.ID] = wf
+
+	// The page's grouping is bounded by sweepBatch; the maps are reused so a
+	// steady state allocates nothing beyond the page itself.
+	byWorkflow := s.breachByWorkflow
+	if byWorkflow == nil {
+		byWorkflow = make(map[string][]*store.Task, sweepBatch/4)
 	}
-	// Grouping is what removes the multiplication: a task whose instance is not
-	// running is dropped here, and each version is asked for its table once.
-	byWorkflow := map[string][]*store.Task{}
-	var versionIDs []string
-	seenVersion := map[string]bool{}
+	clear(byWorkflow)
+	workflows := s.breachWorkflows
+	if workflows == nil {
+		workflows = make(map[string]*store.Workflow, sweepBatch/4)
+	}
+	clear(workflows)
+	versions := s.breachVersions[:0]
+
+	// A unit test injects the running set; production resolves each distinct
+	// workflow of the page by id, so the read is bounded by the page and not by
+	// the number of instances in the system.
+	var injected map[string]*store.Workflow
+	if s.instances != nil {
+		all, err := s.instances(ctx)
+		if err != nil {
+			slog.Error("list running workflows", "error", err)
+			return
+		}
+		injected = make(map[string]*store.Workflow, len(all))
+		for _, wf := range all {
+			injected[wf.ID] = wf
+		}
+	}
+	load := func(id string) *store.Workflow {
+		if wf, ok := workflows[id]; ok {
+			return wf
+		}
+		var wf *store.Workflow
+		if injected != nil {
+			wf = injected[id]
+		} else if loaded, ok := s.Store.LoadWorkflow(id); ok && loaded.State == "running" {
+			wf = loaded
+		}
+		workflows[id] = wf
+		return wf
+	}
 	for _, t := range candidates {
-		wf, ok := running[t.WorkflowID]
-		if !ok {
+		wf := load(t.WorkflowID)
+		if wf == nil {
 			continue
 		}
-		byWorkflow[wf.ID] = append(byWorkflow[wf.ID], t)
-		if !seenVersion[wf.VersionID] {
-			seenVersion[wf.VersionID] = true
-			versionIDs = append(versionIDs, wf.VersionID)
+		if _, seen := byWorkflow[wf.ID]; !seen {
+			versions = append(versions, wf.VersionID)
 		}
+		byWorkflow[wf.ID] = append(byWorkflow[wf.ID], t)
 	}
+	s.breachByWorkflow, s.breachWorkflows, s.breachVersions = byWorkflow, workflows, versions
 	if len(byWorkflow) == 0 {
 		return
 	}
-	tables, err := s.commitmentTables(ctx, versionIDs)
+
+	tables, err := s.commitmentTables(ctx, versions)
 	if err != nil {
 		// The versions that loaded are still judged; the rest are retried on the
 		// next sweep because a load error is not cached.
 		slog.Error("load commitments", "error", err)
 	}
+	slog.Debug("sweep", "phase", "breach", "candidates", len(candidates), "elapsed", time.Since(start))
 	for wfID, tasks := range byWorkflow {
-		wf := running[wfID]
+		wf := workflows[wfID]
 		table := tables[wf.VersionID]
 		for _, t := range tasks {
 			if !table.breached(t.Key, wf.StartedAt, s.Now()) {
@@ -187,16 +243,4 @@ func (s *Service) breachCommitments(ctx context.Context) {
 			}
 		}
 	}
-}
-
-// breachCandidates is one read of every unfinished task that has not breached
-// yet. It deliberately does not filter by instance state: the running set does
-// that in memory, exactly where the old loop did.
-func (s *Service) breachCandidates() ([]*store.Task, error) {
-	return s.Store.SweepTasks(store.TaskSweep{
-		States: []string{
-			store.TaskReady, store.TaskInProgress, store.TaskPending, store.TaskAwaitingHuman,
-		},
-		NoBreach: true,
-	})
 }

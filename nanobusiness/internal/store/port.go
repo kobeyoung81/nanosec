@@ -2,6 +2,7 @@ package store
 
 import (
 	"errors"
+	"sort"
 	"sync"
 	"time"
 )
@@ -28,6 +29,11 @@ type Port interface {
 	// SweepTasks is the periodic scans' one read: the predicate goes to the
 	// backend instead of every task travelling to Go to be filtered.
 	SweepTasks(q TaskSweep) ([]*Task, error)
+	// SweepTasksAfter is the same read, bounded and ordered: the rows after
+	// afterID in _id order, at most limit of them. A sweep over a large
+	// candidate set walks it across ticks instead of decoding it in one, which
+	// is what kept a 5 s tick from spiking.
+	SweepTasksAfter(q TaskSweep, afterID string, limit int) ([]*Task, error)
 	CASUpdateTask(id, expectState string, expectSeq int64, mutate func(*Task)) error
 
 	AppendEvent(ev *Event) (bool, error) // false when the id already exists
@@ -136,6 +142,33 @@ func (m *MemPort) SweepTasks(q TaskSweep) ([]*Task, error) {
 	for _, t := range m.tasks {
 		if q.Match(t) {
 			out = append(out, cloneTask(t))
+		}
+	}
+	return out, nil
+}
+
+// SweepTasksAfter is SweepTasks bounded to one page: the matching rows after
+// afterID in id order, at most limit. The map has no order of its own, so the
+// ids are sorted; production reads the same page from the _id index.
+func (m *MemPort) SweepTasksAfter(q TaskSweep, afterID string, limit int) ([]*Task, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	ids := make([]string, 0, len(m.tasks))
+	for id := range m.tasks {
+		if id > afterID {
+			ids = append(ids, id)
+		}
+	}
+	sort.Strings(ids)
+	out := []*Task{}
+	for _, id := range ids {
+		t := m.tasks[id]
+		if !q.Match(t) {
+			continue
+		}
+		out = append(out, cloneTask(t))
+		if limit > 0 && len(out) >= limit {
+			break
 		}
 	}
 	return out, nil

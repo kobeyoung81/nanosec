@@ -48,6 +48,15 @@ type Service struct {
 	// WorkLease is the effective silence window; zero means defaultWorkLease.
 	WorkLease time.Duration
 
+	// breachCursor is where the commitment sweep resumes. The candidate set is
+	// walked in pages across ticks, so one tick never decodes the whole backlog.
+	breachCursor string
+	// The page's grouping maps are reused between ticks; they are bounded by
+	// sweepBatch, so clearing them is cheaper than allocating new ones.
+	breachByWorkflow map[string][]*store.Task
+	breachWorkflows  map[string]*store.Workflow
+	breachVersions   []string
+
 	// bodyFn replaces the revision lookup in unit tests; nil reads the database.
 	bodyFn func(ctx context.Context, workflowID, asset string) (content, producedBy string, ok bool)
 	// rows replaces the three role-binding operations a rename needs; nil uses

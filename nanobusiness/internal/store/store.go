@@ -227,6 +227,11 @@ func (s *Store) ListTasks(match func(*Task) bool) []*Task { return s.p.ListTasks
 // SweepTasks is the periodic scans' read: one indexed query per responsibility.
 func (s *Store) SweepTasks(q TaskSweep) ([]*Task, error) { return s.p.SweepTasks(q) }
 
+// SweepTasksAfter reads one page of a sweep, ids after afterID in _id order.
+func (s *Store) SweepTasksAfter(q TaskSweep, afterID string, limit int) ([]*Task, error) {
+	return s.p.SweepTasksAfter(q, afterID, limit)
+}
+
 // PendingEvents returns events that were written but not applied yet. The
 // engine drains them in seq order (the in-memory port keeps insertion order).
 func (s *Store) PendingEvents(workflowID string) []*Event {

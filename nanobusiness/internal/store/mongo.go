@@ -141,6 +141,35 @@ func (m *MongoPort) SweepTasks(q TaskSweep) ([]*Task, error) {
 	return out, cur.Err()
 }
 
+// SweepTasksAfter is SweepTasks bounded to one page: the same selector, the ids
+// after afterID, at most limit rows, in _id order so a sweep can resume where
+// the previous tick stopped.
+func (m *MongoPort) SweepTasksAfter(q TaskSweep, afterID string, limit int) ([]*Task, error) {
+	ctx := context.Background()
+	sel := q.Doc()
+	if afterID != "" {
+		sel["_id"] = bson.M{"$gt": afterID}
+	}
+	opts := options.Find().SetSort(bson.D{{Key: "_id", Value: 1}})
+	if limit > 0 {
+		opts = opts.SetLimit(int64(limit))
+	}
+	cur, err := m.db.Collection("bu_tasks").Find(ctx, sel, opts)
+	if err != nil {
+		return nil, err
+	}
+	defer cur.Close(ctx)
+	var out []*Task
+	for cur.Next(ctx) {
+		var t Task
+		if err := cur.Decode(&t); err != nil {
+			continue
+		}
+		out = append(out, &t)
+	}
+	return out, cur.Err()
+}
+
 func (m *MongoPort) CASUpdateTask(id, expectState string, expectSeq int64, mutate func(*Task)) error {
 	ctx := context.Background()
 	var cur Task

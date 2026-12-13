@@ -18,6 +18,7 @@ type countingPort struct {
 	mu             sync.Mutex
 	listTasksCalls int
 	sweepCalls     int
+	pageMax        int
 }
 
 func (p *countingPort) ListTasks(match func(*store.Task) bool) []*store.Task {
@@ -32,6 +33,21 @@ func (p *countingPort) SweepTasks(q store.TaskSweep) ([]*store.Task, error) {
 	p.sweepCalls++
 	p.mu.Unlock()
 	return p.MemPort.SweepTasks(q)
+}
+
+// SweepTasksAfter is the bounded page the commitment sweep uses now; it counts
+// as one sweep read so the "one read per responsibility" guard still holds.
+func (p *countingPort) SweepTasksAfter(q store.TaskSweep, afterID string, limit int) ([]*store.Task, error) {
+	p.mu.Lock()
+	p.sweepCalls++
+	p.mu.Unlock()
+	rows, err := p.MemPort.SweepTasksAfter(q, afterID, limit)
+	p.mu.Lock()
+	if len(rows) > p.pageMax {
+		p.pageMax = len(rows)
+	}
+	p.mu.Unlock()
+	return rows, err
 }
 
 func (p *countingPort) counts() (list, sweep int) {
@@ -115,5 +131,44 @@ func TestTick_SweepCountIsIndependentOfInstances(t *testing.T) {
 	}
 	if list, _ := bigPort.counts(); list != 0 {
 		t.Fatalf("80-instance tick read the whole task table %d times, want 0", list)
+	}
+}
+
+// The candidate set is walked in pages: one tick hands on the cursor and leaves
+// the rest to the next, so a 5 s window never carries the whole backlog.
+func TestTick_BreachBatchesItsCandidates(t *testing.T) {
+	svc, port := tickScaleFixture(t, 3)
+	// 3 instances x 10 tasks plus enough extras to cross sweepBatch, so a single
+	// tick cannot consume the set whatever order the ids come back in.
+	for i := 0; i < sweepBatch+50; i++ {
+		if err := svc.Store.CreateTask(&store.Task{
+			ID: fmt.Sprintf("wf_0:X%04d", i), WorkflowID: "wf_0",
+			Key: fmt.Sprintf("X%04d", i), State: store.TaskPending, UpdatedAt: svc.Now(),
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	svc.Tick(context.Background())
+	if svc.breachCursor == "" {
+		t.Fatalf("one tick consumed the whole set; expected a cursor (page size %d)", sweepBatch)
+	}
+	ticks := 1
+	for svc.breachCursor != "" && ticks < 20 {
+		svc.Tick(context.Background())
+		ticks++
+	}
+	if svc.breachCursor != "" {
+		t.Fatalf("the cursor never wrapped after %d ticks", ticks)
+	}
+	port.mu.Lock()
+	page := port.pageMax
+	sweeps := port.sweepCalls
+	port.mu.Unlock()
+	if page > sweepBatch {
+		t.Fatalf("one page returned %d rows, want <= %d", page, sweepBatch)
+	}
+	if sweeps < ticks {
+		t.Fatalf("sweep reads = %d for %d ticks", sweeps, ticks)
 	}
 }

@@ -2,10 +2,13 @@ package tool
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // guardFixture is one agent home laid out the way the acceptance criteria
@@ -169,6 +172,14 @@ func TestGuard_RmTable(t *testing.T) {
 		{`f=$(ls -la)`, "", ""},
 		{`X=$(date +%s); echo X=$X`, "", ""},
 		{`X=$(rm -rf d)`, MarkerRFRM, ""},
+		// The acceptance review's list (D-1): bare dollar values and an
+		// assignment followed by a real command must all run.
+		{`X=$HOME; echo $X`, "", ""},
+		{`X=$Y`, "", ""},
+		{`PATH=$PATH:/tmp/bin`, "", ""},
+		{`X=$(date +%s); echo`, "", ""},
+		{`U=$(printf x); rm -f a.txt`, "", ""},
+		{`FOO=1 rm -f a.txt`, "", ""},
 	}
 
 	for _, c := range cases {
@@ -378,6 +389,29 @@ func TestGuard_FollowsACdPrefix(t *testing.T) {
 	}
 }
 
+// TestGuard_AssignmentPrefixRunsThroughTheTool is AC-20's shape end to end: the
+// guard must let an assignment-prefixed command reach the shell, and the shell
+// must return its output. The 175-second command itself is an acceptance case
+// (it needs the deployed runtime); here the same shape runs with sleep 0.
+func TestGuard_AssignmentPrefixRunsThroughTheTool(t *testing.T) {
+	f := newGuardFixture(t)
+	shell := NewShellTool(Runtime{Workspace: f.ws, Shared: f.shared, Timeout: 10 * 1e9, Capture: CaptureConfig{Dir: t.TempDir()}})
+
+	out, err := shell.Execute(context.Background(), map[string]any{
+		"command": `t0=$(date +%s); sleep 0; t1=$(date +%s); echo $((t1-t0))`,
+	})
+	if err != nil {
+		t.Fatalf("an assignment-prefixed command must run: %v", err)
+	}
+	if strings.Contains(out, MarkerUnresolved) || strings.Contains(out, MarkerRFRM) {
+		t.Errorf("no deletion marker may appear, got %q", out)
+	}
+	var elapsed int
+	if _, err := fmt.Sscanf(strings.TrimSpace(out), "%d", &elapsed); err != nil {
+		t.Errorf("expected the arithmetic result as output, got %q", out)
+	}
+}
+
 // TestGuard_ClosesTheShellTool drives the guard through the tool, which is what
 // the model calls: the refusal is the tool error, and an allowed delete really
 // deletes.
@@ -443,12 +477,23 @@ func TestGuard_RefusesEveryForcedSpellingEndToEnd(t *testing.T) {
 func TestGuard_AssignmentPrefixIsNotTheCommand(t *testing.T) {
 	f := newGuardFixture(t)
 
-	// 1. AC-20's own command shape must run.
-	if got, blocked := f.g.Check(`t0=$(date +%s); date -u +%s`); blocked {
-		t.Fatalf("an assignment prefix must not refuse the command: %s: %s", got.Marker, got.Reason)
+	// 1. AC-20's own command shape must run, and so must every assignment form
+	//    the reviewer listed: a segment with no rm word never enters judgement
+	//    (A-3 ⑥), whatever the value expands to.
+	runs := []string{
+		`t0=$(date +%s); date -u +%s`,
+		`t0=$(date +%s); sleep 0; t1=$(date +%s); echo $((t1-t0))`,
+		`X=$(date +%s); echo X=$X`,
+		`X=$HOME; echo $X`,
+		`X=$Y; echo ok`,
+		`PATH=$PATH:/tmp/bin; echo ok`,
+		`U=$(printf x); rm -f a.txt`,
+		`FOO=1 rm -f a.txt`,
 	}
-	if got, blocked := f.g.Check(`X=$(date +%s); echo X=$X`); blocked {
-		t.Fatalf("assignment then echo must run: %s: %s", got.Marker, got.Reason)
+	for _, cmd := range runs {
+		if got, blocked := f.g.Check(cmd); blocked {
+			t.Errorf("%q must run, got %s: %s", cmd, got.Marker, got.Reason)
+		}
 	}
 
 	// 2. A delete inside the assignment is still refused, and the reason names the
@@ -472,5 +517,34 @@ func TestGuard_AssignmentPrefixIsNotTheCommand(t *testing.T) {
 	}
 	if got.Marker != MarkerUnresolved {
 		t.Fatalf("marker = %s, want %s (%s)", got.Marker, MarkerUnresolved, got.Reason)
+	}
+}
+
+// TestGuard_AC20RunsTheTimingCommand is the acceptance report's end-to-end
+// case: the exact command AC-20 names has to run and report at least the sleep
+// it asked for. It takes about three minutes, so it only runs when asked for
+// (NANOSEC_AC20=1) or when this test is named on the command line.
+func TestGuard_AC20RunsTheTimingCommand(t *testing.T) {
+	if os.Getenv("NANOSEC_AC20") != "1" && !testing.Verbose() {
+		t.Skip("set NANOSEC_AC20=1 (or run with -v and -run TestGuard_AC20RunsTheTimingCommand) to run the three-minute case")
+	}
+	f := newGuardFixture(t)
+	shell := NewShellTool(Runtime{Workspace: f.ws, Timeout: 200 * time.Second, Capture: CaptureConfig{Dir: t.TempDir()}})
+	out, err := shell.Execute(context.Background(), map[string]any{
+		"command": `t0=$(date +%s); sleep 175; t1=$(date +%s); echo $((t1-t0))`,
+	})
+	if err != nil {
+		t.Fatalf("AC-20's command must run: %v (output %q)", err, out)
+	}
+	fields := strings.Fields(out)
+	if len(fields) == 0 {
+		t.Fatalf("no elapsed time was printed: %q", out)
+	}
+	elapsed, err := strconv.Atoi(fields[len(fields)-1])
+	if err != nil {
+		t.Fatalf("the last line is not a number: %q", out)
+	}
+	if elapsed < 175 {
+		t.Fatalf("elapsed = %d, want >= 175 (output %q)", elapsed, out)
 	}
 }

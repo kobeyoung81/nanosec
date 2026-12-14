@@ -28,6 +28,30 @@ func TestReadWindowBudget(t *testing.T) {
 	}
 }
 
+// TestReadToolBudgets pins the wiring the round-5 review found broken: the body
+// cap is the agent's own budget, and the window is the 64 KiB floor. Passing the
+// window as the body (or zeroing the cap) is what let a 16 000-byte agent get a
+// 64 KiB page whose footer the loop cut off.
+func TestReadToolBudgets(t *testing.T) {
+	cases := []struct {
+		chars       int
+		wantWindow  int
+		wantBodyCap int
+	}{
+		{0, 64 << 10, 0},
+		{16000, 64 << 10, 16000},
+		{64 << 10, 64 << 10, 64 << 10},
+		{128 << 10, 128 << 10, 128 << 10},
+	}
+	for _, c := range cases {
+		window, body := readToolBudgets(c.chars)
+		if window != c.wantWindow || body != c.wantBodyCap {
+			t.Errorf("readToolBudgets(%d) = (%d, %d), want (%d, %d)",
+				c.chars, window, body, c.wantWindow, c.wantBodyCap)
+		}
+	}
+}
+
 // TestEffectiveShellTimeout pins the precedence the reviewer's N1 named as
 // untested: a subagent profile beats the agent's own setting, which beats the
 // platform default.

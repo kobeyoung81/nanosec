@@ -147,8 +147,16 @@ const (
 type ReadFileTool struct {
 	Workspace       string
 	SharedWorkspace string
-	// MaxBytes caps one call's returned text (0 = defaultReadWindowBytes).
+	// MaxBytes is the read window: how much of the file one call may page
+	// through (0 = defaultReadWindowBytes). It has its own 64 KiB floor because
+	// the footer that says how to continue must survive.
 	MaxBytes int
+	// BodyCap is the agent's body budget (max_tool_result_chars), the same value
+	// the command capture uses. The delivered page — body plus its own footer —
+	// must fit inside BodyCap + the 1 KiB reserve, or the loop's safety net cuts
+	// the footer off and replaces a page (or an inline-truncation marker) with a
+	// byte count that no acceptance criterion can read (A-18, FR-6).
+	BodyCap int
 }
 
 func (t *ReadFileTool) Name() string { return "read" }
@@ -197,6 +205,12 @@ func (t *ReadFileTool) Execute(ctx context.Context, params map[string]any) (stri
 	capBytes := t.MaxBytes
 	if capBytes <= 0 {
 		capBytes = defaultReadWindowBytes
+	}
+	// The body is the smaller of the window and the agent's body budget: a
+	// 16 000-byte budget must not turn into a 64 KiB page whose footer the
+	// safety net then eats.
+	if t.BodyCap > 0 && t.BodyCap < capBytes {
+		capBytes = t.BodyCap
 	}
 	offset := intParam(params, "offset")
 	limit := intParam(params, "limit")

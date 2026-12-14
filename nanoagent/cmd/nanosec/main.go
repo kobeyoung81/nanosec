@@ -55,6 +55,16 @@ func readWindowBudget(maxToolResultChars int) int {
 	return floor
 }
 
+// readToolBudgets splits the two numbers the read tool needs: the window it may
+// page through (64 KiB floor) and the body it may deliver (the agent's
+// max_tool_result_chars). Keeping them separate is what stops a 16 000-byte
+// budget from turning into a 64 KiB page whose footer the loop then cuts off —
+// the acceptance review's round-5 blocker. Returning both from one function
+// keeps the wiring itself testable.
+func readToolBudgets(maxToolResultChars int) (window, body int) {
+	return readWindowBudget(maxToolResultChars), maxToolResultChars
+}
+
 // effectiveShellTimeout resolves the command limit for one tool registry: a
 // subagent profile's own value wins, then the agent's `shell_timeout`, then the
 // platform's tools.shell.timeout. Zero everywhere means "use the tool default".
@@ -442,7 +452,7 @@ func runAgent(userID string, bindingID int64, agentID, busURL string, readyFD in
 	// The read tool's window is its own budget, not a fraction of the total: it
 	// has to fit a whole 64 KiB body, and its paging footer has to survive the
 	// global safety net below (A-18).
-	readWindowBytes := readWindowBudget(merged.Agent.MaxToolResultChars)
+	readWindowBytes, readBodyCap := readToolBudgets(merged.Agent.MaxToolResultChars)
 
 	// buildToolsWith builds a tool registry with optional per-profile overrides
 	// (shell timeout, workspace restriction). nil/zero means inherit the agent's
@@ -487,7 +497,12 @@ func runAgent(userID string, bindingID int64, agentID, busURL string, readyFD in
 			registry.Register(tool.NewReadOnlyShellTool(shellRuntime))
 		}
 		if keep("read") {
-			registry.Register(&tool.ReadFileTool{Workspace: ws, SharedWorkspace: sh, MaxBytes: readWindowBytes})
+			registry.Register(&tool.ReadFileTool{
+				Workspace:       ws,
+				SharedWorkspace: sh,
+				MaxBytes:        readWindowBytes,
+				BodyCap:         readBodyCap,
+			})
 		}
 		if keep("write") {
 			registry.Register(&tool.WriteFileTool{Workspace: ws, SharedWorkspace: sh})

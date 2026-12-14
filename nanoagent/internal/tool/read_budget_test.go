@@ -95,6 +95,128 @@ func TestRead_PagingIsNotTruncation(t *testing.T) {
 	}
 }
 
+// readFileWithCap reads through a tool carrying the agent's body budget, the way
+// main.go wires it (window 64 KiB, body cap = max_tool_result_chars).
+func readFileWithCap(t *testing.T, dir, name string, bodyCap int, params map[string]any) string {
+	t.Helper()
+	tool := &ReadFileTool{Workspace: dir, MaxBytes: 64 << 10, BodyCap: bodyCap}
+	p := map[string]any{"path": name}
+	for k, v := range params {
+		p[k] = v
+	}
+	out, err := tool.Execute(context.Background(), p)
+	if err != nil {
+		t.Fatalf("read %s: %v", name, err)
+	}
+	return out
+}
+
+// TestRead_BodyBudgetBoundsThePage is the reviewer's round-5 blocker: with
+// max_tool_result_chars = 16 000 the read tool still delivered a 64 KiB page, so
+// the loop's safety net cut the read's own footer off and replaced a page (or an
+// inline-truncation marker) with a byte count that names neither. The delivered
+// page must fit inside bodyCap + the 1 KiB reserve.
+func TestRead_BodyBudgetBoundsThePage(t *testing.T) {
+	const bodyCap = 16000
+	dir := t.TempDir()
+
+	// Single line, 204 800 bytes: the inline cut must report the file's own size.
+	oneLine := strings.Repeat("字", 204800/3)
+	writeFixture(t, dir, "oneline.txt", []byte(oneLine+strings.Repeat("x", 204800-len(oneLine))))
+
+	out := readFileWithCap(t, dir, "oneline.txt", bodyCap, nil)
+	if len(out) > bodyCap+1024 {
+		t.Errorf("delivered %d bytes, above bodyCap+1 KiB (%d)", len(out), bodyCap+1024)
+	}
+	if !strings.Contains(out, "[truncated] 行内截断") {
+		t.Fatalf("expected the inline marker, got %q", tailOf(out, 200))
+	}
+	var returned, total int
+	marker := out[strings.LastIndex(out, "[truncated]"):]
+	if _, err := fmt.Sscanf(marker, "[truncated] 行内截断；已返回 %d / 总 %d 字节", &returned, &total); err != nil {
+		t.Fatalf("cannot parse %q: %v", marker, err)
+	}
+	if total != 204800 {
+		t.Errorf("the marker must report the file's size (204800), got %d", total)
+	}
+	if returned > bodyCap {
+		t.Errorf("returned %d bytes of body, above the %d budget", returned, bodyCap)
+	}
+	if want := fmt.Sprintf("已省略 %d 字节", 204800-returned); !strings.Contains(marker, want) {
+		t.Errorf("the marker must name the omitted bytes (%s), got %q", want, marker)
+	}
+
+	// 2 200 lines: a page, not a truncation, and the pages join back exactly.
+	var b strings.Builder
+	for i := 1; i <= 2200; i++ {
+		fmt.Fprintf(&b, "line %04d %s\n", i, strings.Repeat("m", 36))
+	}
+	src := b.String()
+	writeFixture(t, dir, "manylines.txt", []byte(src))
+
+	first := readFileWithCap(t, dir, "manylines.txt", bodyCap, nil)
+	if len(first) > bodyCap+1024 {
+		t.Errorf("first page is %d bytes, above bodyCap+1 KiB", len(first))
+	}
+	if strings.Contains(first, "[truncated]") {
+		t.Errorf("a page that can continue is not a truncation: %q", tailOf(first, 160))
+	}
+	if !strings.Contains(first, "[window: lines 1-") || !strings.Contains(first, "continue with offset=") {
+		t.Fatalf("the paging footer must survive, got %q", tailOf(first, 200))
+	}
+
+	var joined strings.Builder
+	offset := 1
+	for page := 0; page < 60; page++ {
+		out := readFileWithCap(t, dir, "manylines.txt", bodyCap, map[string]any{"offset": offset})
+		if len(out) > bodyCap+1024 {
+			t.Fatalf("page at offset %d is %d bytes, above bodyCap+1 KiB", offset, len(out))
+		}
+		body := out
+		if idx := strings.Index(out, "\n["); idx >= 0 {
+			body = out[:idx+1]
+		}
+		joined.WriteString(body)
+		if !strings.Contains(out, "continue with offset=") {
+			break
+		}
+		rest := out[strings.LastIndex(out, "continue with offset=")+len("continue with offset="):]
+		if _, err := fmt.Sscanf(rest, "%d", &offset); err != nil {
+			t.Fatalf("cannot parse the next offset from %q: %v", rest, err)
+		}
+	}
+	if joined.String() != src {
+		t.Errorf("the pages join to %d bytes, the source is %d", joined.Len(), len(src))
+	}
+}
+
+// TestRead_DefaultBudgetsDoNotRegress keeps the 64 KiB configuration exactly as
+// it was: a 64 KiB file reads verbatim, and a bigger one pages without a marker.
+func TestRead_DefaultBudgetsDoNotRegress(t *testing.T) {
+	dir := t.TempDir()
+	verbatim := strings.Repeat("v", 63) + "\n"
+	for strings.Count(verbatim, "\n") < (64<<10)/64 {
+		verbatim += strings.Repeat("v", 63) + "\n"
+	}
+	writeFixture(t, dir, "at-cap.txt", []byte(verbatim))
+	if out := readFileWithCap(t, dir, "at-cap.txt", 64<<10, nil); out != verbatim {
+		t.Errorf("a 64 KiB file must read verbatim, got %d bytes", len(out))
+	}
+
+	big := strings.Repeat("b", 63) + "\n"
+	for strings.Count(big, "\n") < 4000 {
+		big += strings.Repeat("b", 63) + "\n"
+	}
+	writeFixture(t, dir, "big.txt", []byte(big))
+	out := readFileWithCap(t, dir, "big.txt", 64<<10, nil)
+	if strings.Contains(out, "[truncated]") {
+		t.Errorf("a continuable page is not a truncation: %q", tailOf(out, 160))
+	}
+	if !strings.Contains(out, "continue with offset=") {
+		t.Errorf("the paging footer must survive at the default budget, got %q", tailOf(out, 160))
+	}
+}
+
 // TestRead_CRLFPagesJoinBack pins A-7's encoding rule: \r is line content, not
 // a separator. Trimming it made paged reads of a CRLF file join to something
 // that is not the source (AC-30/AC-32 compare byte for byte).

@@ -497,21 +497,31 @@ func TestGuard_AssignmentPrefixIsNotTheCommand(t *testing.T) {
 	}
 
 	// 2. A delete inside the assignment is still refused, and the reason names the
-	//    delete rather than the assignment.
-	got, blocked := f.g.Check(`X=$(rm -rf victim)`)
-	if !blocked {
-		t.Fatal("a delete inside a command substitution must be refused")
-	}
-	if got.Marker != MarkerRFRM {
-		t.Fatalf("marker = %s, want %s (%s)", got.Marker, MarkerRFRM, got.Reason)
-	}
-	if strings.Contains(got.Reason, "runtime expansion") {
-		t.Fatalf("the reason blames the assignment, not the delete: %s", got.Reason)
+	//    delete rather than the assignment. The quoted forms matter: an unquoted
+	//    $(...) is also split into its own segment by the tokenizer, so only a
+	//    quoted or backticked value exercises the assignment branch itself.
+	for _, cmd := range []string{
+		`X=$(rm -rf victim)`,
+		`X="$(rm -rf victim)"`,
+		"X=`rm -rf victim`",
+	} {
+		got, blocked := f.g.Check(cmd)
+		if !blocked {
+			t.Errorf("%q: a delete inside a command substitution must be refused", cmd)
+			continue
+		}
+		if got.Marker != MarkerRFRM {
+			t.Errorf("%q: marker = %s, want %s (%s)", cmd, got.Marker, MarkerRFRM, got.Reason)
+			continue
+		}
+		if strings.Contains(got.Reason, "runtime expansion") {
+			t.Errorf("%q: the reason blames the assignment, not the delete: %s", cmd, got.Reason)
+		}
 	}
 
 	// 3. When the expansion IS the command there is nothing to read, so it stays
 	//    fail-closed.
-	got, blocked = f.g.Check(`bash -c "$CMD_RM"`)
+	got, blocked := f.g.Check(`bash -c "$CMD_RM"`)
 	if !blocked {
 		t.Fatal(`bash -c "$CMD_RM" must stay refused`)
 	}

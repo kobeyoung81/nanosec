@@ -182,7 +182,7 @@ func TestScheduledRun_QuestionToolRefuses(t *testing.T) {
 
 	var refusal bool
 	for _, m := range store.GetOrCreate("web:task-2").GetMessages() {
-		if m.Role == "tool" && strings.Contains(m.Content, "no user is available") {
+		if m.Role == "tool" && strings.Contains(m.Content, `"reason":"unattended"`) {
 			refusal = true
 		}
 	}
@@ -220,5 +220,92 @@ func TestIsScheduledTurn_OnlySchedulerMessages(t *testing.T) {
 	}
 	if got := scheduledTaskName(scheduledMessage("web:task-1", "go")); got != "server patrol" {
 		t.Errorf("task name = %q", got)
+	}
+}
+
+// A business-unit dispatch is the third unattended producer. The engine that
+// dispatches it acknowledges and leases the task, but it has no way to answer a
+// question; before this, the turn waited forever and every later dispatch was
+// held in the conversation's queue behind it.
+func TestBusinessUnitDispatch_QuestionLeavesNoPendingMarker(t *testing.T) {
+	broker := question.NewBroker()
+	reg := tool.NewRegistry()
+	reg.Register(tool.NewQuestionTool(broker))
+
+	step := 0
+	ag, store := newScheduledAgent(t, t.TempDir(), reg, func(context.Context, provider.ChatRequest) (*provider.ChatResponse, error) {
+		step++
+		if step == 1 {
+			return &provider.ChatResponse{ToolCalls: []provider.ToolCall{{
+				ID:        "call-1",
+				Name:      "question",
+				Arguments: `{"questions":[{"question":"which commit should I deploy?"}]}`,
+			}}}, nil
+		}
+		return &provider.ChatResponse{Content: "decided and recorded"}, nil
+	})
+	ag.SetQuestionBroker(broker)
+
+	var questionChunks int
+	ag.busClient = &MockBusClient{PostChunkFunc: func(chunk nanoprotocol.OutboundChunk) error {
+		if chunk.Kind == nanoprotocol.ChunkKindQuestion {
+			questionChunks++
+		}
+		return nil
+	}}
+
+	msg := buMessage("bu:wf-1:bu:task-1")
+	if err := ag.processMessage(context.Background(), msg); err != nil {
+		t.Fatalf("processMessage: %v", err)
+	}
+
+	sess := store.GetOrCreate(msg.SessionID)
+	if got := sess.GetMeta(pendingQuestionMetaKey); got != "" {
+		t.Errorf("%s = %q, want empty: a marker with no waiter queues every later dispatch", pendingQuestionMetaKey, got)
+	}
+	if questionChunks != 0 {
+		t.Errorf("question chunks = %d, want 0: no card can be answered in this channel", questionChunks)
+	}
+	if broker.IsWaiting(msg.SessionID) {
+		t.Error("the turn is still waiting for an answer")
+	}
+	var answered bool
+	for _, m := range sess.GetMessages() {
+		if m.Role == "tool" && strings.Contains(m.Content, `"answered":false`) {
+			answered = true
+		}
+	}
+	if !answered {
+		t.Error("the model did not receive the structured unanswered result")
+	}
+	if step < 2 {
+		t.Error("the turn did not continue after the question")
+	}
+}
+
+// buMessage mirrors what the engine posts: channel bu, source bu, and the task
+// context the agent sees.
+func buMessage(sessionID string) *nanoprotocol.InboundMessage {
+	return &nanoprotocol.InboundMessage{
+		UserID:    "u",
+		AgentID:   "agent-1",
+		SessionID: sessionID,
+		Channel:   "bu",
+		ChatID:    "bu:task-1",
+		SenderID:  "bu:BUID",
+		Content:   "do the task",
+		Metadata: map[string]any{
+			"source":     "bu",
+			"agent_mode": "build",
+			"bu":         map[string]any{"task_id": "task-1", "ack_required": true},
+		},
+	}
+}
+
+// The BU source has to be part of the unattended whitelist; the rest of the
+// message is an ordinary dispatch.
+func TestIsScheduledTurn_BusinessUnitDispatch(t *testing.T) {
+	if !isScheduledTurn(buMessage("bu:wf-1:bu:task-1")) {
+		t.Error("a business-unit dispatch must be treated as unattended")
 	}
 }

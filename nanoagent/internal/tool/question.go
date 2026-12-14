@@ -29,6 +29,7 @@ type QuestionTool struct {
 
 	mu        sync.RWMutex
 	sessionID string
+	channel   string
 	// headless marks a turn nobody is watching (a scheduled task): a question
 	// would block the turn — and the conversation's lock — forever, because
 	// there is no user to answer it.
@@ -54,9 +55,10 @@ func (t *QuestionTool) SetHeadless(headless bool) {
 }
 
 // SetSessionContext implements SessionContextTool.
-func (t *QuestionTool) SetSessionContext(sessionID, _, _ string) {
+func (t *QuestionTool) SetSessionContext(sessionID, channel, _ string) {
 	t.mu.Lock()
 	t.sessionID = sessionID
+	t.channel = channel
 	t.mu.Unlock()
 }
 
@@ -128,6 +130,27 @@ func (t *QuestionTool) RawParameters() []byte {
 }`)
 }
 
+// UnattendedQuestionResult is the output of a question in a turn nobody can
+// answer. It is a result rather than an error on purpose: an error reads as
+// "the tool broke" and invites a retry, while this tells the model what to do
+// instead — decide, continue, and record the question where a person will see
+// it. The channel decides the instruction: a business-unit task has a
+// deliverable to carry the open item, a scheduled run only has its report.
+func UnattendedQuestionResult(channel string) string {
+	guidance := "No one is watching this run. Finish the task and report the result instead of asking."
+	if channel == "bu" {
+		guidance = "This task runs inside a business unit: no person can answer a question here. " +
+			"Decide for yourself and continue, and record the question, the answer you chose and the risk it carries " +
+			"in the deliverable you are producing (an open items or assumptions section)."
+	}
+	payload, _ := json.Marshal(struct {
+		Answered bool   `json:"answered"`
+		Reason   string `json:"reason"`
+		Guidance string `json:"guidance"`
+	}{Answered: false, Reason: "unattended", Guidance: guidance})
+	return string(payload)
+}
+
 func (t *QuestionTool) Execute(ctx context.Context, params map[string]any) (string, error) {
 	if _, ok := params["questions"].([]any); !ok {
 		return "", fmt.Errorf("missing or invalid questions array")
@@ -135,11 +158,12 @@ func (t *QuestionTool) Execute(ctx context.Context, params map[string]any) (stri
 
 	t.mu.RLock()
 	sessionID := t.sessionID
+	channel := t.channel
 	headless := t.headless
 	t.mu.RUnlock()
 
 	if headless {
-		return "", fmt.Errorf("no user is available in this scheduled run; finish the task and report the result instead of asking")
+		return UnattendedQuestionResult(channel), nil
 	}
 
 	id, ok := question.QuestionID(ctx)

@@ -433,13 +433,20 @@ func (a *Agent) rootContext() context.Context {
 const compactFromMetaKey = "compact_from"
 
 // unattendedSources are the metadata source values that mean "no human is
-// watching this turn": the scheduler ("cron") and the long-running goal loop
-// ("goal"). A whitelist rather than a comparison, because the next unattended
-// producer has to be named here on purpose — a default of "unattended" would
-// silently give an ordinary user turn the scheduler's behaviour.
+// watching this turn": the scheduler ("cron"), the long-running goal loop
+// ("goal"), and a business-unit dispatch ("bu"). A whitelist rather than a
+// comparison, because the next unattended producer has to be named here on
+// purpose — a default of "unattended" would silently give an ordinary user turn
+// the scheduler's behaviour.
+//
+// "bu" belongs here because the engine that dispatches the task has no way to
+// answer a question: it acknowledges, leases and collects deliverables. A
+// question in that turn could only wait forever, which is how two delivery runs
+// stalled in December 2026.
 var unattendedSources = map[string]bool{
 	"cron": true,
 	"goal": true,
+	"bu":   true,
 }
 
 // isScheduledTurn reports whether a message was started by the scheduler or the

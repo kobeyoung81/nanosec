@@ -214,8 +214,11 @@ func (a *Agent) processMessage(ctx context.Context, msg *nanoprotocol.InboundMes
 	a.tools.SetPlanPath(sess.GetMeta(lastPlanPathMetaKey))
 
 	// A scheduled task's turn has nobody to answer a question; tools that would
-	// block on a user must refuse instead (see tool.HeadlessTool).
-	a.tools.SetHeadless(isScheduledTurn(msg))
+	// block on a user must refuse instead (see tool.HeadlessTool). Kept in a
+	// local as well: the question branch below has to decide *before* it marks a
+	// prompt pending, and recomputing it there would let the two answers drift.
+	headless := isScheduledTurn(msg)
+	a.tools.SetHeadless(headless)
 	// This message's bindings travel with its context, not on the tools: several
 	// messages run at once, and a value on the tool would let one conversation
 	// clear another's goal round (see tool/turn.go).
@@ -548,6 +551,14 @@ func (a *Agent) processMessage(ctx context.Context, msg *nanoprotocol.InboundMes
 			case perm == nanoprotocol.PermissionAsk && !sessionToolGranted(sess, spec.ID, tc.Name) && !a.approveTool(ctx, sess, messageID, msg, tc.Name, spec.ID, tc.Arguments, spec.ChannelFallbacks):
 				result = fmt.Sprintf("Error: %q was not approved.", tc.Name)
 			default:
+				if tc.Name == "question" && headless {
+					// Nobody can answer this turn: do not mark a prompt pending and
+					// do not stream a card. The marker is what held every later
+					// dispatch in the conversation's queue; the card is what kept
+					// the portal showing a question that no one could answer.
+					result = tool.UnattendedQuestionResult(msg.Channel)
+					break
+				}
 				execCtx := ctx
 				isQuestion := tc.Name == "question"
 				if isQuestion {

@@ -1,6 +1,7 @@
 package tool
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -103,5 +104,81 @@ func TestExceedsGuidanceCaps(t *testing.T) {
 	wide.Questions[0].Options = make([]question.Option, MaxOptionsPerQuestion+1)
 	if !ExceedsGuidanceCaps(wide) {
 		t.Error("too many options must be reported")
+	}
+}
+
+// headlessWaiter fails the test if the tool ever waits: a headless question has
+// nobody to answer it, so waiting is exactly the bug this guards against.
+type headlessWaiter struct{ t *testing.T }
+
+func (w headlessWaiter) Wait(context.Context, string, string) ([]string, error) {
+	w.t.Helper()
+	w.t.Error("a headless question must not wait for an answer")
+	return nil, nil
+}
+
+type answeringWaiter struct{ answers []string }
+
+func (w answeringWaiter) Wait(context.Context, string, string) ([]string, error) {
+	return w.answers, nil
+}
+
+func TestUnattendedQuestionResult_NamesTheDeliverableForBusinessUnits(t *testing.T) {
+	out := UnattendedQuestionResult("bu")
+	var got struct {
+		Answered bool   `json:"answered"`
+		Reason   string `json:"reason"`
+		Guidance string `json:"guidance"`
+	}
+	if err := json.Unmarshal([]byte(out), &got); err != nil {
+		t.Fatalf("result is not JSON: %v (%s)", err, out)
+	}
+	if got.Answered || got.Reason != "unattended" {
+		t.Errorf("answered/reason = %v/%q, want false/unattended", got.Answered, got.Reason)
+	}
+	if !strings.Contains(got.Guidance, "business unit") || !strings.Contains(got.Guidance, "deliverable") {
+		t.Errorf("guidance = %q, want the deliverable named", got.Guidance)
+	}
+}
+
+func TestUnattendedQuestionResult_ScheduledRunKeepsItsInstruction(t *testing.T) {
+	out := UnattendedQuestionResult("cron")
+	if !strings.Contains(out, "No one is watching this run") {
+		t.Errorf("result = %s, want the scheduled instruction", out)
+	}
+	if strings.Contains(out, "business unit") {
+		t.Error("a scheduled run must not be told about a deliverable it does not have")
+	}
+}
+
+func TestExecute_HeadlessReturnsResultWithoutWaiting(t *testing.T) {
+	qt := NewQuestionTool(headlessWaiter{t: t})
+	qt.SetHeadless(true)
+	qt.SetSessionContext("bu:wf-1:task-1", "bu", "bu:task-1")
+
+	out, err := qt.Execute(context.Background(), map[string]any{
+		"questions": []any{map[string]any{"question": "which commit?"}},
+	})
+	if err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	if !strings.Contains(out, `"answered":false`) {
+		t.Errorf("output = %q, want the structured unanswered result", out)
+	}
+}
+
+func TestExecute_InteractiveChannelStillWaitsForTheAnswer(t *testing.T) {
+	qt := NewQuestionTool(answeringWaiter{answers: []string{"A"}})
+	qt.SetSessionContext("web:chat-1", "web", "chat-1")
+
+	ctx := question.WithQuestionID(context.Background(), "q-1")
+	out, err := qt.Execute(ctx, map[string]any{
+		"questions": []any{map[string]any{"question": "pick one"}},
+	})
+	if err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	if !strings.Contains(out, `"A"`) {
+		t.Errorf("output = %q, want the answer", out)
 	}
 }

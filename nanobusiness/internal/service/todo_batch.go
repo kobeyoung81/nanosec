@@ -53,7 +53,7 @@ func (s *Service) TodoBatchCreate(ctx context.Context, principal, orgID, buID, n
 	if err != nil {
 		return nil, err
 	}
-	if role != todo.RoleOwner {
+	if !ownerLevel(role) {
 		if role == todo.RoleNone {
 			return nil, todoNotFound()
 		}
@@ -121,7 +121,11 @@ func (s *Service) TodoBatchAct(ctx context.Context, principal, id string, a Batc
 		if role == todo.RoleNone {
 			return nil, todoNotFound()
 		}
-		return nil, todoNotOwner()
+		// An operator may only start a batch; the other five batch moves stay
+		// owner-only so the operator cannot rewrite what a person scheduled.
+		if role != todo.RoleOperator || a != BatchStart {
+			return nil, todoNotOwner()
+		}
 	}
 	switch a {
 	case BatchRename:
@@ -179,6 +183,12 @@ func (s *Service) TodoBatchAct(ctx context.Context, principal, id string, a Batc
 			return nil, err
 		}
 	case BatchStart:
+		if role == todo.RoleOperator {
+			if err := s.d13Start(ctx, b, principal, in); err != nil {
+				return nil, err
+			}
+			break
+		}
 		if b.State == "running" {
 			return nil, todoBatchConflict("started")
 		}
@@ -359,20 +369,50 @@ func (s *Service) cancelBatch(ctx context.Context, b *store.TodoBatch, principal
 	})
 }
 
-// startBatch launches the delivery run. Parameters and bindings are checked
-// first, with a machine-readable list of what is missing, so the person sees
-// what to fill in rather than a 500 from the engine (AC-32).
-func (s *Service) startBatch(ctx context.Context, b *store.TodoBatch, principal string, in TodoBatchInput) error {
-	repo := s.todosRepo()
-	workflowID := strings.TrimSpace(in.WorkflowID)
-	if workflowID == "" {
-		return problem("bad_parameter", "workflow_id is required", map[string]any{"missing_parameters": []string{"workflow_id"}})
+// ownerLevel reports the roles allowed to create a batch: the person who owns
+// the unit and the action surface's operator.
+func ownerLevel(r todo.Role) bool {
+	return r == todo.RoleOwner || r == todo.RoleOperator
+}
+
+// d13Start is the operator's start: an open batch is validated first, then
+// frozen, then started in the same call. The human path still freezes by hand.
+func (s *Service) d13Start(ctx context.Context, b *store.TodoBatch, principal string, in TodoBatchInput) error {
+	switch b.State {
+	case "running":
+		return todoBatchConflict("started")
+	case "frozen":
+		return s.startBatch(ctx, b, principal, in)
+	case "open":
+		if len(b.Members) == 0 {
+			return todoBatchConflict("empty")
+		}
+		if err := s.validateBatchStart(ctx, b, in); err != nil {
+			return err
+		}
+		now := s.todoClock()
+		if err := s.mutateBatch(ctx, b, func(cur *store.TodoBatch) {
+			cur.State = "frozen"
+			cur.FrozenAt, cur.FrozenBy = &now, principal
+			appendBatchChange(cur, now, "batch", string(BatchFreeze), principal, "", "open", "frozen", nil)
+		}); err != nil {
+			return err
+		}
+		fresh, err := s.todosRepo().LoadBatch(ctx, b.ID)
+		if err != nil {
+			return mapLoadErr(err)
+		}
+		return s.startBatch(ctx, fresh, principal, in)
+	default:
+		return todoBatchConflict("not_frozen")
 	}
-	check := s.todoCheckStart
-	if check == nil {
-		check = s.CheckStartInputs
-	}
-	missingParams, missingBindings, err := check(ctx, b.OrgID, b.BUID, workflowID, in.Parameters, in.Bindings)
+}
+
+// validateBatchStart runs the start check without touching the batch. The
+// operator's start relies on it to leave an open batch open when inputs are
+// missing.
+func (s *Service) validateBatchStart(ctx context.Context, b *store.TodoBatch, in TodoBatchInput) error {
+	missingParams, missingBindings, err := s.checkBatchStart(ctx, b, in)
 	if err != nil {
 		return err
 	}
@@ -381,6 +421,31 @@ func (s *Service) startBatch(ctx context.Context, b *store.TodoBatch, principal 
 	}
 	if len(missingBindings) > 0 {
 		return problem("bindings_missing", "asset bindings are missing", map[string]any{"missing_assets": missingBindings})
+	}
+	return nil
+}
+
+// checkBatchStart is the shared validation of startBatch and d13Start.
+func (s *Service) checkBatchStart(ctx context.Context, b *store.TodoBatch, in TodoBatchInput) ([]string, []string, error) {
+	workflowID := strings.TrimSpace(in.WorkflowID)
+	if workflowID == "" {
+		return nil, nil, problem("bad_parameter", "workflow_id is required", map[string]any{"missing_parameters": []string{"workflow_id"}})
+	}
+	check := s.todoCheckStart
+	if check == nil {
+		check = s.CheckStartInputs
+	}
+	return check(ctx, b.OrgID, b.BUID, workflowID, in.Parameters, in.Bindings)
+}
+
+// startBatch launches the delivery run. Parameters and bindings are checked
+// first, with a machine-readable list of what is missing, so the person sees
+// what to fill in rather than a 500 from the engine (AC-32).
+func (s *Service) startBatch(ctx context.Context, b *store.TodoBatch, principal string, in TodoBatchInput) error {
+	repo := s.todosRepo()
+	workflowID := strings.TrimSpace(in.WorkflowID)
+	if err := s.validateBatchStart(ctx, b, in); err != nil {
+		return err
 	}
 	starter := s.todoStarter
 	if starter == nil {

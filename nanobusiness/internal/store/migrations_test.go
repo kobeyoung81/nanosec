@@ -27,8 +27,8 @@ func loadMigrations(t *testing.T) map[string]collection {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(files) != 11 {
-		t.Fatalf("want 11 migration files, got %d", len(files))
+	if len(files) != 12 {
+		t.Fatalf("want 12 migration files, got %d", len(files))
 	}
 	all := map[string]collection{}
 	for _, f := range files {
@@ -75,6 +75,7 @@ func TestMigrations_CoverTheCard(t *testing.T) {
 		"bu_events", "bu_check_reports", "bu_subscriptions", "bu_blobs",
 		"bu_role_aliases",
 		"bu_todos", "bu_todo_members", "bu_todo_batches", "bu_todo_counters",
+		"bu_action_records",
 	}
 	if len(all) != len(want) {
 		t.Fatalf("want %d collections, got %d", len(want), len(all))
@@ -117,6 +118,9 @@ func TestMigrations_KeyIndexes(t *testing.T) {
 	has("bu_tasks", "lease_until", false)
 	has("bu_tasks", "org_bu_state_updated", false)
 	has("bu_tasks", "org_assignee_state", false)
+	has("bu_action_records", "org_object_at", false)
+	has("bu_action_records", "org_action_at", false)
+	has("bu_action_records", "org_at", false)
 }
 
 // The sweep reads one index per responsibility. Both are declared here because

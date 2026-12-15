@@ -59,6 +59,7 @@ const (
 const (
 	AwaitReworkLimit = "rework_limit"
 	AwaitAckTimeout  = "ack_timeout"
+	AwaitStopped     = "stopped"
 )
 
 // BusinessUnit is the row that points at a version. The spec itself is never
@@ -147,14 +148,20 @@ type TaskRound struct {
 // Task is one work item. arrivals is a set of transition ids, not a count;
 // reads_pinned freezes the versions a claim saw.
 type Task struct {
-	ID           string         `bson:"_id" json:"id"`
-	WorkflowID   string         `bson:"workflow_id" json:"workflow_id"`
-	OrgID        string         `bson:"org_id,omitempty" json:"org_id,omitempty"`
-	BUID         string         `bson:"bu_id,omitempty" json:"bu_id,omitempty"`
-	Key          string         `bson:"task_key" json:"task_key"`
-	State        string         `bson:"state" json:"state"`
-	Outcome      string         `bson:"outcome,omitempty" json:"outcome,omitempty"`
-	Assignee     string         `bson:"assignee,omitempty" json:"assignee,omitempty"`
+	ID         string `bson:"_id" json:"id"`
+	WorkflowID string `bson:"workflow_id" json:"workflow_id"`
+	OrgID      string `bson:"org_id,omitempty" json:"org_id,omitempty"`
+	BUID       string `bson:"bu_id,omitempty" json:"bu_id,omitempty"`
+	Key        string `bson:"task_key" json:"task_key"`
+	State      string `bson:"state" json:"state"`
+	Outcome    string `bson:"outcome,omitempty" json:"outcome,omitempty"`
+	Assignee   string `bson:"assignee,omitempty" json:"assignee,omitempty"`
+	// Seat overrides the task's grant role for this row alone (role id, no
+	// "role:" prefix). Empty falls back to the definition's grant.
+	Seat string `bson:"seat,omitempty" json:"seat,omitempty"`
+	// ReworkLimit overrides the definition's rework_limit for this row alone.
+	// Nil means "use the definition".
+	ReworkLimit  *int           `bson:"rework_limit,omitempty" json:"rework_limit,omitempty"`
 	LeaseUntil   *time.Time     `bson:"lease_until,omitempty" json:"lease_until,omitempty"`
 	Attempts     int            `bson:"attempts" json:"attempts"`
 	Arrivals     []string       `bson:"arrivals" json:"arrivals"`

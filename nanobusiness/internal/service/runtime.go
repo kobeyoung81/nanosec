@@ -612,9 +612,11 @@ func (s *Service) Instance(ctx context.Context, orgID, id string) (*StartResult,
 	}
 	version := &WorkflowVersion{}
 	if wf.VersionID != "" {
-		if err := s.DB.Collection("bu_workflow_versions").FindOne(ctx, bson.M{"_id": wf.VersionID}).Decode(version); err != nil {
+		v, err := s.versionByID(ctx, wf, wf.VersionID)
+		if err != nil {
 			return nil, err
 		}
+		version = v
 	}
 	tasks := s.Store.ListTasks(func(t *store.Task) bool { return t.WorkflowID == id })
 	order := map[string]int{}
@@ -902,7 +904,7 @@ func (s *Service) Ack(ctx context.Context, orgID, taskID, actor string) (*TaskRe
 	}
 	// The seat still decides who may act: an agent cannot acknowledge a human's
 	// task, and a principal that is not bound to the role is refused.
-	if err := s.authorized(ctx, orgID, wf.BUID, strings.TrimPrefix(def.Grant, "role:"), actor, def.Preset, false); err != nil {
+	if err := s.authorized(ctx, orgID, wf.BUID, seatOf(def, t), actor, def.Preset, false); err != nil {
 		return nil, err
 	}
 	got, err := s.Store.Ack(taskID, actor, s.workLease())
@@ -942,7 +944,7 @@ func (s *Service) SubmitTask(ctx context.Context, orgID, taskID, actor, outcome 
 	}
 	// Submit is where the human gate lives: a review task's final outcome is a
 	// person's decision, whatever the binding says.
-	if err := s.authorized(ctx, orgID, wf.BUID, strings.TrimPrefix(def.Grant, "role:"), actor, def.Preset, true); err != nil {
+	if err := s.authorized(ctx, orgID, wf.BUID, seatOf(def, t), actor, def.Preset, true); err != nil {
 		return nil, err
 	}
 	if t.State == store.TaskCompleted {
@@ -1050,7 +1052,7 @@ func (s *Service) PutAsset(ctx context.Context, orgID, taskID, asset, text strin
 	if derr != nil || def == nil {
 		return nil, ErrForbidden
 	}
-	if err := s.authorized(ctx, orgID, wf.BUID, strings.TrimPrefix(def.Grant, "role:"), actor, def.Preset, false); err != nil {
+	if err := s.authorized(ctx, orgID, wf.BUID, seatOf(def, t), actor, def.Preset, false); err != nil {
 		return nil, err
 	}
 	if loc == nil {
@@ -1533,8 +1535,8 @@ func (s *Service) applyStep(ctx context.Context, orgID string, wf *store.Workflo
 				return
 			}
 			rework := cur.State == store.TaskCompleted
-			if rework && def != nil {
-				if limit, capped := def.ReworkCap(); capped && reworkCount(cur) >= limit {
+			if rework {
+				if limit, capped := reworkCapOf(def, cur); capped && reworkCount(cur) >= limit {
 					braked = true
 					cur.State = store.TaskAwaitingHuman
 					cur.AwaitingCause = store.AwaitReworkLimit
@@ -1591,7 +1593,8 @@ func (s *Service) applyStep(ctx context.Context, orgID string, wf *store.Workflo
 			}
 			if s.seatIsHuman(ctx, orgID, wf, t.Key) {
 				if def, _, derr := s.taskDefinition(ctx, wf, t.Key); derr == nil && def != nil {
-					if who := s.humanPrincipal(ctx, orgID, wf.BUID, strings.TrimPrefix(def.Grant, "role:")); who != "" {
+					cur, _ := s.Store.LoadTask(wf.ID + ":" + t.Key)
+					if who := s.humanPrincipal(ctx, orgID, wf.BUID, seatOf(def, cur)); who != "" {
 						if err := s.assignHuman(ctx, orgID, wf, t.Key, who); err != nil {
 							return err
 						}
@@ -1894,7 +1897,8 @@ func (s *Service) assignHumanSeat(ctx context.Context, orgID, buID string, wf sp
 	if def == nil {
 		return nil
 	}
-	role := strings.TrimPrefix(def.Grant, "role:")
+	t, _ := s.Store.LoadTask(wfdoc.ID + ":" + key)
+	role := seatOf(def, t)
 	who := s.humanPrincipal(ctx, orgID, buID, role)
 	if who == "" && strings.HasPrefix(wfdoc.OrgID, PrincipalUser) {
 		// This deployment is one person per organisation: the org id is that
@@ -1974,9 +1978,10 @@ func (s *Service) seatIsHuman(ctx context.Context, orgID string, wf *store.Workf
 	if err != nil || def == nil {
 		return false
 	}
+	t, _ := s.Store.LoadTask(wf.ID + ":" + key)
 	// The grant may name an id the unit renamed since this instance was pinned;
 	// the alias table carries the kind, so an old instance keeps its human seat.
-	_, kind := s.resolveRole(ctx, orgID, wf.BUID, strings.TrimPrefix(def.Grant, "role:"))
+	_, kind := s.resolveRole(ctx, orgID, wf.BUID, seatOf(def, t))
 	return kind == "human"
 }
 

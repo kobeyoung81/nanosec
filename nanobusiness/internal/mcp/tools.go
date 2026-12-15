@@ -16,6 +16,10 @@ const ServerID = "mcp:bu"
 // off in the catalogue until an agent type is granted it.
 const AuthoringServerID = "mcp:bu-authoring"
 
+// ActionsServerID is the catalogue id of the human-action surface. It stays
+// switched off in the catalogue until an agent type is granted it.
+const ActionsServerID = "mcp:bu-actions"
+
 // ProtocolVersion is what initialize answers. It matches nanoartifacts so one
 // client version talks to both servers.
 const ProtocolVersion = "2025-06-18"
@@ -238,6 +242,58 @@ func AuthoringTools() []Tool {
 					"properties": map[string]any{"asset": str, "read": map[string]any{"type": "object"}, "write": map[string]any{"type": "object"}, "connection": str},
 				}},
 			}, "bu_id", "bindings")},
+	}
+}
+
+// ActionTools is the action surface's eighteen tools: seventeen actions that
+// need a person's hand plus the query over their records. It stays off the
+// default surface: this is a dedicated grant.
+func ActionTools() []Tool {
+	str := map[string]any{"type": "string"}
+	intSchema := map[string]any{"type": "integer"}
+	return []Tool{
+		{Name: "todo_close", Description: "Close a triaged or schedulable todo as done; reason (evidence) is required",
+			InputSchema: obj(map[string]any{"todo_id": str, "reason": str}, "todo_id", "reason")},
+		{Name: "todo_reopen", Description: "Reopen a deferred or declined todo back to triage; reason is required",
+			InputSchema: obj(map[string]any{"todo_id": str, "reason": str}, "todo_id", "reason")},
+		{Name: "todo_confirm_triage", Description: "Confirm a triage request: triage -> triaged",
+			InputSchema: obj(map[string]any{"todo_id": str}, "todo_id")},
+		{Name: "todo_schedule", Description: "Schedule a triaged todo: triaged -> schedulable",
+			InputSchema: obj(map[string]any{"todo_id": str}, "todo_id")},
+		{Name: "todo_defer", Description: "Defer a triaged todo with a reason and a review condition",
+			InputSchema: obj(map[string]any{"todo_id": str, "reason": str, "review_condition": str}, "todo_id", "reason", "review_condition")},
+		{Name: "todo_decline", Description: "Decline a triaged todo; reason is required",
+			InputSchema: obj(map[string]any{"todo_id": str, "reason": str}, "todo_id", "reason")},
+		{Name: "todo_merge", Description: "Merge a triaged todo into another todo by its number",
+			InputSchema: obj(map[string]any{"todo_id": str, "target_number": intSchema}, "todo_id", "target_number")},
+		{Name: "todo_transfer", Description: "Hand a todo over to another unit; target_unit is <org>/<bu> or the unit id",
+			InputSchema: obj(map[string]any{"todo_id": str, "target_unit": str, "reason": str}, "todo_id", "target_unit", "reason")},
+		{Name: "todo_batch_add", Description: "Put one schedulable todo into an open batch",
+			InputSchema: obj(map[string]any{"todo_id": str, "batch_id": str}, "todo_id", "batch_id")},
+		{Name: "batch_create", Description: "Open a todo batch in a unit; members join one at a time through todo_batch_add",
+			InputSchema: obj(map[string]any{"bu_id": str, "name": str}, "bu_id", "name")},
+		{Name: "batch_start", Description: "Start a batch: an open batch is validated and frozen internally first",
+			InputSchema: obj(map[string]any{
+				"batch_id": str, "workflow_id": str,
+				"parameters": map[string]any{"type": "object"},
+				"bindings":   map[string]any{"type": "object", "additionalProperties": bindingSchema()},
+			}, "batch_id", "workflow_id")},
+		{Name: "task_redispatch", Description: "Send an awaiting_human task again (up to the redispatch limit)",
+			InputSchema: obj(map[string]any{"task_id": str}, "task_id")},
+		{Name: "task_reassign", Description: "Hand a task to another role's seat of the same unit; reason is required",
+			InputSchema: obj(map[string]any{"task_id": str, "to_seat": str, "reason": str}, "task_id", "to_seat", "reason")},
+		{Name: "task_raise_limit", Description: "Raise a task's rework limit by one; reason is required",
+			InputSchema: obj(map[string]any{"task_id": str, "reason": str}, "task_id", "reason")},
+		{Name: "task_unstall", Description: "Clear the stalled mark on an in-progress task and renew its lease",
+			InputSchema: obj(map[string]any{"task_id": str, "reason": str}, "task_id", "reason")},
+		{Name: "task_stop", Description: "Stop the running session of an in-progress task; the task goes to awaiting_human",
+			InputSchema: obj(map[string]any{"task_id": str, "reason": str}, "task_id", "reason")},
+		{Name: "instance_upgrade", Description: "Move a running or blocked instance to the newest published version of its workflow",
+			InputSchema: obj(map[string]any{"instance_id": str, "reason": str}, "instance_id", "reason")},
+		{Name: "action_record_list", Description: "List action records of this organisation, filtered by object, action and result",
+			InputSchema: obj(map[string]any{
+				"object_type": str, "object_id": str, "action": str, "result": str, "limit": intSchema,
+			})},
 	}
 }
 

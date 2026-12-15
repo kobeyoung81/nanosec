@@ -36,6 +36,7 @@ type Port interface {
 	Events(workflowID string) []*Event
 	CompleteWorkflow(id string, expectSeq int64, at time.Time) error
 	SetWorkflowState(id string, expectSeq int64, state string, at time.Time) error
+	SetWorkflowVersion(id string, expectSeq int64, versionID string, at time.Time) error
 }
 
 // MemPort is the in-memory Port. It is not a toy: the compare-and-set window is
@@ -230,6 +231,23 @@ func (m *MemPort) CompleteWorkflow(id string, expectSeq int64, at time.Time) err
 	return nil
 }
 
+// SetWorkflowVersion moves an instance to another definition version under the
+// same seq guard as the state writes.
+func (m *MemPort) SetWorkflowVersion(id string, expectSeq int64, versionID string, at time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	w, ok := m.workflows[id]
+	if !ok {
+		return ErrNotFound
+	}
+	if w.Seq != expectSeq {
+		return ErrConflict
+	}
+	w.VersionID = versionID
+	_ = at
+	return nil
+}
+
 // SetWorkflowState is the cancel path: the instance stops where it is, and the
 // ledger keeps every event that already happened.
 func (m *MemPort) SetWorkflowState(id string, expectSeq int64, state string, at time.Time) error {
@@ -253,6 +271,10 @@ func cloneTask(t *Task) *Task {
 	if t.LeaseUntil != nil {
 		l := *t.LeaseUntil
 		cp.LeaseUntil = &l
+	}
+	if t.ReworkLimit != nil {
+		l := *t.ReworkLimit
+		cp.ReworkLimit = &l
 	}
 	cp.Arrivals = append([]string(nil), t.Arrivals...)
 	if t.ReadsPinned != nil {

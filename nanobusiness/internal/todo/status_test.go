@@ -7,10 +7,10 @@ import "testing"
 func TestAllowed_OnlyTheDeclaredEdges(t *testing.T) {
 	want := map[Status][]Status{
 		StatusTriage:      {StatusTriaged},
-		StatusTriaged:     {StatusSchedulable, StatusDeferred, StatusDeclined, StatusMerged},
+		StatusTriaged:     {StatusSchedulable, StatusDeferred, StatusDeclined, StatusMerged, StatusDone},
 		StatusDeferred:    {StatusTriage},
 		StatusDeclined:    {StatusTriage},
-		StatusSchedulable: {StatusDelivering},
+		StatusSchedulable: {StatusDelivering, StatusDone},
 		StatusDelivering:  {StatusDone, StatusSchedulable},
 		StatusDone:        {StatusReviewed},
 		StatusReviewed:    {StatusArchived},
@@ -58,6 +58,10 @@ func TestNext_HandActions(t *testing.T) {
 		ok   bool
 	}{
 		{StatusTriage, ActionTriage, StatusTriaged, true},
+		{StatusTriaged, ActionClose, StatusDone, true},
+		{StatusSchedulable, ActionClose, StatusDone, true},
+		{StatusTriage, ActionClose, StatusTriage, false},
+		{StatusDone, ActionClose, StatusDone, false},
 		{StatusTriaged, ActionSchedule, StatusSchedulable, true},
 		{StatusTriaged, ActionDefer, StatusDeferred, true},
 		{StatusTriaged, ActionDecline, StatusDeclined, true},
@@ -90,5 +94,20 @@ func TestIsBatchable_OnlyScheduled(t *testing.T) {
 	}
 	if !IsTerminal(StatusMerged) || !IsTerminal(StatusArchived) || IsTerminal(StatusDone) {
 		t.Fatal("terminal set drifted")
+	}
+}
+
+// Close is the one new way out of the middle of the machine: only a triaged or
+// schedulable todo may be closed, and it lands in done.
+func TestNext_Close(t *testing.T) {
+	for _, from := range AllStatuses() {
+		to, ok := Next(from, ActionClose)
+		wantOK := from == StatusTriaged || from == StatusSchedulable
+		if ok != wantOK {
+			t.Fatalf("Next(%s,close) ok=%v, want %v", from, ok, wantOK)
+		}
+		if ok && to != StatusDone {
+			t.Fatalf("Next(%s,close)=%s, want done", from, to)
+		}
 	}
 }

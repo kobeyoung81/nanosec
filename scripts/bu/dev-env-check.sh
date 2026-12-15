@@ -73,6 +73,7 @@ TOKEN=$(docker exec "$BUS" printenv NANOSEC_BUS_INTERNAL_TOKEN | tr -d '\r\n')
 LIST=$(curl -fsS -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:${PORT}/api/v1/capabilities/mcp")
 printf '%s' "$LIST" | grep -q '"id":"mcp:bu"' || exit 1
 printf '%s' "$LIST" | grep -q '"id":"mcp:bu-authoring"' || exit 1
+printf '%s' "$LIST" | grep -q '"id":"mcp:bu-actions"' || exit 1
 SH
 then
   mcp_ok=true

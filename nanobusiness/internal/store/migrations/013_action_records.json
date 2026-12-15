@@ -1,0 +1,11 @@
+{
+  "collections": {
+    "bu_action_records": {
+      "indexes": [
+        {"name": "org_object_at", "keys": [["org_id", 1], ["object_type", 1], ["object_id", 1], ["at", -1]]},
+        {"name": "org_action_at", "keys": [["org_id", 1], ["action", 1], ["at", -1]]},
+        {"name": "org_at", "keys": [["org_id", 1], ["at", -1]]}
+      ]
+    }
+  }
+}

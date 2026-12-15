@@ -17,11 +17,12 @@ var (
 type Role string
 
 const (
-	RoleOwner  Role = "owner"  // decides, schedules, batches, maintains members
-	RoleTriage Role = "triage" // sees restricted items, files suggestions, triages
-	RoleMember Role = "member" // reads and adds
-	RoleAgent  Role = "agent"  // reads, adds, suggests; never decides
-	RoleNone   Role = "none"
+	RoleOwner    Role = "owner"    // decides, schedules, batches, maintains members
+	RoleTriage   Role = "triage"   // sees restricted items, files suggestions, triages
+	RoleMember   Role = "member"   // reads and adds
+	RoleAgent    Role = "agent"    // reads, adds, suggests; never decides
+	RoleOperator Role = "operator" // a surface agent acting for a person on the action surface
+	RoleNone     Role = "none"
 )
 
 // Can answers whether a role may run an action. The order matters: an agent's
@@ -49,6 +50,13 @@ func Can(r Role, a Action) error {
 	case RoleMember:
 		switch a {
 		case ActionView, ActionHistory, ActionCreate, ActionEdit, ActionRequestTriage:
+			return nil
+		}
+		return ErrForbidden
+	case RoleOperator:
+		switch a {
+		case ActionView, ActionHistory, ActionClose, ActionReopen, ActionTriage,
+			ActionSchedule, ActionDefer, ActionDecline, ActionMerge, ActionTransfer, ActionBatchAdd:
 			return nil
 		}
 		return ErrForbidden

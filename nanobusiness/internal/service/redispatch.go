@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"strings"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
 
@@ -31,16 +30,20 @@ func (s *Service) Redispatch(ctx context.Context, orgID, taskID, actor string) (
 		return nil, ErrNotFound
 	}
 	// Only a person sends a message again: an agent that missed its own task
-	// cannot give itself another round.
-	if IsAgent(actor) {
+	// cannot give itself another round. The action surface's operator is the
+	// exception, because it acts for a person and carries the mark.
+	operator := s.isOperator(ctx, actor, orgID)
+	if IsAgent(actor) && !operator {
 		return nil, fmt.Errorf("%w: only a person may redispatch", ErrForbidden)
 	}
-	bound, err := s.anyBound(ctx, orgID, wf.BUID, actor)
-	if err != nil {
-		return nil, err
-	}
-	if !bound {
-		return nil, fmt.Errorf("%w: not bound to this unit", ErrForbidden)
+	if !operator {
+		bound, err := s.anyBound(ctx, orgID, wf.BUID, actor)
+		if err != nil {
+			return nil, err
+		}
+		if !bound {
+			return nil, fmt.Errorf("%w: not bound to this unit", ErrForbidden)
+		}
 	}
 	if t.State != store.TaskAwaitingHuman {
 		return nil, fmt.Errorf("%w: task is %s", ErrConflict, t.State)
@@ -50,7 +53,7 @@ func (s *Service) Redispatch(ctx context.Context, orgID, taskID, actor string) (
 	if t.DispatchAttempts-1 >= redispatchMax {
 		return nil, ErrRedispatchExhausted
 	}
-	role := strings.TrimPrefix(def.Grant, "role:")
+	role := seatOf(def, t)
 	agents, err := s.agentBindings(ctx, orgID, wf.BUID, role)
 	if err != nil {
 		return nil, err
@@ -91,7 +94,11 @@ func (s *Service) Redispatch(ctx context.Context, orgID, taskID, actor string) (
 // noteDispatchFailure keeps the reason the button did nothing visible: the task
 // stays awaiting_human and keeps its count, so a person can try again.
 func (s *Service) noteDispatchFailure(ctx context.Context, taskID string, seq int64, cause error) {
-	err := s.Store.UpdateTask(taskID, store.TaskAwaitingHuman, seq, func(cur *store.Task) {
+	state := store.TaskAwaitingHuman
+	if t, ok := s.Store.LoadTask(taskID); ok {
+		state = t.State
+	}
+	err := s.Store.UpdateTask(taskID, state, seq, func(cur *store.Task) {
 		cur.DispatchError = cause.Error()
 		cur.UpdatedAt = s.Now()
 	})

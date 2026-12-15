@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 
@@ -69,7 +70,7 @@ func (s *Service) TodoAct(ctx context.Context, principal, id string, a todo.Acti
 	}
 	input := todo.Input{
 		Reason: in.Reason, ReviewCondition: in.ReviewCondition, TargetNumber: in.TargetNumber,
-		TargetUnit: in.TargetUnit, Rationale: in.Rationale, Evidence: in.Evidence,
+		TargetUnit: in.TargetUnit, BatchID: in.BatchID, Rationale: in.Rationale, Evidence: in.Evidence,
 		SuggestedAction: in.SuggestedAction, Restricted: in.Restricted,
 	}
 	if field, err := todo.Validate(a, input); err != nil {
@@ -96,6 +97,8 @@ func (s *Service) TodoAct(ctx context.Context, principal, id string, a todo.Acti
 		return s.todoReturn(ctx, t, principal, role, in)
 	case todo.ActionRestrict:
 		return s.todoRestrict(ctx, t, principal, role, in)
+	case todo.ActionBatchAdd:
+		return s.todoBatchAddByTodo(ctx, t, principal, in)
 	}
 
 	// Everything left is a plain state edge.
@@ -159,6 +162,8 @@ func actionTarget(a todo.Action) (todo.Status, bool) {
 		return todo.StatusDeclined, true
 	case todo.ActionMerge:
 		return todo.StatusMerged, true
+	case todo.ActionClose:
+		return todo.StatusDone, true
 	case todo.ActionReopen:
 		return todo.StatusTriage, true
 	case todo.ActionReview:
@@ -183,6 +188,30 @@ func isDecision(a todo.Action) bool {
 		return true
 	}
 	return false
+}
+
+// todoBatchAddByTodo puts one todo into an open batch. The batch-level add
+// takes a list; a single todo is the same move through the same helper.
+func (s *Service) todoBatchAddByTodo(ctx context.Context, t *store.Todo, principal string, in TodoActionInput) (*TodoView, error) {
+	repo := s.todosRepo()
+	batchID := strings.TrimSpace(in.BatchID)
+	b, err := repo.LoadBatch(ctx, batchID)
+	if err != nil {
+		if errors.Is(err, ErrNotFound) {
+			return nil, todoBatchConflict("not_found")
+		}
+		return nil, err
+	}
+	if b.OrgID != t.OrgID || b.BUID != t.BUID {
+		return nil, todoBatchConflict("not_found")
+	}
+	if b.State != "open" {
+		return nil, todoBatchConflict("frozen")
+	}
+	if err := s.batchAdd(ctx, b, principal, []string{t.ID}); err != nil {
+		return nil, err
+	}
+	return s.TodoGet(ctx, principal, t.ID)
 }
 
 // adoptLatest marks the newest suggestion as the one the decision followed. The

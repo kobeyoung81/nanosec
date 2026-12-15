@@ -445,6 +445,305 @@ func (s *rpcServer) callTodo(ctx context.Context, agent, org string, call toolCa
 	return toolError(call.Name + ": unknown tool on this endpoint")
 }
 
+// callActions is the human-action surface's RPC dispatch. Every tool requires
+// its object id at the bridge; a missing id or an unresolved org writes no
+// record because there is no object to hang it on.
+func (s *rpcServer) callActions(ctx context.Context, agent, org string, raw json.RawMessage) map[string]any {
+	var call toolCall
+	if err := json.Unmarshal(raw, &call); err != nil {
+		return toolError("bad arguments")
+	}
+	if s.svc == nil {
+		return toolError(call.Name + ": storage_unavailable")
+	}
+	if org == "" {
+		return toolError("org_required: send X-Nanowork-Org-ID to say which account the backlog belongs to")
+	}
+	switch call.Name {
+	case "todo_close":
+		var a struct {
+			TodoID string `json:"todo_id"`
+			Reason string `json:"reason"`
+		}
+		_ = json.Unmarshal(call.Arguments, &a)
+		if a.TodoID == "" {
+			return toolError("bad arguments: todo_id is required")
+		}
+		view, err := s.svc.SurfaceTodoAct(ctx, agent, org, a.TodoID, todo.ActionClose, service.TodoActionInput{Reason: a.Reason})
+		if err != nil {
+			return toolError(serviceError(err))
+		}
+		return toolResult(view)
+
+	case "todo_reopen":
+		var a struct {
+			TodoID string `json:"todo_id"`
+			Reason string `json:"reason"`
+		}
+		_ = json.Unmarshal(call.Arguments, &a)
+		if a.TodoID == "" {
+			return toolError("bad arguments: todo_id is required")
+		}
+		view, err := s.svc.SurfaceTodoAct(ctx, agent, org, a.TodoID, todo.ActionReopen, service.TodoActionInput{Reason: a.Reason})
+		if err != nil {
+			return toolError(serviceError(err))
+		}
+		return toolResult(view)
+
+	case "todo_confirm_triage":
+		var a struct {
+			TodoID string `json:"todo_id"`
+		}
+		_ = json.Unmarshal(call.Arguments, &a)
+		if a.TodoID == "" {
+			return toolError("bad arguments: todo_id is required")
+		}
+		view, err := s.svc.SurfaceTodoAct(ctx, agent, org, a.TodoID, todo.ActionTriage, service.TodoActionInput{})
+		if err != nil {
+			return toolError(serviceError(err))
+		}
+		return toolResult(view)
+
+	case "todo_schedule":
+		var a struct {
+			TodoID string `json:"todo_id"`
+		}
+		_ = json.Unmarshal(call.Arguments, &a)
+		if a.TodoID == "" {
+			return toolError("bad arguments: todo_id is required")
+		}
+		view, err := s.svc.SurfaceTodoAct(ctx, agent, org, a.TodoID, todo.ActionSchedule, service.TodoActionInput{})
+		if err != nil {
+			return toolError(serviceError(err))
+		}
+		return toolResult(view)
+
+	case "todo_defer":
+		var a struct {
+			TodoID          string `json:"todo_id"`
+			Reason          string `json:"reason"`
+			ReviewCondition string `json:"review_condition"`
+		}
+		_ = json.Unmarshal(call.Arguments, &a)
+		if a.TodoID == "" {
+			return toolError("bad arguments: todo_id is required")
+		}
+		view, err := s.svc.SurfaceTodoAct(ctx, agent, org, a.TodoID, todo.ActionDefer, service.TodoActionInput{
+			Reason: a.Reason, ReviewCondition: a.ReviewCondition,
+		})
+		if err != nil {
+			return toolError(serviceError(err))
+		}
+		return toolResult(view)
+
+	case "todo_decline":
+		var a struct {
+			TodoID string `json:"todo_id"`
+			Reason string `json:"reason"`
+		}
+		_ = json.Unmarshal(call.Arguments, &a)
+		if a.TodoID == "" {
+			return toolError("bad arguments: todo_id is required")
+		}
+		view, err := s.svc.SurfaceTodoAct(ctx, agent, org, a.TodoID, todo.ActionDecline, service.TodoActionInput{Reason: a.Reason})
+		if err != nil {
+			return toolError(serviceError(err))
+		}
+		return toolResult(view)
+
+	case "todo_merge":
+		var a struct {
+			TodoID       string `json:"todo_id"`
+			TargetNumber int    `json:"target_number"`
+		}
+		_ = json.Unmarshal(call.Arguments, &a)
+		if a.TodoID == "" {
+			return toolError("bad arguments: todo_id is required")
+		}
+		view, err := s.svc.SurfaceTodoAct(ctx, agent, org, a.TodoID, todo.ActionMerge, service.TodoActionInput{TargetNumber: a.TargetNumber})
+		if err != nil {
+			return toolError(serviceError(err))
+		}
+		return toolResult(view)
+
+	case "todo_transfer":
+		var a struct {
+			TodoID     string `json:"todo_id"`
+			TargetUnit string `json:"target_unit"`
+			Reason     string `json:"reason"`
+		}
+		_ = json.Unmarshal(call.Arguments, &a)
+		if a.TodoID == "" {
+			return toolError("bad arguments: todo_id is required")
+		}
+		view, err := s.svc.SurfaceTodoAct(ctx, agent, org, a.TodoID, todo.ActionTransfer, service.TodoActionInput{
+			TargetUnit: a.TargetUnit, Reason: a.Reason,
+		})
+		if err != nil {
+			return toolError(serviceError(err))
+		}
+		return toolResult(view)
+
+	case "todo_batch_add":
+		var a struct {
+			TodoID  string `json:"todo_id"`
+			BatchID string `json:"batch_id"`
+		}
+		_ = json.Unmarshal(call.Arguments, &a)
+		if a.TodoID == "" {
+			return toolError("bad arguments: todo_id is required")
+		}
+		view, err := s.svc.SurfaceTodoAct(ctx, agent, org, a.TodoID, todo.ActionBatchAdd, service.TodoActionInput{BatchID: a.BatchID})
+		if err != nil {
+			return toolError(serviceError(err))
+		}
+		return toolResult(view)
+
+	case "batch_create":
+		var a struct {
+			BUID string `json:"bu_id"`
+			Name string `json:"name"`
+		}
+		_ = json.Unmarshal(call.Arguments, &a)
+		if a.BUID == "" {
+			return toolError("bad arguments: bu_id is required")
+		}
+		batch, err := s.svc.SurfaceBatchCreate(ctx, agent, org, a.BUID, a.Name)
+		if err != nil {
+			return toolError(serviceError(err))
+		}
+		return toolResult(batch)
+
+	case "batch_start":
+		var a struct {
+			BatchID    string                       `json:"batch_id"`
+			WorkflowID string                       `json:"workflow_id"`
+			Parameters map[string]any               `json:"parameters"`
+			Bindings   map[string]spec.AssetBinding `json:"bindings"`
+		}
+		_ = json.Unmarshal(call.Arguments, &a)
+		if a.BatchID == "" {
+			return toolError("bad arguments: batch_id is required")
+		}
+		batch, err := s.svc.SurfaceBatchStart(ctx, agent, org, a.BatchID, a.WorkflowID, a.Parameters, fillBindingAssets(a.Bindings))
+		if err != nil {
+			return toolError(serviceError(err))
+		}
+		return toolResult(batch)
+
+	case "task_redispatch":
+		var a struct {
+			TaskID string `json:"task_id"`
+		}
+		_ = json.Unmarshal(call.Arguments, &a)
+		if a.TaskID == "" {
+			return toolError("bad arguments: task_id is required")
+		}
+		res, err := s.svc.SurfaceTaskRedispatch(ctx, agent, org, a.TaskID)
+		if err != nil {
+			return toolError(serviceError(err))
+		}
+		return toolResult(res)
+
+	case "task_reassign":
+		var a struct {
+			TaskID string `json:"task_id"`
+			ToSeat string `json:"to_seat"`
+			Reason string `json:"reason"`
+		}
+		_ = json.Unmarshal(call.Arguments, &a)
+		if a.TaskID == "" {
+			return toolError("bad arguments: task_id is required")
+		}
+		res, err := s.svc.SurfaceTaskReassign(ctx, agent, org, a.TaskID, a.ToSeat, a.Reason)
+		if err != nil {
+			return toolError(serviceError(err))
+		}
+		return toolResult(res)
+
+	case "task_raise_limit":
+		var a struct {
+			TaskID string `json:"task_id"`
+			Reason string `json:"reason"`
+		}
+		_ = json.Unmarshal(call.Arguments, &a)
+		if a.TaskID == "" {
+			return toolError("bad arguments: task_id is required")
+		}
+		res, err := s.svc.SurfaceTaskRaiseLimit(ctx, agent, org, a.TaskID, a.Reason)
+		if err != nil {
+			return toolError(serviceError(err))
+		}
+		return toolResult(res)
+
+	case "task_unstall":
+		var a struct {
+			TaskID string `json:"task_id"`
+			Reason string `json:"reason"`
+		}
+		_ = json.Unmarshal(call.Arguments, &a)
+		if a.TaskID == "" {
+			return toolError("bad arguments: task_id is required")
+		}
+		res, err := s.svc.SurfaceTaskUnstall(ctx, agent, org, a.TaskID, a.Reason)
+		if err != nil {
+			return toolError(serviceError(err))
+		}
+		return toolResult(res)
+
+	case "task_stop":
+		var a struct {
+			TaskID string `json:"task_id"`
+			Reason string `json:"reason"`
+		}
+		_ = json.Unmarshal(call.Arguments, &a)
+		if a.TaskID == "" {
+			return toolError("bad arguments: task_id is required")
+		}
+		res, err := s.svc.SurfaceTaskStop(ctx, agent, org, a.TaskID, a.Reason)
+		if err != nil {
+			return toolError(serviceError(err))
+		}
+		return toolResult(res)
+
+	case "instance_upgrade":
+		var a struct {
+			InstanceID string `json:"instance_id"`
+			Reason     string `json:"reason"`
+		}
+		_ = json.Unmarshal(call.Arguments, &a)
+		if a.InstanceID == "" {
+			return toolError("bad arguments: instance_id is required")
+		}
+		res, err := s.svc.SurfaceInstanceUpgrade(ctx, agent, org, a.InstanceID, a.Reason)
+		if err != nil {
+			return toolError(serviceError(err))
+		}
+		return toolResult(res)
+
+	case "action_record_list":
+		var a struct {
+			ObjectType string `json:"object_type"`
+			ObjectID   string `json:"object_id"`
+			Action     string `json:"action"`
+			Result     string `json:"result"`
+			Limit      int    `json:"limit"`
+		}
+		_ = json.Unmarshal(call.Arguments, &a)
+		if a.Result != "" && a.Result != "success" && a.Result != "failure" {
+			return toolError("bad_parameter: result must be success or failure")
+		}
+		records, total, err := s.svc.SurfaceActionRecords(ctx, agent, org, service.ActionRecordQuery{
+			ObjectType: a.ObjectType, ObjectID: a.ObjectID, Action: a.Action, Result: a.Result, Limit: a.Limit,
+		})
+		if err != nil {
+			return toolError(serviceError(err))
+		}
+		return toolResult(map[string]any{"records": records, "total": total})
+	}
+	return toolError(call.Name + ": unknown tool on this endpoint")
+}
+
 // callAuthoring is the editing surface. It never bypasses the checks: activate
 // runs the same fifteen-check gate the console does, and a draft write is an
 // ordinary SaveBusinessDraft.

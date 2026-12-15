@@ -32,10 +32,10 @@ func AllStatuses() []Status {
 // start writes it and a settlement writes it out, nothing else.
 var edges = map[Status][]Status{
 	StatusTriage:      {StatusTriaged},
-	StatusTriaged:     {StatusSchedulable, StatusDeferred, StatusDeclined, StatusMerged},
+	StatusTriaged:     {StatusSchedulable, StatusDeferred, StatusDeclined, StatusMerged, StatusDone},
 	StatusDeferred:    {StatusTriage},
 	StatusDeclined:    {StatusTriage},
-	StatusSchedulable: {StatusDelivering},
+	StatusSchedulable: {StatusDelivering, StatusDone},
 	StatusDelivering:  {StatusDone, StatusSchedulable},
 	StatusDone:        {StatusReviewed},
 	StatusReviewed:    {StatusArchived},
@@ -80,6 +80,10 @@ func Next(from Status, a Action) (Status, bool) {
 	case ActionReopen:
 		if from == StatusDeferred || from == StatusDeclined {
 			return StatusTriage, true
+		}
+	case ActionClose:
+		if from == StatusTriaged || from == StatusSchedulable {
+			return StatusDone, true
 		}
 	case ActionReview:
 		if from == StatusDone {

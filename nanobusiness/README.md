@@ -8,11 +8,13 @@ This module is the ninth first-level service. It owns the `bu_` collection
 prefix and serves:
 
 - `/healthz`, `/metrics` — process health and the seven `business_*` families;
-- `/api/v1/bu/…` — 66 routes (`Routes()`) plus 2 SSE endpoints (`Streams()`): import, publish,
+- `/api/v1/bu/…` — 65 routes (`Routes()`) plus 2 SSE endpoints (`Streams()`): import, publish,
   start, tasks, task assets, projections, stream, and the unit backlog (todos,
   members, batches);
 - `/mcp` — 21 execution tools for agents (`mcp__bu__task_get`, …), plus 14 authoring
-  tools on `/mcp/authoring` (`mcp__bu-authoring__…`).
+  tools on `/mcp/authoring` (`mcp__bu-authoring__…`), plus 18 action tools on
+  `/mcp/actions` (`mcp__bu-actions__…`, `default_enabled=false`): the seventeen
+  human-hand actions and `action_record_list`.
 - task states: `pending` → `ready` → `assigned` → `in_progress` → `completed`; an
   `assigned` task nobody acknowledges within 5 minutes moves to `awaiting_human`,
   where a person may send it again (up to 5 times) or reassign it.
@@ -23,7 +25,7 @@ prefix and serves:
 |---|---|---|
 | S3 | service skeleton: config, metrics, healthz, Dockerfile | done |
 | S4 | `internal/spec`: schema, 8-field types + delivery, 17 checks, diff, `check`/`publish` | done |
-| S5 | `internal/store`: documents, 22-collection migrations, CAS claim, event ledger | done |
+| S5 | `internal/store`: documents, 23-collection migrations, CAS claim, event ledger | done |
 | S6 | engine: event loop, seven decision points, join, leases, evaluators | done |
 | S7 | assets, publish persistence, replay | done |
 | S8 | API, MCP, SSE, dispatch | done |

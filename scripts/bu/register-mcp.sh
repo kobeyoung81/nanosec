@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
-# Registers (or refreshes) both BusinessUnit MCP servers in the platform catalog.
+# Registers (or refreshes) all three BusinessUnit MCP servers in the platform catalog.
 #
 #   scripts/bu/register-mcp.sh
 #
 # mcp:bu is the execution surface and stays on by default. mcp:bu-authoring is the
-# editing surface and stays OFF until an agent type is granted it
-# (scripts/bu/grant-mcp-authoring.sh). Safe to re-run: an existing entry is updated
-# in place, a missing one created, and both are probed at the end.
+# editing surface, and mcp:bu-actions is the human-action surface; both stay OFF
+# until an agent type is granted them (scripts/bu/grant-mcp-authoring.sh,
+# scripts/bu/grant-mcp-actions.sh). Safe to re-run: an existing entry is updated
+# in place, a missing one created, and every entry is probed at the end.
 set -uo pipefail
 
 HOST="${DEV_HOST:-devserver.zwm.home}"
@@ -24,6 +25,7 @@ AUTH="Authorization: Bearer ${TOKEN}"
 ENTRIES=(
   "mcp:bu|bu|BusinessUnit 执行面：业务单元、流程实例、任务与资产|http://nanobusiness:8080/mcp|True"
   "mcp:bu-authoring|bu-authoring|BusinessUnit 编辑面：读定义、改草稿、校验、激活、绑定与发布|http://nanobusiness:8080/mcp/authoring|False"
+  "mcp:bu-actions|bu-actions|BusinessUnit 人的动作面：待办关闭/重开/分诊/决定/建批启动、任务重派/改派/放宽/解锁/叫停、实例升级|http://nanobusiness:8080/mcp/actions|False"
 )
 
 register() {

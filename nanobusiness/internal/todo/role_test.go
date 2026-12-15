@@ -54,9 +54,30 @@ func TestCan_MemberOwnerTriageAgent(t *testing.T) {
 	}
 }
 
+func TestCan_Operator(t *testing.T) {
+	allowed := []Action{
+		ActionView, ActionHistory, ActionClose, ActionReopen, ActionTriage,
+		ActionSchedule, ActionDefer, ActionDecline, ActionMerge, ActionTransfer, ActionBatchAdd,
+	}
+	for _, a := range allowed {
+		if err := Can(RoleOperator, a); err != nil {
+			t.Fatalf("operator may not %s: %v", a, err)
+		}
+	}
+	denied := []Action{
+		ActionEdit, ActionCreate, ActionSuggest, ActionCandidate, ActionRestrict, ActionDelete,
+		ActionRequestTriage, ActionReview, ActionArchive, ActionMember, ActionAccept, ActionReturn,
+	}
+	for _, a := range denied {
+		if err := Can(RoleOperator, a); !errors.Is(err, ErrForbidden) {
+			t.Fatalf("operator %s = %v, want ErrForbidden", a, err)
+		}
+	}
+}
+
 func TestVisible_RestrictedOnlyOwnerAndTriage(t *testing.T) {
 	cases := map[Role]bool{
-		RoleOwner: true, RoleTriage: true, RoleMember: false, RoleAgent: false, RoleNone: false,
+		RoleOwner: true, RoleTriage: true, RoleMember: false, RoleAgent: false, RoleOperator: false, RoleNone: false,
 	}
 	for role, want := range cases {
 		if got := Visible(true, role); got != want {

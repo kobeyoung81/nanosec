@@ -72,6 +72,7 @@ type TodoActionInput struct {
 	ReviewCondition string          `json:"review_condition"`
 	TargetNumber    int             `json:"target_number"`
 	TargetUnit      string          `json:"target_unit"`
+	BatchID         string          `json:"batch_id"`
 	Rationale       string          `json:"rationale"`
 	Evidence        []todo.Evidence `json:"evidence"`
 	SuggestedAction string          `json:"suggested_action"`
@@ -143,6 +144,12 @@ func (s *Service) todoRole(ctx context.Context, principal, orgID, buID string) (
 	}
 	if !errors.Is(err, ErrNotFound) {
 		return todo.RoleNone, err
+	}
+	if org, ok := operatorOrg(ctx); ok && org != "" {
+		if org == orgID {
+			return todo.RoleOperator, nil
+		}
+		return todo.RoleNone, nil
 	}
 	if strings.HasPrefix(principal, "agent:") {
 		return todo.RoleAgent, nil

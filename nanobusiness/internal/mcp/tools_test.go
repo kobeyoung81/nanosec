@@ -60,16 +60,18 @@ func TestTools_TheAuthoringCardList(t *testing.T) {
 	}
 }
 
-// The two surfaces must not overlap: a name on both would make the grant that
-// protects the editing tools meaningless.
+// The surfaces must not overlap: a name on two endpoints would make the grant
+// that protects the editing or action tools meaningless.
 func TestTools_TheTwoSurfacesAreDisjoint(t *testing.T) {
-	exec := map[string]bool{}
-	for _, name := range names() {
-		exec[name] = true
-	}
-	for _, name := range toolNames(AuthoringTools()) {
-		if exec[name] {
-			t.Fatalf("%s appears on both endpoints", name)
+	seen := map[string]string{}
+	for surface, list := range map[string][]Tool{
+		"/mcp": Tools(), "/mcp/authoring": AuthoringTools(), "/mcp/actions": ActionTools(),
+	} {
+		for _, name := range toolNames(list) {
+			if prev, ok := seen[name]; ok {
+				t.Fatalf("%s appears on both %s and %s", name, prev, surface)
+			}
+			seen[name] = surface
 		}
 	}
 }
@@ -81,10 +83,13 @@ func TestTools_FullNameRule(t *testing.T) {
 	if got := FullName(AuthoringServerID, "business_unit_spec_get"); got != "mcp__mcp_bu-authoring__business_unit_spec_get" {
 		t.Fatalf("authoring full name %q", got)
 	}
-	if ServerID != "mcp:bu" || AuthoringServerID != "mcp:bu-authoring" {
-		t.Fatalf("catalogue ids drifted: %q %q", ServerID, AuthoringServerID)
+	if got := FullName(ActionsServerID, "todo_close"); got != "mcp__mcp_bu-actions__todo_close" {
+		t.Fatalf("actions full name %q", got)
 	}
-	for _, tool := range append(Tools(), AuthoringTools()...) {
+	if ServerID != "mcp:bu" || AuthoringServerID != "mcp:bu-authoring" || ActionsServerID != "mcp:bu-actions" {
+		t.Fatalf("catalogue ids drifted: %q %q %q", ServerID, AuthoringServerID, ActionsServerID)
+	}
+	for _, tool := range append(append(Tools(), AuthoringTools()...), ActionTools()...) {
 		if strings.HasPrefix(tool.Name, "bu_") || strings.HasPrefix(tool.Name, "mcp_") {
 			t.Fatalf("%s repeats the server prefix", tool.Name)
 		}
@@ -118,17 +123,24 @@ func listTools(t *testing.T, path string) []Tool {
 func TestTools_EachEndpointServesItsOwnList(t *testing.T) {
 	exec := listTools(t, "/mcp")
 	authoring := listTools(t, "/mcp/authoring")
+	actions := listTools(t, "/mcp/actions")
 	if len(exec) != 21 {
 		t.Fatalf("/mcp returned %d tools", len(exec))
 	}
 	if len(authoring) != 14 {
 		t.Fatalf("/mcp/authoring returned %d tools", len(authoring))
 	}
+	if len(actions) != 18 {
+		t.Fatalf("/mcp/actions returned %d tools", len(actions))
+	}
 	if exec[0].Name != "business_unit_list" {
 		t.Fatalf("/mcp served the wrong list: %s", exec[0].Name)
 	}
 	if authoring[0].Name != "business_unit_import" {
 		t.Fatalf("/mcp/authoring served the wrong list: %s", authoring[0].Name)
+	}
+	if actions[0].Name != "todo_close" {
+		t.Fatalf("/mcp/actions served the wrong list: %s", actions[0].Name)
 	}
 }
 
@@ -137,6 +149,7 @@ func TestTools_InitializeNamesTheServer(t *testing.T) {
 	for path, want := range map[string]string{
 		"/mcp":           "nanobusiness",
 		"/mcp/authoring": "nanobusiness-authoring",
+		"/mcp/actions":   "nanobusiness-actions",
 	} {
 		rec := httptest.NewRecorder()
 		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"initialize"}`))
@@ -151,7 +164,7 @@ func TestTools_InitializeNamesTheServer(t *testing.T) {
 }
 
 func TestTools_AgentHeaderIsRequiredForCalls(t *testing.T) {
-	for _, path := range []string{"/mcp", "/mcp/authoring"} {
+	for _, path := range []string{"/mcp", "/mcp/authoring", "/mcp/actions"} {
 		rec := httptest.NewRecorder()
 		req := httptest.NewRequest(http.MethodPost, path,
 			strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"task_list"}}`))
@@ -166,7 +179,7 @@ func TestTools_AgentHeaderIsRequiredForCalls(t *testing.T) {
 // while a tool call must still refuse.
 func TestInitializeWithoutAgentHeader(t *testing.T) {
 	h := Handler(nil)
-	for _, path := range []string{"/mcp", "/mcp/authoring"} {
+	for _, path := range []string{"/mcp", "/mcp/authoring", "/mcp/actions"} {
 		for _, method := range []string{"initialize", "tools/list"} {
 			rec := httptest.NewRecorder()
 			h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, path,
@@ -282,6 +295,7 @@ func TestTools_EveryListedToolIsHandledByItsEndpoint(t *testing.T) {
 	}{
 		{"callExecution", Tools()},
 		{"callAuthoring", AuthoringTools()},
+		{"callActions", ActionTools()},
 	} {
 		handled := switchCasesIn(t, text, tc.fn)
 		for _, tool := range tc.tools {

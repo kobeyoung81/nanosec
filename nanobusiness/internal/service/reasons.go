@@ -114,10 +114,13 @@ func ReasonFor(t *store.Task, def *spec.Task, wf spec.Workflow, facts TaskFacts,
 // task braked by the rework cap says so instead: it has plenty of dispatches
 // left and no more automatic rounds.
 func awaitingHumanReason(t *store.Task, def *spec.Task, facts TaskFacts) *BlockReason {
+	if t.AwaitingCause == store.AwaitStopped {
+		return &BlockReason{Code: "stopped", Params: map[string]any{}, Text: "任务已叫停，等待重新派发或改派"}
+	}
 	if t.AwaitingCause == store.AwaitReworkLimit {
 		rework, limit := reworkCount(t), 0
-		if def != nil && def.ReworkLimit != nil {
-			limit = *def.ReworkLimit
+		if l, capped := reworkCapOf(def, t); capped {
+			limit = l
 		}
 		return &BlockReason{
 			Code:   store.AwaitReworkLimit,

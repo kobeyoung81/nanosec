@@ -68,6 +68,14 @@ type Service struct {
 	todoUnitName      func(ctx context.Context, orgID, buID string) (string, bool, error)
 	todoCheckStart    func(ctx context.Context, orgID, buID, workflowID string, params map[string]any, bindings map[string]spec.AssetBinding) ([]string, []string, error)
 
+	// actionRecords is the operator action log; nil builds the Mongo one from
+	// DB. Unit tests inject the in-memory implementation.
+	actionRecords actionRecordRepo
+	// versions lists every published version of one workflow; nil reads
+	// bu_workflow_versions. It lets an instance upgrade be proven without a
+	// database.
+	versions func(ctx context.Context, orgID, buID, workflowID string) ([]WorkflowVersion, error)
+
 	// commitments caches "task key -> commitment offset" per version, so the
 	// sweep reads a definition once instead of once per running instance.
 	commitments *versionCommitments

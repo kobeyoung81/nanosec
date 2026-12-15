@@ -14,6 +14,7 @@ const (
 	ActionDefer         Action = "defer"          // triaged -> deferred (reason + review condition)
 	ActionDecline       Action = "decline"        // triaged -> declined (reason)
 	ActionMerge         Action = "merge"          // triaged -> merged (target)
+	ActionClose         Action = "close"          // triaged|schedulable -> done (reason)
 	ActionReopen        Action = "reopen"         // deferred|declined -> triage (reason)
 	ActionReview        Action = "review"         // done -> reviewed
 	ActionArchive       Action = "archive"        // reviewed -> archived
@@ -37,7 +38,7 @@ const (
 func AllActions() []Action {
 	return []Action{
 		ActionTriage, ActionSchedule, ActionDefer, ActionDecline, ActionMerge,
-		ActionReopen, ActionReview, ActionArchive, ActionRestrict, ActionTransfer,
+		ActionClose, ActionReopen, ActionReview, ActionArchive, ActionRestrict, ActionTransfer,
 		ActionAccept, ActionReturn, ActionRequestTriage, ActionSuggest, ActionCandidate, ActionBatchAdd,
 		ActionCreate, ActionEdit, ActionDelete, ActionView, ActionHistory, ActionMember,
 	}
@@ -74,6 +75,7 @@ const (
 	FieldEvidence        Field = "evidence"
 	FieldName            Field = "name"
 	FieldAssignee        Field = "assignee"
+	FieldBatch           Field = "batch_id"
 )
 
 // RequiredFields is what an action cannot run without. Text actions are checked
@@ -83,10 +85,14 @@ func RequiredFields(a Action) []Field {
 	switch a {
 	case ActionDefer:
 		return []Field{FieldReason, FieldReviewCondition}
+	case ActionClose:
+		return []Field{FieldReason}
 	case ActionDecline, ActionReopen, ActionReturn:
 		return []Field{FieldReason}
 	case ActionTransfer:
 		return []Field{FieldReason, FieldUnit}
+	case ActionBatchAdd:
+		return []Field{FieldBatch}
 	case ActionMerge:
 		return []Field{FieldTarget}
 	case ActionCandidate:
@@ -104,6 +110,7 @@ type Input struct {
 	ReviewCondition string
 	TargetNumber    int
 	TargetUnit      string
+	BatchID         string
 	Rationale       string
 	Evidence        []Evidence
 	SuggestedAction string
@@ -135,6 +142,10 @@ func Validate(a Action, in Input) (Field, error) {
 			}
 		case FieldUnit:
 			if strings.TrimSpace(in.TargetUnit) == "" {
+				return f, fmt.Errorf("%w: %s", ErrFieldRequired, f)
+			}
+		case FieldBatch:
+			if strings.TrimSpace(in.BatchID) == "" {
 				return f, fmt.Errorf("%w: %s", ErrFieldRequired, f)
 			}
 		case FieldEvidence:

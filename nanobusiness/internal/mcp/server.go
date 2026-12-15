@@ -39,26 +39,34 @@ func Handler(svc *service.Service) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /mcp", s.serveExecution)
 	mux.HandleFunc("POST /mcp/authoring", s.serveAuthoring)
+	mux.HandleFunc("POST /mcp/actions", s.serveActions)
 	return mux
 }
 
 func (s *rpcServer) serveExecution(w http.ResponseWriter, r *http.Request) {
-	s.serve(w, r, false)
+	s.serve(w, r, "execution")
 }
 
 func (s *rpcServer) serveAuthoring(w http.ResponseWriter, r *http.Request) {
-	s.serve(w, r, true)
+	s.serve(w, r, "authoring")
 }
 
-func (s *rpcServer) serve(w http.ResponseWriter, r *http.Request, authoring bool) {
+func (s *rpcServer) serveActions(w http.ResponseWriter, r *http.Request) {
+	s.serve(w, r, "actions")
+}
+
+func (s *rpcServer) serve(w http.ResponseWriter, r *http.Request, surface string) {
 	var req rpcRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeRPC(w, rpcResponse{JSONRPC: "2.0", ID: nil, Error: &rpcError{Code: -32700, Message: "parse error"}})
 		return
 	}
 	tools, serverName := Tools(), "nanobusiness"
-	if authoring {
+	switch surface {
+	case "authoring":
 		tools, serverName = AuthoringTools(), "nanobusiness-authoring"
+	case "actions":
+		tools, serverName = ActionTools(), "nanobusiness-actions"
 	}
 	switch req.Method {
 	case "initialize":
@@ -85,11 +93,18 @@ func (s *rpcServer) serve(w http.ResponseWriter, r *http.Request, authoring bool
 				org = resolved
 			}
 		}
-		if authoring {
+		switch surface {
+		case "authoring":
 			writeRPC(w, rpcResponse{JSONRPC: "2.0", ID: req.ID, Result: s.callAuthoring(r.Context(), agent, org, req.Params)})
 			return
+		case "actions":
+			actx := service.WithOperator(r.Context(), org)
+			writeRPC(w, rpcResponse{JSONRPC: "2.0", ID: req.ID, Result: s.callActions(actx, agent, org, req.Params)})
+			return
+		default:
+			writeRPC(w, rpcResponse{JSONRPC: "2.0", ID: req.ID, Result: s.callExecution(r.Context(), agent, org, req.Params)})
+			return
 		}
-		writeRPC(w, rpcResponse{JSONRPC: "2.0", ID: req.ID, Result: s.callExecution(r.Context(), agent, org, req.Params)})
 	default:
 		writeRPC(w, rpcResponse{JSONRPC: "2.0", ID: req.ID, Error: &rpcError{Code: -32601, Message: "method not found"}})
 	}

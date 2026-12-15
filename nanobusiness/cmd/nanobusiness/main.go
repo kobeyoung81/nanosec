@@ -477,9 +477,11 @@ func serve() int {
 
 	root := http.NewServeMux()
 	root.Handle("/", api.NewWithService(cfg, reg, svc, os.Getenv("NANOAUTH_JWKS_URL")))
-	// Two servers, two exact paths: /mcp is execution, /mcp/authoring is editing.
+	// Three servers, three exact paths: /mcp is execution, /mcp/authoring is
+	// editing and /mcp/actions is the human-action surface.
 	root.Handle("/mcp", mcp.Handler(svc))
 	root.Handle("/mcp/authoring", mcp.Handler(svc))
+	root.Handle("/mcp/actions", mcp.Handler(svc))
 	// File arguments are uploaded here before the tool call and never travel
 	// through its arguments (see x-mcp-file in the tool schemas). Two patterns:
 	// the upload is the bare path, the download is a child of it.

@@ -68,13 +68,13 @@ func (s *Service) maybeDispatch(ctx context.Context, wf *store.Workflow, key str
 	if err != nil || def == nil {
 		return
 	}
-	role := strings.TrimPrefix(def.Grant, "role:")
-	agents, err := s.agentBindings(ctx, wf.OrgID, wf.BUID, role)
-	if err != nil || len(agents) == 0 {
-		return
-	}
 	task, ok := s.Store.LoadTask(wf.ID + ":" + key)
 	if !ok || task.State != store.TaskReady || task.DispatchedAt != nil {
+		return
+	}
+	role := seatOf(def, task)
+	agents, err := s.agentBindings(ctx, wf.OrgID, wf.BUID, role)
+	if err != nil || len(agents) == 0 {
 		return
 	}
 	if task.DispatchFailures >= dispatchMaxAttempts {

@@ -236,6 +236,21 @@ func (m *MongoPort) SetWorkflowState(id string, expectSeq int64, state string, a
 	return nil
 }
 
+// SetWorkflowVersion moves an instance to another definition version under the
+// same seq guard as the state writes.
+func (m *MongoPort) SetWorkflowVersion(id string, expectSeq int64, versionID string, at time.Time) error {
+	res, err := m.db.Collection("bu_workflows").UpdateOne(context.Background(),
+		bson.M{"_id": id, "seq": expectSeq},
+		bson.M{"$set": bson.M{"version_id": versionID}})
+	if err != nil {
+		return err
+	}
+	if res.MatchedCount == 0 {
+		return ErrConflict
+	}
+	return nil
+}
+
 func (m *MongoPort) CompleteWorkflow(id string, expectSeq int64, at time.Time) error {
 	res, err := m.db.Collection("bu_workflows").UpdateOne(context.Background(),
 		bson.M{"_id": id, "seq": expectSeq},

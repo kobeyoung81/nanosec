@@ -141,6 +141,29 @@ func (s *Store) Ack(taskID, who string, lease time.Duration) (*Task, error) {
 	return got, nil
 }
 
+// Unstall clears the silence mark on a stalled in-progress task and renews its
+// lease, keeping the assignee. Only a stalled in-progress row may be unstalled.
+func (s *Store) Unstall(taskID string, lease time.Duration) (*Task, error) {
+	t, ok := s.p.LoadTask(taskID)
+	if !ok {
+		return nil, ErrNotFound
+	}
+	if t.State != TaskInProgress || !t.Stalled {
+		return nil, ErrConflict
+	}
+	now := s.now()
+	until := now.Add(lease)
+	if err := s.p.CASUpdateTask(taskID, TaskInProgress, t.Seq, func(cur *Task) {
+		cur.Stalled = false
+		cur.LeaseUntil = &until
+		cur.UpdatedAt = now
+	}); err != nil {
+		return nil, err
+	}
+	got, _ := s.p.LoadTask(taskID)
+	return got, nil
+}
+
 // Touch renews the lease of a task that is in progress. Every asset write calls
 // it: a long task stays alive by working, not by finishing on time.
 func (s *Store) Touch(taskID string, lease time.Duration) error {
@@ -256,6 +279,16 @@ func (s *Store) CompleteWorkflow(id string) error {
 
 // Events lists the ledger in insertion order, for the CLI and replay checks.
 func (s *Store) Events(workflowID string) []*Event { return s.p.Events(workflowID) }
+
+// SetWorkflowVersion moves an instance to another definition version. It is
+// CAS on seq like the state writes, so a racing event cannot be overwritten.
+func (s *Store) SetWorkflowVersion(id, versionID string) error {
+	w, ok := s.p.LoadWorkflow(id)
+	if !ok {
+		return ErrNotFound
+	}
+	return s.p.SetWorkflowVersion(id, w.Seq, versionID, s.now())
+}
 
 // SetWorkflowState is the cancel path. It re-reads the seq and passes it to the
 // port, so a racing tick sees a conflict instead of overwriting the ending.

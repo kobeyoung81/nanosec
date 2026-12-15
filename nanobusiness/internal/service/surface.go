@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
-	"time"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
@@ -253,5 +252,3 @@ func forbiddenOperator() error {
 }
 
 func trimmedReason(reason string) string { return strings.TrimSpace(reason) }
-
-func nowPtr(t time.Time) *time.Time { return &t }

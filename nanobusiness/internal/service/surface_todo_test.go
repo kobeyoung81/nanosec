@@ -525,3 +525,39 @@ func TestSurfaceTodo_BatchCreateBlankName(t *testing.T) {
 		t.Fatalf("records = %+v", rows)
 	}
 }
+
+func TestSurfaceTodo_BatchAddRefusesFrozenAndMissing(t *testing.T) {
+	f := newTodoFixture(t)
+	recs := f.withActions()
+	batch, err := f.svc.TodoBatchCreate(context.Background(), "u:a", "u:a", "bu1", "closing batch", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := f.schedulable(t, "u:a", "u:a", "bu1", "already in")
+	if _, err := f.svc.TodoBatchAct(context.Background(), "u:a", batch.ID, BatchAdd, TodoBatchInput{MemberIDs: []string{other.ID}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.TodoBatchAct(context.Background(), "u:a", batch.ID, BatchFreeze, TodoBatchInput{}); err != nil {
+		t.Fatal(err)
+	}
+	item := f.schedulable(t, "u:a", "u:a", "bu1", "too late")
+	_, err = f.svc.SurfaceTodoAct(context.Background(), "a1", "u:a", item.ID, todo.ActionBatchAdd, TodoActionInput{BatchID: batch.ID})
+	p, ok := asProblem(err)
+	if !ok || p.Code != CodeTodoBatch || p.Params["reason"] != "frozen" {
+		t.Fatalf("batch_add into frozen = %v", err)
+	}
+	_, err = f.svc.SurfaceTodoAct(context.Background(), "a1", "u:a", item.ID, todo.ActionBatchAdd, TodoActionInput{BatchID: "tb_missing"})
+	p, ok = asProblem(err)
+	if !ok || p.Code != CodeTodoBatch || p.Params["reason"] != "not_found" {
+		t.Fatalf("batch_add into missing = %v", err)
+	}
+	rows := recs.forObject("todo", item.ID)
+	if len(rows) != 2 {
+		t.Fatalf("records = %s", recordStrings(rows))
+	}
+	for _, r := range rows {
+		if r.Result != "failure" || r.Code != CodeTodoBatch {
+			t.Fatalf("record = %+v", r)
+		}
+	}
+}

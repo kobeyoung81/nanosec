@@ -71,7 +71,7 @@ func (t *agentListTool) Description() string {
 }
 
 func (t *agentListTool) Parameters() provider.ParameterSchema {
-	return provider.ParameterSchema{Type: "object"}
+	return provider.ParameterSchema{Type: "object", Properties: map[string]provider.PropertySchema{}}
 }
 
 func (t *agentListTool) Execute(ctx context.Context, _ map[string]any) (string, error) {

@@ -129,7 +129,7 @@ type ToolDef struct {
 // Currently supports top-level object with properties.
 type ParameterSchema struct {
 	Type       string                    `json:"type"` // "object"
-	Properties map[string]PropertySchema `json:"properties"`
+	Properties map[string]PropertySchema `json:"properties,omitempty"`
 	Required   []string                  `json:"required,omitempty"`
 }
 

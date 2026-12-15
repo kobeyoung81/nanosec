@@ -427,3 +427,27 @@ func TestApplyStep_ReworkUsesTheTaskOverride(t *testing.T) {
 		t.Fatalf("override not applied: state=%s rounds=%d", got.State, len(got.Rounds))
 	}
 }
+
+func TestSeatOfAndReworkCap(t *testing.T) {
+	two, zero := 2, 0
+	def := &spec.Task{ID: "T1", Grant: "role:worker", ReworkLimit: &two}
+	override := &store.Task{Seat: "reviewer", ReworkLimit: &zero}
+	if got := seatOf(def, override); got != "reviewer" {
+		t.Fatalf("seatOf with override = %q, want reviewer", got)
+	}
+	if got := seatOf(def, &store.Task{}); got != "worker" {
+		t.Fatalf("seatOf from def = %q, want worker", got)
+	}
+	if got := seatOf(def, nil); got != "worker" {
+		t.Fatalf("seatOf nil task = %q, want worker", got)
+	}
+	if limit, capped := reworkCapOf(def, override); !capped || limit != 0 {
+		t.Fatalf("reworkCapOf override = (%d,%v), want (0,true)", limit, capped)
+	}
+	if limit, capped := reworkCapOf(def, &store.Task{}); !capped || limit != 2 {
+		t.Fatalf("reworkCapOf def = (%d,%v), want (2,true)", limit, capped)
+	}
+	if _, capped := reworkCapOf(&spec.Task{}, &store.Task{}); capped {
+		t.Fatal("reworkCapOf uncapped reported a cap")
+	}
+}

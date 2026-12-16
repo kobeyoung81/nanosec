@@ -10,8 +10,7 @@ import (
 //
 // The domain owns the ledger now, so this is the only conversation write left on
 // this side: an inbound message carries a turn in, and its process rows go out
-// to the topic's private thread. A bu task has no topic; its rows land on the
-// task's own thread, which is why the user id travels with them.
+// to the topic's private thread.
 func (s *Server) forwardConvProcess(ctx context.Context, sessionID, userID, agentID, kind, content string) {
 	if s.workspace == nil || !s.workspace.Enabled() {
 		return

@@ -265,9 +265,9 @@ func (s *Server) restOutboundChunk(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// A conv turn's thinking and tool calls belong to its private thread in the
-	// conversation domain, not to the topic's message stream. A bu task turn has
-	// the same shape: its work belongs to the task, not to a chat.
-	if channel == "conv" || channel == "bu" {
+	// conversation domain, not to the topic's message stream. A bu task reads
+	// them from its session transcript instead, so nothing is forwarded here.
+	if channel == "conv" {
 		s.forwardConvProcess(context.WithoutCancel(r.Context()), chunk.SessionID, chunk.UserID, chunk.AgentID, chunk.Kind, chunk.Content)
 	}
 
@@ -301,21 +301,6 @@ func (s *Server) restOutboundComplete(w http.ResponseWriter, r *http.Request) {
 	if channel == "" || complete.ChatID == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "channel and chat_id are required"})
 		return
-	}
-	// A bu task's end belongs to its task thread, with the same fields a topic
-	// turn sends.
-	if channel == "bu" && s.workspace != nil && s.workspace.Enabled() {
-		if err := s.workspace.CompleteTask(context.WithoutCancel(r.Context()), map[string]any{
-			"session_id":   complete.SessionID,
-			"user_id":      complete.UserID,
-			"agent_id":     complete.AgentID,
-			"content":      complete.FullContent,
-			"silent":       complete.Silent,
-			"error":        complete.Error,
-			"error_detail": complete.ErrorDetail,
-		}); err != nil {
-			slog.Warn("forward bu completion", "session", complete.SessionID, "error", err)
-		}
 	}
 	// The conversation domain owns the ledger now: a conv turn's end is written
 	// there, and this service stops at forwarding it.

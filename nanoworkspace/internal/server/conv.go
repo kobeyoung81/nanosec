@@ -47,9 +47,6 @@ func (s *Server) registerConvRoutes(mux *http.ServeMux, prefix string) {
 	mux.HandleFunc("POST "+prefix+"/conv/threads/{id}/close", s.handleConvCloseTopic)
 	mux.HandleFunc("POST "+prefix+"/conv/threads/{id}/read", s.handleConvMarkRead)
 	mux.HandleFunc("POST "+prefix+"/conv/channels/{id}/archive", s.handleConvArchiveChannel)
-	// A business-unit task's process thread has no channel; its page reads it
-	// by the session id it was dispatched with.
-	mux.HandleFunc("GET "+prefix+"/conv/task-process", s.handleConvTaskProcessGet)
 }
 
 // registerConvInternalRoutes mounts the two writes an agent container makes: its
@@ -58,7 +55,6 @@ func (s *Server) registerConvInternalRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /internal/v1/conv/process", s.handleConvProcess)
 	mux.HandleFunc("POST /internal/v1/conv/complete", s.handleConvComplete)
 	mux.HandleFunc("POST /internal/v1/conv/direct-messages", s.handleConvDirectMessage)
-	mux.HandleFunc("POST /internal/v1/conv/task-complete", s.handleConvTaskComplete)
 }
 
 func (s *Server) convReady(w http.ResponseWriter) bool {
@@ -573,20 +569,10 @@ func (s *Server) handleConvProcess(w http.ResponseWriter, r *http.Request) {
 	if s.sweepSource != nil {
 		maxBytes = s.sweepSource.ConvSweep(r.Context()).ToolResultMaxBytes
 	}
-	// A business-unit task has no channel: its rows go to a task thread, which
-	// the task's own page reads. The session id carries the owner it was
-	// dispatched for.
+	// A business-unit task's process rows are not stored here: the task's page
+	// reads its session transcript instead.
 	if strings.HasPrefix(body.SessionID, "bu:") {
-		if body.UserID == "" {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "user_id is required for a bu session"})
-			return
-		}
-		if err := s.conv.AppendTaskProcess(r.Context(), body.UserID, body.SessionID, body.AgentID, body.Kind,
-			body.Content, s.convInternalAuthor(r, body.AgentID), maxBytes); err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "internal error"})
-			return
-		}
-		writeJSON(w, http.StatusAccepted, map[string]string{"status": "recorded"})
+		writeJSON(w, http.StatusNoContent, nil)
 		return
 	}
 	if err := s.conv.AppendProcess(r.Context(), body.SessionID, body.AgentID, body.Kind,
@@ -599,85 +585,6 @@ func (s *Server) handleConvProcess(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusAccepted, map[string]string{"status": "recorded"})
-}
-
-// handleConvTaskComplete records the final answer of one business-unit task
-// turn. It mirrors handleConvComplete, but the row lands in the task's process
-// thread instead of a topic.
-func (s *Server) handleConvTaskComplete(w http.ResponseWriter, r *http.Request) {
-	if !s.convReady(w) {
-		return
-	}
-	if internal, _ := auth.InternalFromContext(r.Context()); !internal {
-		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
-		return
-	}
-	var body struct {
-		SessionID   string `json:"session_id"`
-		UserID      string `json:"user_id"`
-		AgentID     string `json:"agent_id"`
-		Content     string `json:"content"`
-		Silent      bool   `json:"silent"`
-		Error       string `json:"error"`
-		ErrorDetail string `json:"error_detail"`
-	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request body"})
-		return
-	}
-	if !strings.HasPrefix(body.SessionID, "bu:") || body.UserID == "" || body.AgentID == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "session_id, user_id and agent_id are required"})
-		return
-	}
-	if header := strings.TrimSpace(r.Header.Get("X-Nanowork-Agent-ID")); header != "" && header != body.AgentID {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "thread not found"})
-		return
-	}
-	if err := s.conv.AppendTaskResult(r.Context(), body.UserID, body.SessionID, body.AgentID,
-		body.Content, s.convInternalAuthor(r, body.AgentID), body.Silent, body.Error, body.ErrorDetail); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "internal error"})
-		return
-	}
-	writeJSON(w, http.StatusAccepted, map[string]string{"status": "recorded"})
-}
-
-// handleConvTaskProcessGet is the browser read behind a business-unit task's
-// "process" button. A task with no rows yet answers with no thread rather than
-// 404: the button is shown before the first turn in some flows.
-func (s *Server) handleConvTaskProcessGet(w http.ResponseWriter, r *http.Request) {
-	if !s.convReady(w) {
-		return
-	}
-	userID, ok := s.convIdentity(w, r)
-	if !ok {
-		return
-	}
-	sessionID := strings.TrimSpace(r.URL.Query().Get("session_id"))
-	if !strings.HasPrefix(sessionID, "bu:") {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "session_id must name a bu task"})
-		return
-	}
-	th, err := s.conv.TaskThread(r.Context(), userID, sessionID)
-	if errors.Is(err, store.ErrThreadNotFound) {
-		writeJSON(w, http.StatusOK, map[string]any{"thread": nil, "messages": []store.Message{}})
-		return
-	}
-	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "internal error"})
-		return
-	}
-	limit := 200
-	if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
-		if n, err := strconv.Atoi(raw); err == nil {
-			limit = n
-		}
-	}
-	messages, err := s.conv.ListMessages(r.Context(), th.ID, limit)
-	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "internal error"})
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"thread": th, "messages": messages})
 }
 
 // handleConvDirectMessage is how one agent messages another: the portal's MCP

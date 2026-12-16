@@ -36,9 +36,9 @@ func New(baseURL, token string) *Client {
 // Enabled reports whether a workspace URL was configured.
 func (c *Client) Enabled() bool { return c != nil && c.baseURL != "" }
 
-// Process forwards one thinking/tool row into the agent's private thread. A
-// business-unit session has no channel, so it carries the owner the task was
-// dispatched for; the workspace hangs its rows on a task thread instead.
+// Process forwards one thinking/tool row into the agent's private thread.
+// A conv turn has no channel to hang its rows under, so it carries the owner
+// the row was produced for.
 func (c *Client) Process(ctx context.Context, sessionID, userID, agentID, kind, content string) error {
 	body := map[string]any{
 		"session_id": sessionID, "agent_id": agentID, "kind": kind, "content": content,
@@ -52,12 +52,6 @@ func (c *Client) Process(ctx context.Context, sessionID, userID, agentID, kind, 
 // Complete forwards the end of a turn: the answer, silence or an error.
 func (c *Client) Complete(ctx context.Context, body map[string]any) error {
 	return c.post(ctx, "/internal/v1/conv/complete", body)
-}
-
-// CompleteTask is the same for a business-unit task, whose answer belongs to a
-// task thread rather than a topic.
-func (c *Client) CompleteTask(ctx context.Context, body map[string]any) error {
-	return c.post(ctx, "/internal/v1/conv/task-complete", body)
 }
 
 func (c *Client) post(ctx context.Context, path string, body any) error {

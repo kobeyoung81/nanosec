@@ -2369,7 +2369,13 @@
         "toolUse": "Tool call",
         "toolResult": "Tool result",
         "system": "System",
-        "answer": "Reply"
+        "answer": "Reply",
+        "user": "User",
+        "running": "Running",
+        "loadEarlier": "Load earlier",
+        "thoughtFor": "Thought for {{duration}}s",
+        "toolsUsed": "tools",
+        "compaction": "Context compacted"
       },
       "noWritesHint": "This step produces nothing; submit to finish"
     },

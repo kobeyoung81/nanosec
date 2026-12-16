@@ -2369,7 +2369,13 @@
         "toolUse": "工具调用",
         "toolResult": "工具结果",
         "system": "系统",
-        "answer": "回复"
+        "answer": "回复",
+        "user": "用户",
+        "running": "运行中",
+        "loadEarlier": "加载更早",
+        "thoughtFor": "思考 {{duration}} 秒",
+        "toolsUsed": "个工具",
+        "compaction": "上下文压缩"
       },
       "noWritesHint": "这一步不要求产出，直接提交即可"
     },

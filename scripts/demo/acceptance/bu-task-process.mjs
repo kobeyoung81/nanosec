@@ -119,13 +119,24 @@ async function stub(page) {
       version: { spec: { tasks: TASKS_BY_RUN[run.id].map((t) => ({ id: t.key, title: `任务 ${t.key}` })) } },
     }))
   }
-  await page.route('**/api/v1/workspace/conv/task-process*', (route) => json(route, {
-    thread: { id: 'task:bu:wf_mock:wf_mock:R1', state: 'open' },
-    messages: [
-      { id: 'm1', seq: 1, kind: 'thought', author_name: '助理', content: '先读任务简报' },
-      { id: 'm2', seq: 2, kind: 'tool_use', author_name: '助理', content: '{"name":"read"}' },
-      { id: 'm3', seq: 3, kind: 'post', author_name: '助理', content: '完成' },
-    ],
+  await page.route('**/api/user/v1/sessions/*', (route) => json(route, {
+    session_id: 'bu:wf_mock:wf_mock:R1',
+    message_count: 6,
+    total: 6,
+    before: 0,
+    has_more: false,
+    turn_running: false,
+    updated_at: '2026-12-15T00:05:00Z',
+    messages: JSON.stringify([
+      { role: 'user', content: '做任务' },
+      { role: 'thought', content: '先读任务简报', thought_elapsed_ms: 1200 },
+      {
+        role: 'assistant',
+        tool_calls: [{ id: 'c1', name: 'read', arguments: '{"path":"a.md"}' }],
+      },
+      { role: 'tool', tool_call_id: 'c1', content: 'file body' },
+      { role: 'assistant', content: '完成' },
+    ]),
   }))
 }
 
@@ -207,6 +218,15 @@ async function runMobile(browser) {
       })
       check('过程抽屉可见', drawer.width > 0 && drawer.height > 0, drawer)
       check('过程抽屉有记录行', rows > 0, { rows })
+      const fold = page.locator('[data-task-process] [data-task-process-expand]').first()
+      const foldCount = await fold.count()
+      check('过程抽屉有可折叠的思考/工具组', foldCount > 0, { foldCount })
+      if (foldCount > 0) {
+        await fold.click()
+        await page.waitForTimeout(200)
+        const expandedThoughts = await page.locator('[data-task-process] [data-process-row="thought"]').count()
+        check('展开折叠组能看到思考行', expandedThoughts > 0, { expandedThoughts })
+      }
       await page.screenshot({ path: path.join(SHOTS, 'bu-task-process-mobile.png'), fullPage: false })
       await page.locator('[data-task-process] button').first().click()
     }

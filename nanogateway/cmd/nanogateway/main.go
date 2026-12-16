@@ -125,6 +125,11 @@ and outbound message delivery.`,
 				slog.Info("enabling web channel", "listen_addr", cfg.Channels.Web.ListenAddr)
 				webAdapter := web.New(resolvedBusURL, cfg.Channels.Web.ListenAddr)
 				channels = append(channels, webAdapter)
+				// A business-unit task's stream is read by the same adapter: the
+				// bridge gives the gateway's channel-wide subscription a channel
+				// for the bus's "bu" events, which the adapter delivers to the
+				// read-only process-drawer sockets.
+				channels = append(channels, web.NewTaskBridge(webAdapter))
 			}
 
 			if len(channels) == 0 {

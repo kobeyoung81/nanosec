@@ -35,7 +35,12 @@ type Adapter struct {
 	// clients holds every browser connection bound to a chat. One chat can have
 	// several: the same conversation opened in two tabs, on two devices, or a tab
 	// whose duplicate has not been collapsed yet. Events go to all of them.
-	clients   map[string]map[*client]struct{}
+	clients map[string]map[*client]struct{}
+	// bySession indexes the same connections by session id. A bu task's
+	// outbound chunks carry the task's chat id (wf:key) while the session
+	// record stores the full session key, so the session id is the matching
+	// key for those readers.
+	bySession map[string]map[*client]struct{}
 	onInbound channel.InboundHandler
 	server    *http.Server
 }
@@ -45,10 +50,13 @@ type client struct {
 	userID    string
 	agentID   string
 	sessionID string
-	conn      *websocket.Conn
-	mu        sync.Mutex
-	done      chan struct{}
-	doneOnce  sync.Once
+	// readOnly marks a connection to a business-unit task session: the process
+	// drawer reads it, so a message frame must not be dispatched as a web turn.
+	readOnly bool
+	conn     *websocket.Conn
+	mu       sync.Mutex
+	done     chan struct{}
+	doneOnce sync.Once
 }
 
 // Heartbeat timing. The gateway pings the browser every pingInterval so the
@@ -75,7 +83,8 @@ func New(busURL, listenAddr string) *Adapter {
 		upgrader: websocket.Upgrader{
 			CheckOrigin: func(r *http.Request) bool { return true },
 		},
-		clients: make(map[string]map[*client]struct{}),
+		clients:   make(map[string]map[*client]struct{}),
+		bySession: make(map[string]map[*client]struct{}),
 	}
 }
 
@@ -187,19 +196,20 @@ func (a *Adapter) SendRawEvent(ctx context.Context, eventType, data string) erro
 
 // SendChunk forwards a streaming chunk to the browsers on this chat.
 func (a *Adapter) SendChunk(ctx context.Context, chunk nanoprotocol.OutboundChunk) error {
-	return a.sendToChat(chunk.ChatID, wsEvent{
+	return a.deliver(wsEvent{
 		Type:      "chunk",
 		ChatID:    chunk.ChatID,
+		SessionID: chunk.SessionID,
 		AgentID:   chunk.AgentID,
 		MessageID: chunk.MessageID,
 		Kind:      chunk.Kind,
 		Content:   chunk.Content,
-	})
+	}, chunk.ChatID, chunk.SessionID)
 }
 
 // SendComplete forwards the final assembled message to the browsers on this chat.
 func (a *Adapter) SendComplete(ctx context.Context, complete nanoprotocol.OutboundComplete) error {
-	return a.sendToChat(complete.ChatID, wsEvent{
+	return a.deliver(wsEvent{
 		Type:        "complete",
 		ChatID:      complete.ChatID,
 		AgentID:     complete.AgentID,
@@ -209,17 +219,28 @@ func (a *Adapter) SendComplete(ctx context.Context, complete nanoprotocol.Outbou
 		Summary:     complete.Summary,
 		Error:       complete.Error,
 		ErrorDetail: complete.ErrorDetail,
-	})
+	}, complete.ChatID, complete.SessionID)
 }
 
-// sendToChat writes an event to every connection bound to the chat. A connection
-// whose write fails is closed and dropped, so one dead client cannot block the
-// others (and its own read loop notices the close).
-func (a *Adapter) sendToChat(chatID string, ev wsEvent) error {
+// deliver writes an event to every connection bound to the chat or the session,
+// each connection once. A web chat is found by chat id; a business-unit task's
+// session record and its chunk share only the session id (chat id differs).
+func (a *Adapter) deliver(ev wsEvent, chatID, sessionID string) error {
 	a.mu.Lock()
-	targets := make([]*client, 0, len(a.clients[chatID]))
-	for c := range a.clients[chatID] {
-		targets = append(targets, c)
+	seen := make(map[*client]struct{})
+	var targets []*client
+	add := func(set map[*client]struct{}) {
+		for c := range set {
+			if _, ok := seen[c]; ok {
+				continue
+			}
+			seen[c] = struct{}{}
+			targets = append(targets, c)
+		}
+	}
+	add(a.clients[chatID])
+	if sessionID != "" {
+		add(a.bySession[sessionID])
 	}
 	a.mu.Unlock()
 
@@ -234,6 +255,13 @@ func (a *Adapter) sendToChat(chatID string, ev wsEvent) error {
 		}
 	}
 	return firstErr
+}
+
+// sendToChat writes an event to every connection bound to the chat. A connection
+// whose write fails is closed and dropped, so one dead client cannot block the
+// others (and its own read loop notices the close).
+func (a *Adapter) sendToChat(chatID string, ev wsEvent) error {
+	return a.deliver(ev, chatID, "")
 }
 
 func (c *client) write(ev wsEvent) error {
@@ -303,6 +331,7 @@ func (a *Adapter) handleAgentWS(w http.ResponseWriter, r *http.Request) {
 	// was given a new one" print the same chat_id/session_id pair, which makes an
 	// incident impossible to read from the log alone.
 	resumed := sessionID != ""
+	readOnly := false
 	chatID := ""
 	if sessionID != "" {
 		rec, err := portalclient.Default().SessionMeta(sessionID)
@@ -319,6 +348,10 @@ func (a *Adapter) handleAgentWS(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		chatID = rec.ChatID
+		// A business-unit task's session is watched, never written: the process
+		// drawer only reads its stream, so a message frame must not become a web
+		// turn for it.
+		readOnly = rec.Channel == "bu"
 	}
 	busClient.Close()
 
@@ -334,7 +367,7 @@ func (a *Adapter) handleAgentWS(w http.ResponseWriter, r *http.Request) {
 	if sessionID == "" {
 		sessionID = "web:" + chatID
 	}
-	c := &client{chatID: chatID, userID: validated.UserID, agentID: agentID, sessionID: sessionID, conn: conn, done: make(chan struct{})}
+	c := &client{chatID: chatID, userID: validated.UserID, agentID: agentID, sessionID: sessionID, readOnly: readOnly, conn: conn, done: make(chan struct{})}
 	a.register(c)
 	defer a.unregister(c)
 	defer c.close()
@@ -390,6 +423,11 @@ func (a *Adapter) readLoop(c *client) {
 		}
 		switch msg.Type {
 		case "message":
+			// A read-only session (a kept task's process drawer) has no turn to
+			// start: drop the frame instead of turning it into a web message.
+			if c.readOnly {
+				continue
+			}
 			if msg.Content == "" && len(msg.Media) == 0 {
 				continue
 			}
@@ -440,25 +478,39 @@ func (a *Adapter) dispatch(c *client, content string, metadata map[string]any, m
 func (a *Adapter) register(c *client) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	set := a.clients[c.chatID]
-	if set == nil {
-		set = make(map[*client]struct{})
-		a.clients[c.chatID] = set
+	addTo := func(m map[string]map[*client]struct{}, key string) {
+		if key == "" {
+			return
+		}
+		set := m[key]
+		if set == nil {
+			set = make(map[*client]struct{})
+			m[key] = set
+		}
+		set[c] = struct{}{}
 	}
-	set[c] = struct{}{}
+	addTo(a.clients, c.chatID)
+	addTo(a.bySession, c.sessionID)
 }
 
 func (a *Adapter) unregister(c *client) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	set := a.clients[c.chatID]
-	if set == nil {
-		return
+	delFrom := func(m map[string]map[*client]struct{}, key string) {
+		if key == "" {
+			return
+		}
+		set := m[key]
+		if set == nil {
+			return
+		}
+		delete(set, c)
+		if len(set) == 0 {
+			delete(m, key)
+		}
 	}
-	delete(set, c)
-	if len(set) == 0 {
-		delete(a.clients, c.chatID)
-	}
+	delFrom(a.clients, c.chatID)
+	delFrom(a.bySession, c.sessionID)
 }
 
 // terminalFrame is the JSON envelope for terminal io on the browser <-> gateway

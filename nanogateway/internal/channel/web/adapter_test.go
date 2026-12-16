@@ -61,18 +61,31 @@ func mockPortal(t *testing.T) *httptest.Server {
 			}}})
 		case strings.HasPrefix(r.URL.Path, "/internal/v1/sessions/"):
 			sessionID := strings.TrimPrefix(r.URL.Path, "/internal/v1/sessions/")
-			if sessionID != "web:chat-123" {
+			switch sessionID {
+			case "web:chat-123":
+				json.NewEncoder(w).Encode(map[string]any{
+					"session_id": sessionID,
+					"agent_id":   "assistant",
+					"account_id": "user-1",
+					"channel":    "web",
+					"chat_id":    "chat-123",
+					"status":     "active",
+				})
+			case "bu:wf_1:wf_1:design":
+				// A business-unit task's session record: the chat id stored
+				// here is the whole key after "bu:", which is not the chat id
+				// its outbound chunks carry.
+				json.NewEncoder(w).Encode(map[string]any{
+					"session_id": sessionID,
+					"agent_id":   "architect-1",
+					"account_id": "user-1",
+					"channel":    "bu",
+					"chat_id":    "wf_1:wf_1:design",
+					"status":     "active",
+				})
+			default:
 				http.NotFound(w, r)
-				return
 			}
-			json.NewEncoder(w).Encode(map[string]any{
-				"session_id": sessionID,
-				"agent_id":   "assistant",
-				"account_id": "user-1",
-				"channel":    "web",
-				"chat_id":    "chat-123",
-				"status":     "active",
-			})
 		default:
 			http.NotFound(w, r)
 		}

@@ -70,6 +70,7 @@ type SessionMeta struct {
 	AgentID   string `json:"agent_id"`
 	AccountID string `json:"account_id"`
 	ChatID    string `json:"chat_id"`
+	Channel   string `json:"channel"`
 	Status    string `json:"status"`
 }
 

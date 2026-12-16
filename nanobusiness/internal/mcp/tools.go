@@ -245,7 +245,7 @@ func AuthoringTools() []Tool {
 	}
 }
 
-// ActionTools is the action surface's eighteen tools: seventeen actions that
+// ActionTools is the action surface's nineteen tools: eighteen actions that
 // need a person's hand plus the query over their records. It stays off the
 // default surface: this is a dedicated grant.
 func ActionTools() []Tool {
@@ -284,7 +284,9 @@ func ActionTools() []Tool {
 			InputSchema: obj(map[string]any{"task_id": str, "to_seat": str, "reason": str}, "task_id", "to_seat", "reason")},
 		{Name: "task_raise_limit", Description: "Raise a task's rework limit by one; reason is required",
 			InputSchema: obj(map[string]any{"task_id": str, "reason": str}, "task_id", "reason")},
-		{Name: "task_unstall", Description: "Clear the stalled mark on an in-progress task and renew its lease",
+		{Name: "task_resume", Description: "Send a continue message to a stalled in-progress task's own session: clears stalled and renews the lease (same 5-send budget as redispatch)",
+			InputSchema: obj(map[string]any{"task_id": str}, "task_id")},
+		{Name: "task_unstall", Description: "Clear the stalled mark on an in-progress task and renew its lease; it does not wake the session, use task_resume for that",
 			InputSchema: obj(map[string]any{"task_id": str, "reason": str}, "task_id", "reason")},
 		{Name: "task_stop", Description: "Stop the running session of an in-progress task; the task goes to awaiting_human",
 			InputSchema: obj(map[string]any{"task_id": str, "reason": str}, "task_id", "reason")},

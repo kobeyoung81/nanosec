@@ -210,6 +210,32 @@ func omissionMarker(dropped int) string {
 	return fmt.Sprintf("（已省略 %d 行）", dropped)
 }
 
+// renderResumeNote is the continue message a stalled task gets: the session
+// already holds the first brief and the work so far, so this only says the task
+// is still yours and asks for the finish.
+func renderResumeNote(wf *store.Workflow, task *store.Task, def *spec.Task, attempt int) string {
+	title := def.Title
+	if title == "" {
+		title = def.ID
+	}
+	remaining := redispatchMax - (attempt - 1)
+	last := "还可续派 " + fmt.Sprint(remaining) + " 次，用完请改派或结束流程。"
+	if remaining <= 0 {
+		last = "这是最后一次续派，再停摆请改派或结束流程。"
+	}
+	out := fmt.Sprintf("【业务单元任务】%s · %s · %s %s\n", wf.BUID, wf.WorkflowID, def.ID, title) +
+		fmt.Sprintf("任务仍在进行中（task_id=%s，第 %d 次续派），无需 task_ack。上一轮回复中断，首份简报在本会话开头，要读 / 要写 / 完成条件不变；请接着完成并用 asset_put 写资产、task_submit 提交。\n", task.ID, attempt) +
+		last
+	if len(out) > redispatchNoteMaxBytes {
+		cut := redispatchNoteMaxBytes
+		for cut > 0 && !utf8.RuneStart(out[cut]) {
+			cut--
+		}
+		out = out[:cut] + "…"
+	}
+	return out
+}
+
 // renderRedispatchNote is the whole message a person sends again: the first
 // brief stays at the top of the session, so this only says what changed.
 func renderRedispatchNote(wf *store.Workflow, task *store.Task, def *spec.Task, attempt int) string {

@@ -31,6 +31,7 @@ func TestTools_TheActionsCardList(t *testing.T) {
 		{"task_redispatch", []string{"task_id"}},
 		{"task_reassign", []string{"task_id", "to_seat", "reason"}},
 		{"task_raise_limit", []string{"task_id", "reason"}},
+		{"task_resume", []string{"task_id"}},
 		{"task_unstall", []string{"task_id", "reason"}},
 		{"task_stop", []string{"task_id", "reason"}},
 		{"instance_upgrade", []string{"instance_id", "reason"}},
@@ -133,7 +134,7 @@ func TestActions_MissingObjectIDIsBadArguments(t *testing.T) {
 		"todo_merge": "todo_id", "todo_transfer": "todo_id", "todo_batch_add": "todo_id",
 		"batch_create": "bu_id", "batch_start": "batch_id",
 		"task_redispatch": "task_id", "task_reassign": "task_id", "task_raise_limit": "task_id",
-		"task_unstall": "task_id", "task_stop": "task_id", "instance_upgrade": "instance_id",
+		"task_resume": "task_id", "task_unstall": "task_id", "task_stop": "task_id", "instance_upgrade": "instance_id",
 	}
 	for name, arg := range idArg {
 		text, isErr := postActionTool(t, h, name, map[string]any{}, "u:a")
@@ -166,6 +167,7 @@ func TestActions_ReachesTheService(t *testing.T) {
 		{"task_redispatch", map[string]any{"task_id": "t1"}, "not_found"},
 		{"task_reassign", map[string]any{"task_id": "t1", "to_seat": "r", "reason": "why"}, "not_found"},
 		{"task_raise_limit", map[string]any{"task_id": "t1", "reason": "why"}, "not_found"},
+		{"task_resume", map[string]any{"task_id": "t1"}, "not_found"},
 		{"task_unstall", map[string]any{"task_id": "t1", "reason": "why"}, "not_found"},
 		{"task_stop", map[string]any{"task_id": "t1", "reason": "why"}, "not_found"},
 		{"instance_upgrade", map[string]any{"instance_id": "wf_1", "reason": "why"}, "not_found"},

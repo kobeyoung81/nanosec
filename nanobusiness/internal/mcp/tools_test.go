@@ -130,7 +130,8 @@ func TestTools_EachEndpointServesItsOwnList(t *testing.T) {
 	if len(authoring) != 14 {
 		t.Fatalf("/mcp/authoring returned %d tools", len(authoring))
 	}
-	if len(actions) != 18 {
+
+	if len(actions) != 19 {
 		t.Fatalf("/mcp/actions returned %d tools", len(actions))
 	}
 	if exec[0].Name != "business_unit_list" {

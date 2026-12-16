@@ -12,9 +12,7 @@ prefix and serves:
   start, tasks, task assets, projections, stream, and the unit backlog (todos,
   members, batches);
 - `/mcp` — 21 execution tools for agents (`mcp__bu__task_get`, …), plus 14 authoring
-  tools on `/mcp/authoring` (`mcp__bu-authoring__…`), plus 18 action tools on
-  `/mcp/actions` (`mcp__bu-actions__…`, `default_enabled=false`): the seventeen
-  human-hand actions and `action_record_list`.
+
 - task states: `pending` → `ready` → `assigned` → `in_progress` → `completed`; an
   `assigned` task nobody acknowledges within 5 minutes moves to `awaiting_human`,
   where a person may send it again (up to 5 times) or reassign it.

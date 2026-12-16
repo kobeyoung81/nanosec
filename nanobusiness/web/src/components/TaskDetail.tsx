@@ -147,6 +147,7 @@ export function TaskDetail({
   const canWork = t.state === 'in_progress' || (t.state === 'ready' && !!t.assignee)
   // The first dispatch is not a redispatch: five more is the whole budget.
   const canRedispatch = t.state === 'awaiting_human' && t.dispatchAttempts - 1 < 5
+  const canResume = t.state === 'in_progress' && t.stalled && t.dispatchAttempts - 1 < 5
   const reason = reasonText(t.block, t.description)
   const reasonLine = reason
     || (t.state === 'assigned' ? ctx.t('bu.task.assignedHint', { window: formatWindow(t.ackWindowSeconds, ctx.t) })
@@ -414,6 +415,18 @@ export function TaskDetail({
           onClick={() => void run(() => buApi.redispatch(t.taskId), ctx.t('bu.task.redispatchDone'))}
         >
           {ctx.t('bu.task.redispatch')}
+        </Button>
+      )}
+
+      {canResume && (
+        <Button
+          data-task-resume=""
+          variant="outline"
+          size="sm"
+          disabled={busy}
+          onClick={() => void run(() => buApi.resume(t.taskId), ctx.t('bu.task.resumeDone'))}
+        >
+          {ctx.t('bu.task.resume')}
         </Button>
       )}
 

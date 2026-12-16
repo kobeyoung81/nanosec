@@ -36,6 +36,32 @@ func (s *Service) SurfaceTaskRedispatch(ctx context.Context, agentID, orgID, tas
 	return res, err
 }
 
+// SurfaceTaskResume is the action surface's resume: it wakes a stalled
+// in-progress task's own session, permitted to the operator and recorded once.
+func (s *Service) SurfaceTaskResume(ctx context.Context, agentID, orgID, taskID string) (res *TaskResult, err error) {
+	ctx = WithOperator(ctx, orgID)
+	actor := PrincipalAgent + agentID
+	rec := store.ActionRecord{
+		OrgID: orgID, Actor: actor, Action: "resume",
+		ObjectType: "task", ObjectID: taskID,
+	}
+	detail := map[string]any{}
+	defer func() {
+		if res != nil && res.Workflow != nil && rec.BUID == "" {
+			rec.BUID = res.Workflow.BUID
+		}
+		err = s.recordOutcome(ctx, &rec, err, detail)
+	}()
+	if !s.isOperator(ctx, actor, orgID) {
+		return nil, forbiddenOperator()
+	}
+	if _, wf, ok := s.taskWorkflow(taskID); ok && wf != nil {
+		rec.BUID = wf.BUID
+	}
+	res, err = s.ResumeStalled(ctx, orgID, taskID, actor)
+	return res, err
+}
+
 // SurfaceTaskReassign hands a task to another seat of the same unit: the seat
 // override, a fresh dispatch message, and a compare-and-set that puts the task
 // back in assigned for the new assignee.

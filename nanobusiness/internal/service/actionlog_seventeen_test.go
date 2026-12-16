@@ -161,7 +161,7 @@ func TestActionRecord_OnePerCall_Seventeen(t *testing.T) {
 	af.svc.actionRecords = recs
 	af.svc.Bus = &fakeBus{}
 	zero := 0
-	taskIDs := []string{"TR", "TS", "TL", "TU", "TB"}
+	taskIDs := []string{"TR", "TS", "TL", "TU", "TV", "TB"}
 	taskDefs := []spec.Task{{ID: "T1", Grant: "role:worker", Preset: "execute"}}
 	for _, id := range taskIDs {
 		taskDefs = append(taskDefs, spec.Task{ID: id, Grant: "role:worker", Preset: "execute", ReworkLimit: &zero})
@@ -195,6 +195,7 @@ func TestActionRecord_OnePerCall_Seventeen(t *testing.T) {
 	reaID := addTask("TS", store.TaskAssigned, "agent:a", false, 0)
 	raiseID := addTask("TL", store.TaskReady, "", false, 0)
 	unstallID := addTask("TU", store.TaskInProgress, "agent:a", true, 0)
+	resumeID := addTask("TV", store.TaskInProgress, "agent:a", true, 1)
 	stopID := addTask("TB", store.TaskInProgress, "agent:a", false, 0)
 
 	// redispatch: success from awaiting_human, then failure on assigned.
@@ -229,6 +230,14 @@ func TestActionRecord_OnePerCall_Seventeen(t *testing.T) {
 	}
 	note("unstall", "task", unstallID)
 
+	// resume: success on a stalled in-progress task, then failure on the now-live one.
+	_, err = af.svc.SurfaceTaskResume(ctx, "a1", "u:1", resumeID)
+	mustSurface(err)
+	if _, err := af.svc.SurfaceTaskResume(ctx, "a1", "u:1", resumeID); err == nil {
+		t.Fatal("second resume succeeded")
+	}
+	note("resume", "task", resumeID)
+
 	// stop: success, then failure on the resulting awaiting_human task.
 	_, err = af.svc.SurfaceTaskStop(ctx, "a1", "u:1", stopID, "wrong turn")
 	mustSurface(err)
@@ -248,12 +257,12 @@ func TestActionRecord_OnePerCall_Seventeen(t *testing.T) {
 	note("upgrade_instance", "instance", "wf_1")
 
 	// --- assertions -------------------------------------------------------
-	if len(calls) != 17 {
-		t.Fatalf("listed %d actions, want 17", len(calls))
+	if len(calls) != 18 {
+		t.Fatalf("listed %d actions, want 18", len(calls))
 	}
 	all := recs.all()
-	if len(all) != 34 {
-		t.Fatalf("records = %d, want 34", len(all))
+	if len(all) != 36 {
+		t.Fatalf("records = %d, want 36", len(all))
 	}
 	allowedCodes := map[string]bool{
 		"todo_reason_required": true, "todo_field_required": true, "todo_illegal_transition": true,
@@ -262,6 +271,7 @@ func TestActionRecord_OnePerCall_Seventeen(t *testing.T) {
 		"bindings_missing": true, "not_found": true, "conflict": true, "forbidden": true,
 		"reason_required": true, "redispatch_exhausted": true, "no_assignee": true,
 		"dispatch_failed": true, "task_not_stalled": true, "no_rework_limit": true,
+		"resume_exhausted": true,
 		"no_newer_version": true, "task_key_missing": true,
 	}
 	for _, r := range all {

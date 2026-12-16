@@ -1942,6 +1942,7 @@
       "gate_report_stale": "{{asset}} does not match the branch head: report {{expected}}, head {{actual}}",
       "gate_report_invalid": "{{asset}} is not a qualifying gate report (commit missing or malformed)",
       "rework_limit": "Rework limit reached ({{rework}}/{{limit}}); redispatch or end the flow",
+      "stalled": "Stalled: {{assignee}} has produced nothing within its lease; {{remaining}} more resumes left",
       "gate_report_missing_field": "{{asset}} gate report is missing {{missing}}"
     },
     "console": {
@@ -2306,6 +2307,8 @@
       "assignedHint": "Assigned, waiting for acknowledgement · a person takes over if nobody accepts within {{window}}",
       "redispatch": "Send again",
       "redispatchDone": "Sent again; waiting for acknowledgement",
+      "resume": "Resume",
+      "resumeDone": "Resumed; waiting for the next step",
       "budgetOver": "Over budget: {{actual}} / {{limit}} {{unit}}",
       "readyHint": "Waiting for you",
       "inProgress": "In progress",

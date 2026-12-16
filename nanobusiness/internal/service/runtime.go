@@ -51,6 +51,7 @@ var (
 	// acknowledge it.
 	ErrNotAcknowledged     = errors.New("先调用 task_ack 确认接手，再写资产")
 	ErrRedispatchExhausted = errors.New("已重派 5 次，请改派或结束流程")
+	ErrResumeExhausted     = errors.New("已续派 5 次，请改派或结束流程")
 	ErrNoAssignee          = errors.New("这个座位没有可派发的 agent")
 	ErrDispatchFailed      = errors.New("派发通道不可用，任务仍在待人工")
 )

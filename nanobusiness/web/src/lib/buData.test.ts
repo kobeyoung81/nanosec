@@ -113,6 +113,22 @@ describe('buData', () => {
     })
   })
 
+  it('toTaskView carries the stalled mark for the resume button', () => {
+    const view = toTaskView({
+      task: {
+        id: 'wf1:R1', workflow_id: 'wf1', task_key: 'R1', state: 'in_progress',
+        attempts: 1, dispatch_attempts: 2, updated_at: NOW.toISOString(), stalled: true,
+      },
+      workflow: { id: 'wf1', bu_id: 'product_line_a', workflow_id: 'prd', state: 'running', started_at: NOW.toISOString() },
+    })
+    expect(view.stalled).toBe(true)
+    const live = toTaskView({
+      task: { id: 'wf1:R2', workflow_id: 'wf1', task_key: 'R2', state: 'in_progress', attempts: 1, updated_at: NOW.toISOString() },
+      workflow: { id: 'wf1', bu_id: 'product_line_a', workflow_id: 'prd', state: 'running', started_at: NOW.toISOString() },
+    })
+    expect(live.stalled).toBe(false)
+  })
+
   it('toTaskView maps the receipt window and defaults it to five minutes', () => {
     const withWindow = toTaskView({
       task: { id: 'wf1:R1', workflow_id: 'wf1', task_key: 'R1', state: 'assigned', attempts: 1, updated_at: NOW.toISOString() },

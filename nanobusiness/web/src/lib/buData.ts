@@ -213,6 +213,7 @@ export type ApiTaskDetail = {
   task: {
     id: string; workflow_id: string; task_key: string; state: string; attempts: number
     updated_at: string; lease_until?: string; assignee?: string; dispatch_attempts?: number
+    stalled?: boolean
     // One row per dispatch-to-delivery attempt; absent on tasks created before
     // rounds existed, which is why the panel prints "—" instead of a zero.
     rounds?: {
@@ -257,6 +258,7 @@ export type TaskView = {
   taskId: string
   assignee?: string
   leaseUntil?: string
+  stalled: boolean
   block?: BlockReason
   reads: { asset: string; state: string; note: string; revision?: number; latest?: number; locator?: Locator }[]
   writes: { asset: string; state: string; note: string; revision?: number; locator?: Locator; produced?: boolean; budget?: AssetBudget; required?: boolean }[]
@@ -495,6 +497,7 @@ export function toTaskView(detail: ApiTaskDetail): TaskView {
     ackWindowSeconds: detail.ack_window_seconds ?? 300,
     assignee: detail.task.assignee,
     leaseUntil: detail.task.lease_until,
+    stalled: Boolean(detail.task.stalled),
     block: detail.reason,
     reads,
     writes,

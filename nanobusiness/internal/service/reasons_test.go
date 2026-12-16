@@ -104,11 +104,36 @@ func TestParseDue(t *testing.T) {
 	}
 }
 
+func TestReasonFor_Stalled(t *testing.T) {
+	wf := testWorkflow()
+	now := time.Now()
+	stalled := &store.Task{ID: "i:T1", Key: "T1", State: store.TaskInProgress, Assignee: "agent:a", Stalled: true, DispatchAttempts: 2}
+	r := ReasonFor(stalled, &wf.Tasks[0], wf, factsFor(map[string]int{"request.md": 1}), now)
+	if r == nil || r.Code != "stalled" {
+		t.Fatalf("stalled = %+v, want code stalled", r)
+	}
+	if r.Params["remaining"] != 4 {
+		t.Fatalf("remaining = %v, want 4", r.Params["remaining"])
+	}
+	if !strings.Contains(r.Text, "续派") {
+		t.Fatalf("text = %q, want mention of resume", r.Text)
+	}
+	if got := ReasonAction("stalled"); got != "续派" {
+		t.Fatalf("ReasonAction(stalled) = %q, want 续派", got)
+	}
+	exhausted := &store.Task{ID: "i:T1", Key: "T1", State: store.TaskInProgress, Assignee: "agent:a", Stalled: true, DispatchAttempts: 6}
+	r = ReasonFor(exhausted, &wf.Tasks[0], wf, factsFor(map[string]int{"request.md": 1}), now)
+	if r == nil || r.Code != "stalled" || r.Params["remaining"] != 0 {
+		t.Fatalf("stalled exhausted = %+v", r)
+	}
+}
+
 func TestReasonAction(t *testing.T) {
 	for code, want := range map[string]string{
 		"waiting_join": "查看上游", "inputs_missing": "去补资产",
 		"outputs_missing":     "去提交",
 		"commitment_breached": "升级 / 转派",
+		"stalled":             "续派",
 	} {
 		if got := ReasonAction(code); got != want {
 			t.Fatalf("%s: %q", code, got)

@@ -63,6 +63,12 @@ export function paramsFor(reason: BlockReason): Record<string, string> | null {
       const limit = asString(p.limit) || '0'
       return { rework, limit }
     }
+    case 'stalled': {
+      const assignee = asString(p.assignee)
+      const remaining = asString(p.remaining)
+      if (!assignee || !remaining) return null
+      return { assignee, remaining }
+    }
     default:
       return null
   }

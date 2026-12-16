@@ -102,6 +102,8 @@ describe('business i18n keys', () => {
       'bu.taskState.awaiting_human',
       'bu.task.redispatch',
       'bu.task.redispatchDone',
+      'bu.task.resume',
+      'bu.task.resumeDone',
       'bu.task.budgetOver',
       'bu.console.kpi.awaitingHuman',
     ]) {

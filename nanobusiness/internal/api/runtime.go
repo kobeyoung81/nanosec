@@ -30,6 +30,8 @@ func writeServiceError(w http.ResponseWriter, err error) {
 		writeJSON(w, http.StatusConflict, map[string]any{"code": "not_acknowledged", "error": err.Error()})
 	case errors.Is(err, service.ErrRedispatchExhausted):
 		writeJSON(w, http.StatusConflict, map[string]any{"code": "redispatch_exhausted", "error": err.Error()})
+	case errors.Is(err, service.ErrResumeExhausted):
+		writeJSON(w, http.StatusConflict, map[string]any{"code": "resume_exhausted", "error": err.Error()})
 	case errors.Is(err, service.ErrNoAssignee):
 		writeJSON(w, http.StatusConflict, map[string]any{"code": "no_assignee", "error": err.Error()})
 	case errors.Is(err, service.ErrDispatchFailed):
@@ -378,6 +380,8 @@ func (s *server) hTaskAction(w http.ResponseWriter, r *http.Request) {
 		res, err = s.svc.TaskDetail(r.Context(), org, taskID)
 	case "redispatch":
 		res, err = s.svc.Redispatch(r.Context(), org, taskID, org)
+	case "resume":
+		res, err = s.svc.ResumeStalled(r.Context(), org, taskID, org)
 	default:
 		writeJSON(w, http.StatusBadRequest, map[string]any{"code": "bad_action"})
 		return

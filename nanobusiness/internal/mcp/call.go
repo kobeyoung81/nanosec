@@ -55,6 +55,8 @@ func serviceError(err error) string {
 		code = "not_acknowledged"
 	case errors.Is(err, service.ErrRedispatchExhausted):
 		code = "redispatch_exhausted"
+	case errors.Is(err, service.ErrResumeExhausted):
+		code = "resume_exhausted"
 	case errors.Is(err, service.ErrNoAssignee):
 		code = "no_assignee"
 	case errors.Is(err, service.ErrDispatchFailed):
@@ -671,6 +673,20 @@ func (s *rpcServer) callActions(ctx context.Context, agent, org string, raw json
 			return toolError("bad arguments: task_id is required")
 		}
 		res, err := s.svc.SurfaceTaskRaiseLimit(ctx, agent, org, a.TaskID, a.Reason)
+		if err != nil {
+			return toolError(serviceError(err))
+		}
+		return toolResult(res)
+
+	case "task_resume":
+		var a struct {
+			TaskID string `json:"task_id"`
+		}
+		_ = json.Unmarshal(call.Arguments, &a)
+		if a.TaskID == "" {
+			return toolError("bad arguments: task_id is required")
+		}
+		res, err := s.svc.SurfaceTaskResume(ctx, agent, org, a.TaskID)
 		if err != nil {
 			return toolError(serviceError(err))
 		}

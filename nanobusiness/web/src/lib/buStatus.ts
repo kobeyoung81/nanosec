@@ -36,6 +36,7 @@ export type BlockCode =
   | 'awaiting_ack'
   | 'awaiting_human'
   | 'rework_limit'
+  | 'stalled'
 
 export const BLOCK_CODES: BlockCode[] = [
   'waiting_join',
@@ -45,6 +46,7 @@ export const BLOCK_CODES: BlockCode[] = [
   'awaiting_ack',
   'awaiting_human',
   'rework_limit',
+  'stalled',
 ]
 
 /** Blocked reasons are sentences; the five templates live in the locales. */
@@ -62,6 +64,7 @@ const CODE_LABELS: Record<string, string> = {
   awaiting_ack: '待接手',
   awaiting_human: '待人工',
   rework_limit: '返工到顶',
+  stalled: '已停摆',
 }
 
 export function blockLabel(code: string): string {

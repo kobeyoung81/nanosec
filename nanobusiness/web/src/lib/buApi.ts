@@ -613,6 +613,13 @@ export const buApi = {
     return call<TaskAction>(`/tasks/${encodeURIComponent(taskId)}/redispatch`, { method: 'POST' })
   },
 
+  // A stalled in-progress task gets a continue note in its own session; the
+  // state stays in_progress and the server decides whether the budget is spent.
+  async resume(taskId: string): Promise<TaskAction> {
+    if (fixturesEnabled()) return {}
+    return call<TaskAction>(`/tasks/${encodeURIComponent(taskId)}/resume`, { method: 'POST' })
+  },
+
   // The asset route records one revision; its `hash` field is whatever the caller
   // wants fingerprinted, so the panel sends the text the reader typed.
   async assetBindings(buId: string): Promise<AssetBinding[]> {

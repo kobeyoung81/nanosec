@@ -164,6 +164,33 @@ func (s *Store) Unstall(taskID string, lease time.Duration) (*Task, error) {
 	return got, nil
 }
 
+// ResumeStalled clears the silence mark on a stalled in-progress task, renews
+// its lease and counts the continue message it was sent. The task stays in
+// progress and keeps its assignee: a resume is not a new assignment.
+func (s *Store) ResumeStalled(taskID string, lease time.Duration) (*Task, error) {
+	t, ok := s.p.LoadTask(taskID)
+	if !ok {
+		return nil, ErrNotFound
+	}
+	if t.State != TaskInProgress || !t.Stalled {
+		return nil, ErrConflict
+	}
+	now := s.now()
+	until := now.Add(lease)
+	if err := s.p.CASUpdateTask(taskID, TaskInProgress, t.Seq, func(cur *Task) {
+		cur.Stalled = false
+		cur.LeaseUntil = &until
+		cur.DispatchAttempts++
+		cur.DispatchedAt = &now
+		cur.DispatchError = ""
+		cur.UpdatedAt = now
+	}); err != nil {
+		return nil, err
+	}
+	got, _ := s.p.LoadTask(taskID)
+	return got, nil
+}
+
 // Touch renews the lease of a task that is in progress. Every asset write calls
 // it: a long task stays alive by working, not by finishing on time.
 func (s *Store) Touch(taskID string, lease time.Duration) error {

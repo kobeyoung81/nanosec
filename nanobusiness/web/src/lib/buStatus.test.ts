@@ -14,8 +14,9 @@ describe('block codes', () => {
       'awaiting_ack',
       'awaiting_human',
       'rework_limit',
+      'stalled',
     ])
-    expect(BLOCK_CODES).toHaveLength(7)
+    expect(BLOCK_CODES).toHaveLength(8)
   })
 
   it('maps an unknown code onto the join template instead of a raw key', () => {
@@ -30,6 +31,8 @@ describe('block codes', () => {
 
   it('has a short label for the brake and the missing-field code', () => {
     expect(blockLabel('rework_limit')).toBe('返工到顶')
+    expect(blockLabel('stalled')).toBe('已停摆')
+    expect(blockCopyKey('stalled')).toBe('bu.block.stalled')
     expect(blockCopyKey('rework_limit')).toBe('bu.block.rework_limit')
   })
 })

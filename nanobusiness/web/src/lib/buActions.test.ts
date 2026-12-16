@@ -28,6 +28,7 @@ describe('buActions', () => {
 
   it('sends a braked task back to a person with the same button', () => {
     expect(actionFor('rework_limit', 'blocked')).toEqual({ label: '重新派发', kind: 'redispatch' })
+    expect(actionFor('stalled', 'blocked')).toEqual({ label: '续派', kind: 'resume' })
   })
 
   it('falls back by state for a code the panel does not know', () => {

@@ -15,6 +15,7 @@ export const STREAM_TYPES = [
   'task.assigned',
   'task.awaiting_human',
   'task.redispatched',
+  'task.resumed',
   'task.blocked',
   'task.completed',
   'commitment.breached',

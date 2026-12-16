@@ -80,6 +80,9 @@ func ReasonFor(t *store.Task, def *spec.Task, wf spec.Workflow, facts TaskFacts,
 	case store.TaskReady:
 		return nil
 	case store.TaskInProgress:
+		if t.Stalled {
+			return stalledReason(t)
+		}
 		if r := outputsReason(t, def, facts); r != nil {
 			return r
 		}
@@ -269,6 +272,28 @@ func outputsReason(t *store.Task, def *spec.Task, facts TaskFacts) *BlockReason 
 		Text: "还差 " + strings.Join(missing, "、") + " 未提交"}
 }
 
+// stalledReason is why an in-progress task reads "stalled": its lease ran out
+// with no asset written, so a person may resume it in place.
+func stalledReason(t *store.Task) *BlockReason {
+	attempts := t.DispatchAttempts
+	if attempts < 1 {
+		attempts = 1
+	}
+	remaining := redispatchMax - (attempts - 1)
+	if remaining <= 0 {
+		return &BlockReason{
+			Code:   "stalled",
+			Params: map[string]any{"assignee": t.Assignee, "attempts": attempts, "remaining": 0, "exhausted": true},
+			Text:   "已停摆且续派 5 次已用完，请改派或结束流程",
+		}
+	}
+	return &BlockReason{
+		Code:   "stalled",
+		Params: map[string]any{"assignee": t.Assignee, "attempts": attempts, "remaining": remaining},
+		Text:   fmt.Sprintf("已停摆：%s 超出租约没有产出，可续派或改派（还可续派 %d 次）", t.Assignee, remaining),
+	}
+}
+
 // ReasonAction is the one word the row's button carries for a reason.
 func ReasonAction(code string) string {
 	switch code {
@@ -286,6 +311,8 @@ func ReasonAction(code string) string {
 		return "重新派发"
 	case "rework_limit":
 		return "重新派发"
+	case "stalled":
+		return "续派"
 	}
 	return "去处理"
 }

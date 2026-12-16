@@ -110,6 +110,7 @@ export const TASK_DETAIL = {
   dispatchAttempts: 1,
   ackWindowSeconds: 300,
   state: 'blocked',
+  stalled: false,
   reads: [
     { asset: 'brief.md', state: 'missing', note: '缺失 · 需要 ≥ 第 1 版', latest: 1 },
     { asset: 'review.md', state: 'ok', note: '已满足 · 第 1 版已提交', latest: 1 },

@@ -161,6 +161,35 @@ func buildTaskMessage(wf *store.Workflow, task *store.Task, def *spec.Task, cont
 	}
 }
 
+// buildResumeMessage is the continue note a stalled task gets: same shape as a
+// dispatch message, but it does not ask for task_ack and carries its own id.
+func buildResumeMessage(wf *store.Workflow, task *store.Task, def *spec.Task, content string, attempt int, now time.Time) dispatch.Message {
+	return dispatch.Message{
+		UserID:    strings.TrimPrefix(wf.OrgID, PrincipalUser),
+		Channel:   "bu",
+		ChatID:    task.ID,
+		SessionID: "bu:" + wf.ID + ":" + task.ID,
+		SenderID:  "bu:" + wf.BUID,
+		MessageID: fmt.Sprintf("bu:%s:%d:r%d", task.ID, task.Seq, attempt),
+		Content:   content,
+		Metadata: map[string]any{
+			"source":           "bu",
+			"agent_mode":       "build",
+			"dispatch_attempt": attempt,
+			"bu": map[string]any{
+				"bu_id":        wf.BUID,
+				"workflow_id":  wf.ID,
+				"workflow":     wf.WorkflowID,
+				"task_id":      task.ID,
+				"task_key":     task.Key,
+				"ack_required": false,
+				"resumed":      true,
+			},
+		},
+		Timestamp: now,
+	}
+}
+
 // upstreamSummaries collects the "给下游的摘要" section of each input's newest
 // revision. A delivery without that section contributes nothing: the engine does
 // not invent a summary from prose it cannot judge.

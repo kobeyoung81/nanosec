@@ -93,6 +93,7 @@ export function TaskProcess({
             <Virtuoso
               data={groups}
               firstItemIndex={indexState.first}
+              initialTopMostItemIndex={{ index: 'LAST', align: 'end', offset: 0 }}
               computeItemKey={(_, group) => group.key}
               itemContent={(_, group) => (
                 <div className="px-4 pb-4">

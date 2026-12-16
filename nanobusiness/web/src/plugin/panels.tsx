@@ -513,7 +513,7 @@ export function TasksPanel({ ctx }: { ctx: PanelContext }) {
                       <TableCell><Badge variant={task.state === 'completed' ? 'success' : 'secondary'}>{t(`bu.taskState.${task.state}`)}</Badge></TableCell>
                       <TableCell className="text-xs">{task.assignee ? task.assignee.replace(/^u:/, '').slice(0, 8) : '—'}</TableCell>
                       <TableCell className="text-xs">{task.updated_at?.slice(0, 16).replace('T', ' ') ?? '—'}</TableCell>
-                      <TableCell><TaskProcess ctx={ctx} taskId={task.id} workflowId={instance.data?.workflow.id} /></TableCell>
+                      <TableCell><TaskProcess ctx={ctx} taskId={task.id} workflowId={instance.data?.workflow.id} agentId={task.assignee?.startsWith('agent:') ? task.assignee.slice(6) : undefined} /></TableCell>
                     </TableRow>
                   ))}
                 </TableBody>

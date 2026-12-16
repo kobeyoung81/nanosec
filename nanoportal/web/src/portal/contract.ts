@@ -438,6 +438,14 @@ export type PortalUIText = {
    * takes it over, only this reference changes.
    */
   FilePanel: ComponentType<{ agentId: string; allowUpload?: boolean }>
+  /**
+   * The read-only conversation transcript of one task session, as a component.
+   *
+   * It is the workspace module's chat view mounted without a composer, borrowed
+   * by the same manifest `provides` route as the file panel. The panel keeps the
+   * drawer chrome and renders this for the session behind it.
+   */
+  TaskProcess: ComponentType<{ sessionId: string; agentId?: string }>
   Textarea: ComponentType<{
     value?: string
     id?: string

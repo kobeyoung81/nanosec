@@ -30,6 +30,7 @@ export default defineConfig({
       exposes: {
         './pages': './src/pages.tsx',
         './panels': './src/panels.tsx',
+        './taskProcess': './src/taskProcess.tsx',
       },
       shared: {
         react: { singleton: true, import: false },

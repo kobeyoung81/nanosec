@@ -194,6 +194,80 @@ export type NavContribution = {
 type Children = { children?: ReactNode }
 
 export type PortalUIText = {
+  // 2026-11 新增的控件。全部是追加项：旧的页面不引用它们也能编译，
+  // 所以 CONTRACT_VERSION 保持不变（版本只在"必需形状"变化时跳）。
+  Combobox: ComponentType<{
+    options: { value: string; label: string; hint?: string }[]
+    value?: string
+    onChange: (value: string) => void
+    placeholder?: string
+    emptyText?: string
+    className?: string
+    id?: string
+  }>
+  DatePicker: ComponentType<{
+    value?: string
+    onChange: (value: string) => void
+    placeholder?: string
+    className?: string
+    id?: string
+  }>
+
+  Drawer: ComponentType<Children & { open?: boolean; onOpenChange?: (open: boolean) => void }>
+  DrawerTrigger: ComponentType<Children>
+  DrawerContent: ComponentType<Children & { title: string; description?: string; className?: string }>
+  DrawerFooter: ComponentType<Children & { className?: string }>
+  Popover: ComponentType<{
+    trigger: React.ReactElement
+    children?: ReactNode
+    align?: 'start' | 'end'
+    className?: string
+  }>
+  FileDropzone: ComponentType<{
+    onFiles: (files: File[]) => void
+    accept?: string
+    multiple?: boolean
+    hint?: ReactNode
+    className?: string
+  }>
+
+  Checkbox: ComponentType<{
+    checked?: boolean
+    defaultChecked?: boolean
+    disabled?: boolean
+    id?: string
+    className?: string
+    onChange?: (event: ChangeEvent<HTMLInputElement>) => void
+  }>
+  Radio: ComponentType<{
+    name?: string
+    value?: string
+    checked?: boolean
+    defaultChecked?: boolean
+    disabled?: boolean
+    id?: string
+    className?: string
+    onChange?: (event: ChangeEvent<HTMLInputElement>) => void
+  }>
+  RadioGroup: ComponentType<Children & { className?: string; 'aria-label'?: string }>
+  Alert: ComponentType<
+    Children & {
+      tone?: 'info' | 'success' | 'warning' | 'danger'
+      title?: ReactNode
+      className?: string
+    }
+  >
+  Progress: ComponentType<{ value?: number; max?: number; label?: string; className?: string }>
+  Kbd: ComponentType<Children & { className?: string }>
+  Avatar: ComponentType<{ name?: string | null; src?: string; size?: 'sm' | 'md' | 'lg'; className?: string }>
+  Segmented: ComponentType<{
+    value: string
+    options: { value: string; label: ReactNode }[]
+    onChange: (value: string) => void
+    label?: string
+    className?: string
+  }>
+
   Button: ComponentType<
     Children & {
       variant?: 'default' | 'outline' | 'ghost' | 'secondary' | 'destructive'
@@ -377,6 +451,14 @@ export type PortalUIText = {
    * takes it over, only this reference changes.
    */
   FilePanel: ComponentType<{ agentId: string; allowUpload?: boolean }>
+  /**
+   * The read-only conversation transcript of one task session, as a component.
+   *
+   * It is the workspace module's chat view mounted without a composer, borrowed
+   * by the same manifest `provides` route as the file panel. The panel keeps the
+   * drawer chrome and renders this for the session behind it.
+   */
+  TaskProcess: ComponentType<{ sessionId: string; agentId?: string }>
   Textarea: ComponentType<{
     value?: string
     id?: string
@@ -399,7 +481,7 @@ export type PortalApi = {
   patch: <T>(path: string, body: unknown, base?: string) => Promise<T>
   del: <T>(path: string, base?: string) => Promise<T>
   /** Hosts of the platform APIs, so a page never spells a URL itself. */
-  bases: { portalConsole: string; admin: string; user: string; workspace: string; auth: string }
+  bases: { portalConsole: string; admin: string; user: string; workspace: string; auth: string; business: string }
 }
 
 /**

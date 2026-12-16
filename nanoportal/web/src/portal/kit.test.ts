@@ -6,6 +6,7 @@ import uiSource from './ui.ts?raw'
 import pluginPage from './PluginPage.tsx?raw'
 import breadcrumbs from '../components/breadcrumbs.tsx?raw'
 import filePanelSlot from './FilePanelSlot.tsx?raw'
+import taskProcessSlot from './TaskProcessSlot.tsx?raw'
 
 // The kit a page receives. A page cannot import these modules, so a name missing
 // from the object is a page that cannot render — the failure would otherwise show
@@ -60,6 +61,12 @@ describe('the page kit', () => {
     // one. A missing plugin now says who owns the panel instead.
     expect(filePanelSlot).not.toContain('BuiltInFilePanel')
     expect(filePanelSlot).toContain('pluginUnavailable.filePanel')
+  })
+
+  it('lends the task process transcript from the module that owns the chat', () => {
+    expect(uiSource).toContain('TaskProcess: TaskProcessSlot')
+    expect(taskProcessSlot).toContain('provides?.taskProcess')
+    expect(taskProcessSlot).toContain('pluginUnavailable.taskProcess')
   })
 
   it('binds the data client to the portal console and names the other bases', () => {

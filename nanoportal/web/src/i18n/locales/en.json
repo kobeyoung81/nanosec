@@ -1651,7 +1651,8 @@
     "title": "This page belongs to a plugin that did not load",
     "description": "The workspace module does not register this route, or its script failed to load. Reload the page to try again; if it keeps happening, ask an administrator to check the plugin manifest.",
     "reload": "Reload",
-    "filePanel": "The file browser is provided by the workspace module. Try again once it has loaded."
+    "filePanel": "The file browser is provided by the workspace module. Try again once it has loaded.",
+    "taskProcess": "The process log is provided by the workspace module. Try again once it has loaded."
   },
   "goal": {
     "menu": {
@@ -2369,13 +2370,7 @@
         "toolUse": "Tool call",
         "toolResult": "Tool result",
         "system": "System",
-        "answer": "Reply",
-        "user": "User",
-        "running": "Running",
-        "loadEarlier": "Load earlier",
-        "thoughtFor": "Thought for {{duration}}s",
-        "toolsUsed": "tools",
-        "compaction": "Context compacted"
+        "answer": "Reply"
       },
       "noWritesHint": "This step produces nothing; submit to finish"
     },

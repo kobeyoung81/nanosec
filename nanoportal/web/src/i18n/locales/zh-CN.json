@@ -1651,7 +1651,8 @@
     "title": "这个页面由插件提供，暂时没有加载出来",
     "description": "workspace 模块没有注册这个路由，或它的脚本没有加载成功。重新加载页面再试一次；如果一直这样，请让管理员检查插件清单。",
     "reload": "重新加载",
-    "filePanel": "文件浏览由 workspace 模块提供，等它加载完成后再试一次。"
+    "filePanel": "文件浏览由 workspace 模块提供，等它加载完成后再试一次。",
+    "taskProcess": "过程记录由 workspace 模块提供，等它加载完成后再试一次。"
   },
   "goal": {
     "menu": {
@@ -2369,13 +2370,7 @@
         "toolUse": "工具调用",
         "toolResult": "工具结果",
         "system": "系统",
-        "answer": "回复",
-        "user": "用户",
-        "running": "运行中",
-        "loadEarlier": "加载更早",
-        "thoughtFor": "思考 {{duration}} 秒",
-        "toolsUsed": "个工具",
-        "compaction": "上下文压缩"
+        "answer": "回复"
       },
       "noWritesHint": "这一步不要求产出，直接提交即可"
     },

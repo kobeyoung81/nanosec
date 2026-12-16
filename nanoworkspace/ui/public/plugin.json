@@ -77,6 +77,10 @@
     "filePanel": {
       "module": "workspace/pages",
       "export": "FilePanel"
+    },
+    "taskProcess": {
+      "module": "workspace/taskProcess",
+      "export": "TaskProcess"
     }
   }
 }

@@ -70,6 +70,7 @@ import {
   DialogTitle,
 } from '../components/ui/dialog'
 import { FilePanelSlot } from './FilePanelSlot'
+import { TaskProcessSlot } from './TaskProcessSlot'
 import { JsonView } from '../components/JsonView'
 import {
   Select,
@@ -125,6 +126,7 @@ export const portalUI: PortalUIText = {
   DialogDescription,
   DialogFooter,
   FilePanel: FilePanelSlot,
+  TaskProcess: TaskProcessSlot,
   Textarea,
   Spinner,
   DropdownMenu,

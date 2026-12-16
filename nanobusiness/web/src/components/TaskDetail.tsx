@@ -242,7 +242,7 @@ export function TaskDetail({
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="text-lg font-semibold">{t.key} · {t.title}</h2>
-            <TaskProcess ctx={ctx} taskId={t.taskId} />
+            <TaskProcess ctx={ctx} taskId={t.taskId} agentId={t.assignee?.startsWith('agent:') ? t.assignee.slice(6) : undefined} />
             <Badge
               data-task-state={t.state}
               variant={t.state === 'completed' ? 'success' : t.state === 'in_progress' ? 'default' : t.state === 'ready' ? 'warning' : 'secondary'}

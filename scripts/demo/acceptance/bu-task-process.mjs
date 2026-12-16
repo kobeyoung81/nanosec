@@ -121,6 +121,7 @@ async function stub(page) {
   }
   await page.route('**/api/user/v1/sessions/*', (route) => json(route, {
     session_id: 'bu:wf_mock:wf_mock:R1',
+    agent_id: 'demo',
     message_count: 6,
     total: 6,
     before: 0,
@@ -138,6 +139,13 @@ async function stub(page) {
       { role: 'assistant', content: '完成' },
     ]),
   }))
+  // The transcript's live channel is the gateway socket; answer it locally so a
+  // stubbed run never tries to reach a real gateway.
+  await page.routeWebSocket(/\/ws\/agent\//, (ws) => {
+    ws.send(JSON.stringify({
+      type: 'ready', chat_id: 'wf_mock:wf_mock:R1', session_id: 'bu:wf_mock:wf_mock:R1',
+    }))
+  })
 }
 
 async function openPanel(ctx, panelQuery = 'business.tasks') {
@@ -211,21 +219,21 @@ async function runMobile(browser) {
       await buttons.first().click()
       await page.waitForSelector('[data-task-process]', { timeout: 20_000 })
       await page.waitForTimeout(1200)
-      const rows = await page.locator('[data-task-process] [data-process-row]').count()
+      const rows = await page.locator('[data-task-process] [data-tool-group]').count()
       const drawer = await page.locator('[data-task-process]').first().evaluate((el) => {
         const box = el.getBoundingClientRect()
         return { width: Math.round(box.width), height: Math.round(box.height) }
       })
       check('过程抽屉可见', drawer.width > 0 && drawer.height > 0, drawer)
-      check('过程抽屉有记录行', rows > 0, { rows })
-      const fold = page.locator('[data-task-process] [data-task-process-expand]').first()
+      check('过程抽屉有折叠组', rows > 0, { rows })
+      const fold = page.locator('[data-task-process] [data-tool-group] button').first()
       const foldCount = await fold.count()
       check('过程抽屉有可折叠的思考/工具组', foldCount > 0, { foldCount })
       if (foldCount > 0) {
         await fold.click()
         await page.waitForTimeout(200)
-        const expandedThoughts = await page.locator('[data-task-process] [data-process-row="thought"]').count()
-        check('展开折叠组能看到思考行', expandedThoughts > 0, { expandedThoughts })
+        const expanded = await page.locator('[data-task-process] [data-tool-group-kind="tools"]').count()
+        check('展开折叠组能看到工具块', expanded > 0, { expanded })
       }
       await page.screenshot({ path: path.join(SHOTS, 'bu-task-process-mobile.png'), fullPage: false })
       await page.locator('[data-task-process] button').first().click()

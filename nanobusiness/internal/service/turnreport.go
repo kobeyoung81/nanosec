@@ -104,6 +104,10 @@ func (s *Service) ReportTurn(ctx context.Context, rep TurnReport) (TurnReportRes
 	}
 
 	now := s.Now()
+	activity := rep.At.UTC()
+	if activity.IsZero() {
+		activity = now
+	}
 	category := ""
 	if rep.Failure != nil {
 		category = rep.Failure.Category
@@ -113,13 +117,15 @@ func (s *Service) ReportTurn(ctx context.Context, rep TurnReport) (TurnReportRes
 		switch rep.Event {
 		case TurnEventStarted:
 			cur.LastTurnID = rep.TurnID
-			cur.LastActivityAt = &at
+			stamp := activity
+			cur.LastActivityAt = &stamp
 			if cur.State == store.TaskInProgress {
 				until := now.Add(s.workLease())
 				cur.LeaseUntil = &until
 			}
 		case TurnEventEnded:
-			cur.LastActivityAt = &at
+			stamp := activity
+			cur.LastActivityAt = &stamp
 			if cur.State == store.TaskInProgress {
 				until := now.Add(s.workLease())
 				cur.LeaseUntil = &until
@@ -127,7 +133,8 @@ func (s *Service) ReportTurn(ctx context.Context, rep TurnReport) (TurnReportRes
 		case TurnEventHeartbeat:
 			until := now.Add(s.workLease())
 			cur.LeaseUntil = &until
-			cur.LastActivityAt = &at
+			stamp := activity
+			cur.LastActivityAt = &stamp
 			cur.Stalled = false
 		case TurnEventFailed:
 			cur.State = store.TaskAwaitingHuman

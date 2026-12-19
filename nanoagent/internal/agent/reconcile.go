@@ -20,8 +20,8 @@ import (
 	"log/slog"
 	"strings"
 
-	"github.com/kobeyoung81/nanosec/nanoprotocol"
 	"github.com/kobeyoung81/nanosec/nanoagent/internal/session"
+	"github.com/kobeyoung81/nanosec/nanoprotocol"
 )
 
 const (
@@ -56,7 +56,9 @@ func (a *Agent) reconcileSessionState(sess *session.Session) {
 	if queued := countQueuedMessages(sess); queued > 0 {
 		slog.Warn("messages queued behind a prompt that no longer exists",
 			"session", sess.ID, "queued", queued)
-		a.emitStatusTo(messageRefOfSession(sess.ID), "question_queue_pending", "waiting")
+		if msgs := a.takeQueuedMessages(sess); len(msgs) > 0 {
+			a.scheduleQueuedMessages(a.rootContext(), msgs)
+		}
 	}
 
 	if cleared > 0 {
@@ -112,9 +114,8 @@ func (a *Agent) clearStaleApproval(sess *session.Session) int {
 }
 
 // countQueuedMessages reports how many messages were held while a prompt was
-// pending. They are deliberately not replayed here: after a restart their turns
-// may no longer be wanted, and starting a burst of unrequested turns is worse
-// than telling the user they exist.
+// pending. Recovery replays them instead of only warning about them, so this
+// helper is the count half.
 func countQueuedMessages(sess *session.Session) int {
 	raw := sess.GetMeta(questionQueueMetaKey)
 	if raw == "" {

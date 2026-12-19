@@ -78,6 +78,13 @@ an existing tag — it names a set of contents.
 | `NANOSEC_PORTAL_URL` | Where this agent's row and settings live |
 | `NANOSEC_ADMIN_URL` | Configuration and the catalogue |
 | `NANOSEC_BUS_INTERNAL_TOKEN` | Shared secret for every internal surface |
+
+Business-unit dispatches carry a `bu` binding (`report_url`, `dispatch_id`,
+`heartbeat_seconds`): the runtime reports `started` / `ended` / `failed` to
+`POST {report_url}/internal/v1/bu/turn-reports` and heartbeats while the turn
+runs. On process start, sessions whose `_question_queue` still holds messages
+(queued behind a question the dead process never answered) are cleared and
+replayed once.
 | `NANOSEC_AGENT_MCP_REFRESH` | How often an idle agent re-lists MCP tools (60s; `0` disables) |
 
 Keys, models, tool belts and quotas are configuration, not environment variables:

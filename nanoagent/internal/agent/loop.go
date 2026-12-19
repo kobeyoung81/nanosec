@@ -11,13 +11,13 @@ import (
 	"sync"
 	"time"
 
-	"github.com/kobeyoung81/nanosec/nanoprotocol"
+	"github.com/google/uuid"
 	"github.com/kobeyoung81/nanosec/nanoagent/internal/messageid"
 	"github.com/kobeyoung81/nanosec/nanoagent/internal/provider"
 	"github.com/kobeyoung81/nanosec/nanoagent/internal/question"
 	"github.com/kobeyoung81/nanosec/nanoagent/internal/session"
 	"github.com/kobeyoung81/nanosec/nanoagent/internal/tool"
-	"github.com/google/uuid"
+	"github.com/kobeyoung81/nanosec/nanoprotocol"
 )
 
 // toolNames indexes tool definitions by name, for the caller policy handed to
@@ -65,8 +65,11 @@ func (a *Agent) callLLM(ctx context.Context, req provider.ChatRequest, msg *nano
 // failTurn finalizes a failed turn: it persists an error marker into the
 // session, posts exactly one completion carrying the failure category (plus
 // any partial content), and returns a wrapped error for the caller's logs.
-func (a *Agent) failTurn(sess *session.Session, msg *nanoprotocol.InboundMessage, messageID string, resp *provider.ChatResponse, err error, category string) error {
+func (a *Agent) failTurn(sess *session.Session, msg *nanoprotocol.InboundMessage, messageID string, resp *provider.ChatResponse, err error, category string, bt *buTurn) error {
 	category, detail := provider.ClassifyProviderError(err, category)
+	if bt != nil {
+		bt.failed(category, detail)
+	}
 	var partial string
 	if resp != nil {
 		partial = resp.Content
@@ -105,7 +108,10 @@ func (a *Agent) failTurn(sess *session.Session, msg *nanoprotocol.InboundMessage
 // stopTurn finalizes a turn the user stopped: it clears the running flag,
 // persists the session, and posts a completion carrying any partial content
 // plus the "stopped" marker so clients can render a neutral note.
-func (a *Agent) stopTurn(sess *session.Session, msg *nanoprotocol.InboundMessage, messageID string, resp *provider.ChatResponse) error {
+func (a *Agent) stopTurn(sess *session.Session, msg *nanoprotocol.InboundMessage, messageID string, resp *provider.ChatResponse, bt *buTurn) error {
+	if bt != nil {
+		bt.stopped()
+	}
 	var partial string
 	if resp != nil {
 		partial = resp.Content
@@ -138,7 +144,10 @@ func (a *Agent) stopTurn(sess *session.Session, msg *nanoprotocol.InboundMessage
 // invariant the portal relies on — but with Silent set and no content, so a
 // reader knows the message was seen and deliberately left unanswered. Nothing is
 // written to a thread ledger and nothing is delivered (协作设计 §6.3).
-func (a *Agent) silentTurn(sess *session.Session, msg *nanoprotocol.InboundMessage, messageID string) error {
+func (a *Agent) silentTurn(sess *session.Session, msg *nanoprotocol.InboundMessage, messageID string, bt *buTurn) error {
+	if bt != nil {
+		bt.ended()
+	}
 	if sess != nil {
 		sess.SetTurnRunning(false)
 		if serr := a.sessions.Save(sess); serr != nil {
@@ -208,6 +217,13 @@ func (a *Agent) processMessage(ctx context.Context, msg *nanoprotocol.InboundMes
 	a.rememberMessage(msg)
 	sess := a.resolveActiveSession(msg)
 
+	// A business-unit dispatch carries a task binding: report turn start and
+	// heartbeat at the interval the unit handed out until this turn ends.
+	bt := a.startBuTurn(ctx, msg)
+	if bt != nil {
+		defer bt.close()
+	}
+
 	// Propagate session context to tools that need it (e.g. CronTool, SpawnTool,
 	// MediaUploadTool, plan_execute).
 	a.tools.SetSessionContext(msg.SessionID, msg.Channel, msg.ChatID)
@@ -251,7 +267,7 @@ func (a *Agent) processMessage(ctx context.Context, msg *nanoprotocol.InboundMes
 		if err := a.sessions.Save(sess); err != nil {
 			slog.Warn("failed to save reset session", "session", sess.ID, "error", err)
 		}
-		return a.busClient.PostOutboundComplete(nanoprotocol.OutboundComplete{
+		err := a.busClient.PostOutboundComplete(nanoprotocol.OutboundComplete{
 			UserID:      a.config.UserID,
 			AgentID:     a.config.AgentID,
 			SessionID:   msg.SessionID,
@@ -260,6 +276,10 @@ func (a *Agent) processMessage(ctx context.Context, msg *nanoprotocol.InboundMes
 			MessageID:   messageid.New(),
 			FullContent: "New session started.",
 		})
+		if bt != nil {
+			bt.ended()
+		}
+		return err
 	}
 
 	// Handle /compact — force context compaction now: flush memory, summarize
@@ -321,15 +341,7 @@ func (a *Agent) processMessage(ctx context.Context, msg *nanoprotocol.InboundMes
 		// The completion carries the summary: a client whose stream lost the
 		// summary chunks (or whose agent summarized nothing new) still shows the
 		// result without a reload.
-		return a.busClient.PostOutboundComplete(nanoprotocol.OutboundComplete{
-			UserID:    a.config.UserID,
-			AgentID:   a.config.AgentID,
-			SessionID: msg.SessionID,
-			Channel:   msg.Channel,
-			ChatID:    msg.ChatID,
-			MessageID: messageid.New(),
-			Summary:   sess.GetSummary(),
-		})
+		return a.compactTurnComplete(bt, msg, sess.GetSummary())
 	}
 
 	// Session lifecycle: compaction is the only automatic boundary. A compacted
@@ -684,24 +696,24 @@ func (a *Agent) processMessage(ctx context.Context, msg *nanoprotocol.InboundMes
 	if err != nil {
 		switch {
 		case ctx.Err() != nil || errors.Is(err, context.Canceled):
-			return a.stopTurn(sess, msg, messageID, resp)
+			return a.stopTurn(sess, msg, messageID, resp, bt)
 		case errors.Is(err, errGoalGone):
 			// The round's goal is no longer running: stop the turn the same way
 			// a /stop does, so the transcript gets a neutral "stopped" note
 			// instead of an error card.
-			return a.stopTurn(sess, msg, messageID, resp)
+			return a.stopTurn(sess, msg, messageID, resp, bt)
 		case errors.Is(err, errReactSilent):
-			return a.silentTurn(sess, msg, messageID)
+			return a.silentTurn(sess, msg, messageID, bt)
 		case errors.Is(err, errReactEmpty):
 			return a.failTurn(sess, msg, messageID, resp,
 				fmt.Errorf("empty completion from provider after retry"),
-				nanoprotocol.TurnErrorProviderUnavailable)
+				nanoprotocol.TurnErrorProviderUnavailable, bt)
 		case errors.Is(err, errReactMaxIterations):
 			return a.failTurn(sess, msg, messageID, nil,
 				fmt.Errorf("max iterations (%d) reached", maxIter),
-				nanoprotocol.TurnErrorMaxIterations)
+				nanoprotocol.TurnErrorMaxIterations, bt)
 		default:
-			return a.failTurn(sess, msg, messageID, resp, err, "")
+			return a.failTurn(sess, msg, messageID, resp, err, "", bt)
 		}
 	}
 	slog.Info("final response", "content", content)
@@ -731,7 +743,13 @@ func (a *Agent) processMessage(ctx context.Context, msg *nanoprotocol.InboundMes
 		FullContent: content,
 		Summary:     appliedSummary,
 	}); err != nil {
+		if bt != nil {
+			bt.ended()
+		}
 		return fmt.Errorf("post outbound complete: %w", err)
+	}
+	if bt != nil {
+		bt.ended()
 	}
 	slog.Debug("posted outbound complete to bus", "user", a.config.UserID, "session", msg.SessionID, "content_len", len(content))
 
@@ -742,6 +760,24 @@ func (a *Agent) processMessage(ctx context.Context, msg *nanoprotocol.InboundMes
 	// Safety net: commit any memory flush whose immediate persist failed.
 	a.persistMemoryFlush(sess)
 	return nil
+}
+
+// compactTurnComplete posts the /compact completion (which carries the summary)
+// and marks the BU turn ended when there is one.
+func (a *Agent) compactTurnComplete(bt *buTurn, msg *nanoprotocol.InboundMessage, summary string) error {
+	err := a.busClient.PostOutboundComplete(nanoprotocol.OutboundComplete{
+		UserID:    a.config.UserID,
+		AgentID:   a.config.AgentID,
+		SessionID: msg.SessionID,
+		Channel:   msg.Channel,
+		ChatID:    msg.ChatID,
+		MessageID: messageid.New(),
+		Summary:   summary,
+	})
+	if bt != nil {
+		bt.ended()
+	}
+	return err
 }
 
 // compactKeepTextMessages is how many user/assistant text messages are retained

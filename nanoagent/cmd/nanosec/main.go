@@ -950,6 +950,14 @@ func runAgent(userID string, bindingID int64, agentID, busURL string, readyFD in
 		slog.Warn("reset stale turn_running failed", "agent", agentID, "error", err)
 	}
 
+	// Messages that were queued behind a question when the previous process died
+	// are replayed once, after their queue and prompt marker were cleared on disk.
+	go func() {
+		if err := ag.RecoverQueuedMessages(ctx); err != nil {
+			slog.Warn("recover queued messages failed", "agent", agentID, "error", err)
+		}
+	}()
+
 	err = ag.Run(ctx)
 	// A graceful stop clears the prompts this process is still waiting on; the
 	// startup reconcile covers the container that never got this far.

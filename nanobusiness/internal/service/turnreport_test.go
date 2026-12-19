@@ -406,3 +406,67 @@ func TestTurnReport_Validation(t *testing.T) {
 		t.Fatalf("failed without category = %v, want ErrBadBody", err)
 	}
 }
+
+// conflictOncePort makes the first compare-and-set conflict after another writer
+// legitimately moved the row, the way a concurrent Touch/Ack does.
+type conflictOncePort struct {
+	store.Port
+	taskID    string
+	conflicts int
+}
+
+func (p *conflictOncePort) CASUpdateTask(id, expectState string, expectSeq int64, mutate func(*store.Task)) error {
+	if id == p.taskID && p.conflicts > 0 {
+		p.conflicts--
+		t, ok := p.Port.LoadTask(id)
+		if ok {
+			_ = p.Port.CASUpdateTask(id, t.State, t.Seq, func(cur *store.Task) {
+				cur.UpdatedAt = cur.UpdatedAt.Add(time.Second)
+			})
+		}
+		return store.ErrConflict
+	}
+	return p.Port.CASUpdateTask(id, expectState, expectSeq, mutate)
+}
+
+// A ledger append before the CAS cannot lose the effect when the CAS conflicts:
+// the report retries on the fresh row instead of returning conflict forever
+// behind the already-claimed dedupe event.
+func TestTurnReport_RetriesAfterCASConflict(t *testing.T) {
+	now := time.Date(2026, 12, 19, 8, 0, 0, 0, time.UTC)
+	port := store.NewMemPort()
+	wrapped := &conflictOncePort{Port: port, taskID: "wf_1:T1", conflicts: 1}
+	st := store.New(wrapped).WithClock(func() time.Time { return now })
+	if err := st.CreateWorkflow(&store.Workflow{ID: "wf_1", OrgID: "u:1", BUID: "bu", WorkflowID: "flow", State: "running", StartedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.CreateTask(&store.Task{
+		ID: "wf_1:T1", WorkflowID: "wf_1", OrgID: "u:1", BUID: "bu", Key: "T1",
+		State: store.TaskInProgress, Assignee: "agent:a", DispatchID: "dispatch-1", UpdatedAt: now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	svc := (&Service{Now: func() time.Time { return now }}).WithPort(wrapped)
+	svc.WorkLease = 15 * time.Minute
+	rep := TurnReport{
+		OrgID: "u:1", WorkflowID: "wf_1", TaskID: "wf_1:T1", AgentID: "a",
+		DispatchID: "dispatch-1", TurnID: "turn-1", Event: TurnEventEnded, At: now,
+	}
+	res, err := svc.ReportTurn(context.Background(), rep)
+	if err != nil {
+		t.Fatalf("report: %v", err)
+	}
+	if !res.Applied {
+		t.Fatalf("report after one conflict = %+v, want applied", res)
+	}
+	got, _ := st.LoadTask("wf_1:T1")
+	if got.LastActivityAt == nil || !got.LastActivityAt.Equal(now) {
+		t.Fatalf("last_activity_at = %v, want %v", got.LastActivityAt, now)
+	}
+	if got.LeaseUntil == nil || !got.LeaseUntil.Equal(now.Add(15*time.Minute)) {
+		t.Fatalf("lease = %v, want now+15m", got.LeaseUntil)
+	}
+	if wrapped.conflicts != 0 {
+		t.Fatalf("conflict was not injected: %d left", wrapped.conflicts)
+	}
+}

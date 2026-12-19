@@ -69,6 +69,10 @@ export function paramsFor(reason: BlockReason): Record<string, string> | null {
       if (!assignee || !remaining) return null
       return { assignee, remaining }
     }
+    case 'turn_failed': {
+      const category = asString(p.label) || asString(p.category)
+      return category ? { category } : null
+    }
     default:
       return null
   }

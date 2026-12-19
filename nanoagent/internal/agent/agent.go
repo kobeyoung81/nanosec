@@ -151,6 +151,10 @@ type Agent struct {
 	capRebuild func(ctx context.Context) error
 
 	msgMu sync.Mutex
+	// queueMu serializes reading and clearing a session's durable question queue
+	// between startup recovery and reconcile, so the same queued messages can
+	// never be scheduled twice.
+	queueMu sync.Mutex
 	// lastMessage is the session context of the most recent message, used to
 	// target status chunks (capability reload notifications).
 	lastMessage *messageRef

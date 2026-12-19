@@ -39,7 +39,7 @@ func (s *Store) Assign(taskID, who string, lease time.Duration, dispatchID ...st
 		cur.Assignee = who
 		cur.LeaseUntil = &until
 		cur.Stalled = false
-		cur.DispatchID = firstID(dispatchID)
+		applyDispatchID(cur, dispatchID)
 		cur.LastActivityAt = &now
 		cur.UpdatedAt = now
 	}); err != nil {
@@ -49,13 +49,15 @@ func (s *Store) Assign(taskID, who string, lease time.Duration, dispatchID ...st
 	return got, nil
 }
 
-// firstID keeps the store's dispatch methods tolerant of the tests that call
-// them without a message id.
-func firstID(ids []string) string {
-	if len(ids) == 0 {
-		return ""
+// applyDispatchID binds the task to a dispatch message when one was passed.
+// Callers without a message id (older store tests) keep the previous binding
+// instead of silently clearing it and turning every later turn report into a
+// dispatch_mismatch.
+func applyDispatchID(cur *Task, ids []string) {
+	if len(ids) == 0 || strings.TrimSpace(ids[0]) == "" {
+		return
 	}
-	return ids[0]
+	cur.DispatchID = ids[0]
 }
 
 // AwaitHuman is the receipt timeout's end state: an assigned task nobody
@@ -107,7 +109,7 @@ func (s *Store) Reassign(taskID, who string, lease time.Duration, dispatchID ...
 		cur.DispatchError = ""
 		cur.DispatchAttempts++
 		cur.Stalled = false
-		cur.DispatchID = firstID(dispatchID)
+		applyDispatchID(cur, dispatchID)
 		cur.AwaitingCause, cur.AwaitingBy, cur.AwaitingAt = "", "", nil
 		if r := lastRound(cur); r != nil {
 			r.DispatchedAt = &now
@@ -207,7 +209,7 @@ func (s *Store) ResumeStalled(taskID string, lease time.Duration, dispatchID ...
 		cur.DispatchAttempts++
 		cur.DispatchedAt = &now
 		cur.DispatchError = ""
-		cur.DispatchID = firstID(dispatchID)
+		applyDispatchID(cur, dispatchID)
 		cur.AwaitingCause, cur.AwaitingBy, cur.AwaitingAt = "", "", nil
 		cur.LastActivityAt = &now
 		cur.UpdatedAt = now

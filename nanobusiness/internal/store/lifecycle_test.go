@@ -196,6 +196,42 @@ func TestAck_ReAckAckTimeout(t *testing.T) {
 	}
 }
 
+func TestAssignReassignResumeWithoutDispatchIDKeepExistingBinding(t *testing.T) {
+	cases := []struct {
+		name string
+		task *Task
+		call func(*Store) error
+	}{
+		{
+			name: "assign",
+			task: &Task{ID: "wf:A", Key: "A", State: TaskReady, DispatchID: "old-a"},
+			call: func(s *Store) error { _, err := s.Assign("wf:A", "agent:a", time.Minute); return err },
+		},
+		{
+			name: "reassign",
+			task: &Task{ID: "wf:R", Key: "R", State: TaskAwaitingHuman, DispatchID: "old-r"},
+			call: func(s *Store) error { _, err := s.Reassign("wf:R", "agent:a", time.Minute); return err },
+		},
+		{
+			name: "resume",
+			task: &Task{ID: "wf:S", Key: "S", State: TaskAwaitingHuman, Stalled: true, DispatchID: "old-s"},
+			call: func(s *Store) error { _, err := s.ResumeStalled("wf:S", time.Minute); return err },
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			st, port, _ := newLifecycleFixture(t, c.task)
+			if err := c.call(st); err != nil {
+				t.Fatal(err)
+			}
+			got, _ := port.LoadTask(c.task.ID)
+			if got.DispatchID != c.task.DispatchID {
+				t.Fatalf("dispatch_id = %q, want the existing %q kept", got.DispatchID, c.task.DispatchID)
+			}
+		})
+	}
+}
+
 func TestResumeStalled_FromAwaitingHuman(t *testing.T) {
 	past := time.Date(2026, 12, 19, 7, 0, 0, 0, time.UTC)
 	task := &Task{

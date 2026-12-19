@@ -139,6 +139,13 @@ func Replay(wf spec.Workflow, events []store.Event) map[string]string {
 			if _, ok := states[ev.Node]; ok {
 				states[ev.Node] = store.TaskAssigned
 			}
+		// Resuming a stalled awaiting_human task puts it back in progress in
+		// place. Without this the ledger replays as awaiting_human while the task
+		// table says in_progress, and Evidence reports a permanent mismatch.
+		case "task.resumed":
+			if _, ok := states[ev.Node]; ok {
+				states[ev.Node] = store.TaskInProgress
+			}
 		// Historical ledgers still carry the claim/release pair: the capability is
 		// gone, but an old instance must replay to the state its table shows.
 		case "task.claimed":

@@ -119,6 +119,100 @@ func TestRecoverQueuedMessages_SecondRestartNoop(t *testing.T) {
 	}
 }
 
+func TestRecoverQueuedMessages_AfterReconcileOnlyOneTurn(t *testing.T) {
+	dir := t.TempDir()
+	seedQueuedSession(t, dir, "web:c1", []nanoprotocol.InboundMessage{queuedInbound("web:c1", "follow up")}, true)
+	ag, store := newScheduledAgent(t, dir, tool.NewRegistry(), func(context.Context, provider.ChatRequest) (*provider.ChatResponse, error) {
+		return &provider.ChatResponse{Content: "once"}, nil
+	})
+	mb := newMockBusClient()
+	ag.busClient = mb
+	sess := store.GetOrCreate("web:c1")
+	ag.reconcileSessionState(sess)
+	waitFor(t, "one replayed completion", func() bool { return len(mb.completions) >= 1 })
+	if err := ag.RecoverQueuedMessages(context.Background()); err != nil {
+		t.Fatalf("recover after reconcile: %v", err)
+	}
+	time.Sleep(150 * time.Millisecond)
+	if len(mb.completions) != 1 {
+		t.Fatalf("completions = %d, want exactly 1 after reconcile + recovery", len(mb.completions))
+	}
+	if got := sess.GetMeta(questionQueueMetaKey); got != "" {
+		t.Fatalf("_question_queue = %q, want empty", got)
+	}
+}
+
+func TestRecoverQueuedMessages_BeforeReconcileOnlyOneTurn(t *testing.T) {
+	dir := t.TempDir()
+	seedQueuedSession(t, dir, "web:c1", []nanoprotocol.InboundMessage{queuedInbound("web:c1", "follow up")}, true)
+	ag, store := newScheduledAgent(t, dir, tool.NewRegistry(), func(context.Context, provider.ChatRequest) (*provider.ChatResponse, error) {
+		return &provider.ChatResponse{Content: "once"}, nil
+	})
+	mb := newMockBusClient()
+	ag.busClient = mb
+	if err := ag.RecoverQueuedMessages(context.Background()); err != nil {
+		t.Fatalf("recover: %v", err)
+	}
+	waitFor(t, "one replayed completion", func() bool { return len(mb.completions) >= 1 })
+	ag.reconcileSessionState(store.GetOrCreate("web:c1"))
+	time.Sleep(150 * time.Millisecond)
+	if len(mb.completions) != 1 {
+		t.Fatalf("completions = %d, want exactly 1 after recovery + reconcile", len(mb.completions))
+	}
+}
+
+// A recovery snapshot read before reconcile cleared the queue must not fall back
+// to the disk copy: that fallback is how the same queued message could start a
+// second turn.
+func TestRecoverQueuedSession_StaleSnapshotDoesNotReplayTwice(t *testing.T) {
+	dir := t.TempDir()
+	seedQueuedSession(t, dir, "web:c1", []nanoprotocol.InboundMessage{queuedInbound("web:c1", "follow up")}, true)
+	ag, store := newScheduledAgent(t, dir, tool.NewRegistry(), func(context.Context, provider.ChatRequest) (*provider.ChatResponse, error) {
+		return &provider.ChatResponse{Content: "once"}, nil
+	})
+	mb := newMockBusClient()
+	ag.busClient = mb
+	snapshot, err := ag.sessions.QueuedSessions()
+	if err != nil || len(snapshot) != 1 || len(snapshot[0].Messages) != 1 {
+		t.Fatalf("snapshot = %+v, err=%v", snapshot, err)
+	}
+	ag.reconcileSessionState(store.GetOrCreate("web:c1"))
+	waitFor(t, "one replayed completion", func() bool { return len(mb.completions) >= 1 })
+
+	ag.recoverQueuedSession(context.Background(), snapshot[0])
+	time.Sleep(150 * time.Millisecond)
+	if len(mb.completions) != 1 {
+		t.Fatalf("stale snapshot replayed a second turn: completions = %d", len(mb.completions))
+	}
+}
+
+// Two callers racing for the same queue must claim the messages exactly once.
+func TestTakeQueuedMessages_ConcurrentClaimDeliversOnce(t *testing.T) {
+	ag, err := New(Config{UserID: "u", MaxIterations: 5, SessionDir: t.TempDir()}, newMockBusClient(), provider.NewMock(), tool.NewRegistry())
+	if err != nil {
+		t.Fatal(err)
+	}
+	sess := ag.sessions.GetOrCreate("web:race")
+	raw, _ := json.Marshal([]nanoprotocol.InboundMessage{queuedInbound("web:race", "one")})
+	for i := 0; i < 40; i++ {
+		sess.SetMeta(pendingQuestionMetaKey, `{"id":"q1"}`)
+		sess.SetMeta(questionQueueMetaKey, string(raw))
+		start := make(chan struct{})
+		results := make(chan int, 2)
+		for n := 0; n < 2; n++ {
+			go func() {
+				<-start
+				results <- len(ag.takeQueuedMessages(sess))
+			}()
+		}
+		close(start)
+		total := <-results + <-results
+		if total != 1 {
+			t.Fatalf("iteration %d: two callers claimed %d messages, want 1", i, total)
+		}
+	}
+}
+
 func TestRecoverQueuedMessages_NoQueueNoTurn(t *testing.T) {
 	dir := t.TempDir()
 	st, err := session.NewStore(dir)

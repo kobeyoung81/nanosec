@@ -63,21 +63,8 @@ func (s *Service) ReportTurn(ctx context.Context, rep TurnReport) (TurnReportRes
 		return TurnReportResult{Applied: false, Reason: "workflow_mismatch"}, nil
 	}
 	agent := PrincipalAgent + strings.TrimPrefix(strings.TrimSpace(rep.AgentID), PrincipalAgent)
-	if t.Assignee != agent {
-		return TurnReportResult{Applied: false, Reason: "assignee_mismatch"}, nil
-	}
-	if t.DispatchID != rep.DispatchID {
-		return TurnReportResult{Applied: false, Reason: "dispatch_mismatch"}, nil
-	}
-	switch rep.Event {
-	case TurnEventHeartbeat:
-		if t.State != store.TaskInProgress {
-			return TurnReportResult{Applied: false, Reason: "state_mismatch"}, nil
-		}
-	case TurnEventStarted, TurnEventEnded, TurnEventFailed:
-		if t.State != store.TaskAssigned && t.State != store.TaskInProgress {
-			return TurnReportResult{Applied: false, Reason: "state_mismatch"}, nil
-		}
+	if ok, reason := turnReportMatches(t, rep, agent); !ok {
+		return TurnReportResult{Applied: false, Reason: reason}, nil
 	}
 
 	// Dedupe for the three lifecycle events rides the event ledger: the same
@@ -103,55 +90,73 @@ func (s *Service) ReportTurn(ctx context.Context, rep TurnReport) (TurnReportRes
 		}
 	}
 
-	now := s.Now()
 	activity := rep.At.UTC()
-	if activity.IsZero() {
-		activity = now
-	}
 	category := ""
 	if rep.Failure != nil {
 		category = rep.Failure.Category
 	}
-	err := s.Store.UpdateTask(t.ID, t.State, t.Seq, func(cur *store.Task) {
-		at := now
-		switch rep.Event {
-		case TurnEventStarted:
-			cur.LastTurnID = rep.TurnID
-			stamp := activity
-			cur.LastActivityAt = &stamp
-			if cur.State == store.TaskInProgress {
+	var updateErr error
+	// The event row was claimed before the compare-and-set, so a CAS conflict
+	// with a concurrent human action must be retried against the fresh row:
+	// returning conflict here would leave the dedupe row behind and the turn
+	// report could never apply on a resend.
+	for attempt := 0; attempt < 5; attempt++ {
+		now := s.Now()
+		if activity.IsZero() {
+			activity = now
+		}
+		updateErr = s.Store.UpdateTask(t.ID, t.State, t.Seq, func(cur *store.Task) {
+			at := now
+			switch rep.Event {
+			case TurnEventStarted:
+				cur.LastTurnID = rep.TurnID
+				stamp := activity
+				cur.LastActivityAt = &stamp
+				if cur.State == store.TaskInProgress {
+					until := now.Add(s.workLease())
+					cur.LeaseUntil = &until
+				}
+			case TurnEventEnded:
+				stamp := activity
+				cur.LastActivityAt = &stamp
+				if cur.State == store.TaskInProgress {
+					until := now.Add(s.workLease())
+					cur.LeaseUntil = &until
+				}
+			case TurnEventHeartbeat:
 				until := now.Add(s.workLease())
 				cur.LeaseUntil = &until
+				stamp := activity
+				cur.LastActivityAt = &stamp
+				cur.Stalled = false
+			case TurnEventFailed:
+				cur.State = store.TaskAwaitingHuman
+				cur.AwaitingCause = store.AwaitTurnFailed
+				cur.AwaitingBy = "engine"
+				cur.AwaitingAt = &at
+				cur.TurnFailureCategory = category
+				cur.LeaseUntil = nil
+				cur.Stalled = false
 			}
-		case TurnEventEnded:
-			stamp := activity
-			cur.LastActivityAt = &stamp
-			if cur.State == store.TaskInProgress {
-				until := now.Add(s.workLease())
-				cur.LeaseUntil = &until
-			}
-		case TurnEventHeartbeat:
-			until := now.Add(s.workLease())
-			cur.LeaseUntil = &until
-			stamp := activity
-			cur.LastActivityAt = &stamp
-			cur.Stalled = false
-		case TurnEventFailed:
-			cur.State = store.TaskAwaitingHuman
-			cur.AwaitingCause = store.AwaitTurnFailed
-			cur.AwaitingBy = "engine"
-			cur.AwaitingAt = &at
-			cur.TurnFailureCategory = category
-			cur.LeaseUntil = nil
-			cur.Stalled = false
+			cur.UpdatedAt = now
+		})
+		if updateErr == nil {
+			break
 		}
-		cur.UpdatedAt = now
-	})
-	if err != nil {
-		if err == store.ErrConflict {
-			return TurnReportResult{Applied: false, Reason: "conflict"}, nil
+		if updateErr != store.ErrConflict {
+			return TurnReportResult{}, updateErr
 		}
-		return TurnReportResult{}, err
+		fresh, ok := s.Store.LoadTask(t.ID)
+		if !ok {
+			return TurnReportResult{Applied: false, Reason: "task_not_found"}, nil
+		}
+		if ok, reason := turnReportMatches(fresh, rep, agent); !ok {
+			return TurnReportResult{Applied: false, Reason: reason}, nil
+		}
+		t = fresh
+	}
+	if updateErr != nil {
+		return TurnReportResult{Applied: false, Reason: "conflict"}, nil
 	}
 	if rep.Event == TurnEventFailed {
 		if _, e := s.emit(ctx, wf.OrgID, wf, "task.awaiting_human", t.Key, "", store.AwaitTurnFailed, t.Assignee); e != nil {
@@ -162,6 +167,28 @@ func (s *Service) ReportTurn(ctx context.Context, rep TurnReport) (TurnReportRes
 		}
 	}
 	return TurnReportResult{Applied: true, Reason: ""}, nil
+}
+
+// turnReportMatches is the contract's applicability guard (C10): assignee and
+// dispatch round first, then the state allowed for the event.
+func turnReportMatches(t *store.Task, rep TurnReport, agent string) (bool, string) {
+	if t.Assignee != agent {
+		return false, "assignee_mismatch"
+	}
+	if t.DispatchID != rep.DispatchID {
+		return false, "dispatch_mismatch"
+	}
+	switch rep.Event {
+	case TurnEventHeartbeat:
+		if t.State != store.TaskInProgress {
+			return false, "state_mismatch"
+		}
+	case TurnEventStarted, TurnEventEnded, TurnEventFailed:
+		if t.State != store.TaskAssigned && t.State != store.TaskInProgress {
+			return false, "state_mismatch"
+		}
+	}
+	return true, ""
 }
 
 func validateTurnReport(rep TurnReport) error {

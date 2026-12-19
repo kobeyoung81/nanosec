@@ -133,6 +133,8 @@ func TestReplay_AwaitingHuman(t *testing.T) {
 		{"timeout", []string{"task.ready", "task.assigned", "task.awaiting_human"}, store.TaskAwaitingHuman},
 		{"sent again", []string{"task.ready", "task.assigned", "task.awaiting_human", "task.redispatched"}, store.TaskAssigned},
 		{"then acknowledged", []string{"task.ready", "task.assigned", "task.awaiting_human", "task.redispatched", "task.acked"}, store.TaskInProgress},
+		{"resumed after silence timeout", []string{"task.ready", "task.assigned", "task.acked", "task.awaiting_human", "task.stalled", "task.resumed"}, store.TaskInProgress},
+		{"resumed then completed", []string{"task.ready", "task.assigned", "task.acked", "task.awaiting_human", "task.stalled", "task.resumed", "task.completed"}, store.TaskCompleted},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

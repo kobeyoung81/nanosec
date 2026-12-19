@@ -88,4 +88,12 @@ describe('buReasons', () => {
     expect(paramsFor({ code: 'outputs_missing', params: { assets: ['a', 'b'] } })).toEqual({ asset: 'a、b' })
     expect(paramsFor({ code: 'nope', params: {} })).toBeNull()
   })
+
+  it('renders turn_failed through the locale template in both languages', () => {
+    const reason = { code: 'turn_failed', params: { category: 'request_timeout', label: '超时' } }
+    expect(reasonText(reason, '', zh)).toBe('上次回合失败（超时），请重新派发或改派')
+    expect(reasonText(reason, '', en)).toBe('Last turn failed (超时); redispatch or reassign')
+    expect(paramsFor({ code: 'turn_failed', params: { category: 'rate_limited' } })).toEqual({ category: 'rate_limited' })
+    expect(paramsFor({ code: 'turn_failed', params: {} })).toBeNull()
+  })
 })

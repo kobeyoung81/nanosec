@@ -23,27 +23,34 @@ func (a *Agent) RecoverQueuedMessages(ctx context.Context) error {
 		return err
 	}
 	for _, q := range queued {
-		sess := a.sessions.GetOrCreate(q.SessionID)
-		msgs := a.takeQueuedMessages(sess)
-		if len(msgs) == 0 {
-			msgs = q.Messages
-		}
-		if len(msgs) == 0 {
-			continue
-		}
-		slog.Info("recovering queued messages after restart", "session", q.SessionID, "queued", len(msgs))
-		a.scheduleQueuedMessages(ctx, msgs)
+		a.recoverQueuedSession(ctx, q)
 	}
 	return nil
 }
 
+// recoverQueuedSession claims one session's queue through the same locked entry
+// reconcile uses. A snapshot that another path already consumed returns empty
+// and is dropped; the disk copy is never used as a fallback.
+func (a *Agent) recoverQueuedSession(ctx context.Context, q session.QueuedSession) {
+	sess := a.sessions.GetOrCreate(q.SessionID)
+	msgs := a.takeQueuedMessages(sess)
+	if len(msgs) == 0 {
+		return
+	}
+	slog.Info("recovering queued messages after restart", "session", q.SessionID, "queued", len(msgs))
+	a.scheduleQueuedMessages(ctx, msgs)
+}
+
 // takeQueuedMessages clears `_pending_question` and `_question_queue` on the
 // session, saves it, and returns the decoded messages. A session with neither
-// is left untouched.
+// is left untouched. Reading and clearing share queueMu so startup recovery and
+// reconcile cannot both take the same queue.
 func (a *Agent) takeQueuedMessages(sess *session.Session) []nanoprotocol.InboundMessage {
 	if sess == nil {
 		return nil
 	}
+	a.queueMu.Lock()
+	defer a.queueMu.Unlock()
 	raw := sess.GetMeta(questionQueueMetaKey)
 	pending := sess.GetMeta(pendingQuestionMetaKey)
 	if raw == "" && pending == "" {

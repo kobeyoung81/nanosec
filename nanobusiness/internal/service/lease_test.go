@@ -58,6 +58,9 @@ func TestWorkLease_BoundsAckAndRenewal(t *testing.T) {
 	if got.LeaseUntil == nil || got.LeaseUntil.Sub(f2.now) != time.Hour {
 		t.Fatalf("renewal lease = %v, want 1h from the configured window", got.LeaseUntil)
 	}
+	if got.LastActivityAt == nil || !got.LastActivityAt.Equal(f2.now) {
+		t.Fatalf("asset write last_activity_at = %v, want %v", got.LastActivityAt, f2.now)
+	}
 }
 
 // AC-6: a window change must not move a task that was already dispatched. The

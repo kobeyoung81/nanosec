@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/kobeyoung81/nanosec/nanobusiness/internal/engine"
 	"github.com/kobeyoung81/nanosec/nanobusiness/internal/spec"
@@ -340,6 +341,8 @@ func TestSurfaceTask_Stop(t *testing.T) {
 		t.Fatal(err)
 	}
 	before, _ := f.st.LoadTask("wf_1:T1")
+	stopAt := f.now.Add(time.Minute)
+	f.svc.Now = func() time.Time { return stopAt }
 
 	res, err := f.svc.SurfaceTaskStop(context.Background(), "a1", "u:1", "wf_1:T1", "wrong turn")
 	if err != nil {
@@ -348,6 +351,9 @@ func TestSurfaceTask_Stop(t *testing.T) {
 	got := res.Task
 	if got.State != store.TaskAwaitingHuman || got.AwaitingCause != store.AwaitStopped || got.Assignee != "agent:a" {
 		t.Fatalf("task after stop = %+v", got)
+	}
+	if got.LastActivityAt == nil || !got.LastActivityAt.Equal(stopAt) {
+		t.Fatalf("stop last_activity_at = %v, want %v", got.LastActivityAt, stopAt)
 	}
 	if got.DispatchAttempts != before.DispatchAttempts {
 		t.Fatalf("dispatch attempts changed: %d -> %d", before.DispatchAttempts, got.DispatchAttempts)

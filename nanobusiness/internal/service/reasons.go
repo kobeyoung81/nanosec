@@ -117,6 +117,23 @@ func ReasonFor(t *store.Task, def *spec.Task, wf spec.Workflow, facts TaskFacts,
 // task braked by the rework cap says so instead: it has plenty of dispatches
 // left and no more automatic rounds.
 func awaitingHumanReason(t *store.Task, def *spec.Task, facts TaskFacts) *BlockReason {
+	// Silence timeout lands here with the stall mark; the legacy in-progress stall
+	// keeps the same sentence (AC-35).
+	if t.Stalled || t.AwaitingCause == store.AwaitSilenceTimeout {
+		return stalledReason(t)
+	}
+	if t.AwaitingCause == store.AwaitTurnFailed {
+		category := t.TurnFailureCategory
+		if category == "" {
+			category = "internal"
+		}
+		label := turnFailureLabel(category)
+		return &BlockReason{
+			Code:   store.AwaitTurnFailed,
+			Params: map[string]any{"category": category, "label": label},
+			Text:   fmt.Sprintf("上次回合失败（%s），请重新派发或改派", label),
+		}
+	}
 	if t.AwaitingCause == store.AwaitStopped {
 		return &BlockReason{Code: "stopped", Params: map[string]any{}, Text: "任务已叫停，等待重新派发或改派"}
 	}
@@ -157,6 +174,35 @@ func evaluatorID(expr string) string {
 		return expr[:i]
 	}
 	return expr
+}
+
+// turnFailureLabel is the Chinese category label the panel and the API text
+// show for a failed turn. Unknown categories fall back to the raw value so a
+// new runtime category is still readable.
+func turnFailureLabel(category string) string {
+	switch category {
+	case "request_timeout":
+		return "超时"
+	case "provider_unavailable":
+		return "上游不可用"
+	case "rate_limited":
+		return "限流"
+	case "provider_auth":
+		return "上游认证失败"
+	case "provider_not_found":
+		return "模型不存在"
+	case "context_too_long":
+		return "上下文超长"
+	case "tool_call_incomplete":
+		return "工具调用不完整"
+	case "max_iterations":
+		return "超出最大回合数"
+	case "stopped":
+		return "已停止"
+	case "internal":
+		return "内部错误"
+	}
+	return category
 }
 
 func breachReason(t *store.Task, def *spec.Task, facts TaskFacts, now time.Time) *BlockReason {
@@ -313,6 +359,8 @@ func ReasonAction(code string) string {
 		return "重新派发"
 	case "stalled":
 		return "续派"
+	case "turn_failed":
+		return "重新派发"
 	}
 	return "去处理"
 }

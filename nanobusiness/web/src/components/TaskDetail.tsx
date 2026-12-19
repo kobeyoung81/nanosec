@@ -5,12 +5,14 @@ import {
 } from '../lib/assetVerdict'
 import { digestStore, digestView, assetViewsKey, type DigestStore } from '../lib/assetDigest'
 import { formatWindow, reasonText } from '../lib/buReasons'
+import { canResumeTask, taskStateLabel } from '../lib/buStatus'
 import { TaskProcess } from './TaskProcess'
 import { useBuResource } from '../hooks/useBuResource'
 import { bodyText, reviewNeedsComment } from '../lib/taskBody'
 import { submitOutcome } from '../lib/buTaskOutcome'
 import { useVisiblePoll } from '../hooks/useVisiblePoll'
 import type { Locator } from '../lib/buData'
+import { timeText } from '../lib/buData'
 import type { PanelContext } from '../contract'
 
 type Draft = { type: 'inline' | 'uri' | 'artifact'; text: string; uri: string; space: string; work: string; seq: string }
@@ -147,7 +149,7 @@ export function TaskDetail({
   const canWork = t.state === 'in_progress' || (t.state === 'ready' && !!t.assignee)
   // The first dispatch is not a redispatch: five more is the whole budget.
   const canRedispatch = t.state === 'awaiting_human' && t.dispatchAttempts - 1 < 5
-  const canResume = t.state === 'in_progress' && t.stalled && t.dispatchAttempts - 1 < 5
+  const canResume = canResumeTask(t.state, t.stalled, t.dispatchAttempts)
   const reason = reasonText(t.block, t.description)
   const reasonLine = reason
     || (t.state === 'assigned' ? ctx.t('bu.task.assignedHint', { window: formatWindow(t.ackWindowSeconds, ctx.t) })
@@ -246,13 +248,17 @@ export function TaskDetail({
             <TaskProcess ctx={ctx} taskId={t.taskId} agentId={t.assignee?.startsWith('agent:') ? t.assignee.slice(6) : undefined} />
             <Badge
               data-task-state={t.state}
-              variant={t.state === 'completed' ? 'success' : t.state === 'in_progress' ? 'default' : t.state === 'ready' ? 'warning' : 'secondary'}
+              data-task-stalled={t.stalled ? 'true' : undefined}
+              variant={t.stalled ? 'danger' : t.state === 'completed' ? 'success' : t.state === 'in_progress' ? 'default' : t.state === 'ready' ? 'warning' : 'secondary'}
             >
-              {ctx.t(`bu.taskState.${t.state}`)}
+              {ctx.t(taskStateLabel(t.state, t.stalled))}
             </Badge>
           </div>
           <div className="mt-1 text-xs text-muted-foreground">
             {t.bu}{buId ? ` · ${buId}` : ''} · {ctx.t('bu.task.run', { run: t.run })} · {ctx.t('bu.task.round', { round: t.round })}
+            {t.lastActivityAt ? (
+              <span data-task-last-activity=""> · {ctx.t('bu.task.lastActivity')} {timeText(t.lastActivityAt, new Date())}</span>
+            ) : null}
           </div>
         </div>
       </div>

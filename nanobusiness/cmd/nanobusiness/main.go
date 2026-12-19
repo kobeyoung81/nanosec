@@ -498,6 +498,7 @@ func serve() int {
 	if svc != nil {
 		svc.AckLease = cfg.AckLease
 		svc.WorkLease = cfg.WorkLease
+		svc.PublicURL = cfg.PublicURL
 	}
 	if cfg.AckLeaseFallback {
 		log.Warn("NANOSEC_BUSINESS_ACK_LEASE is unreadable, using the default",

@@ -97,23 +97,25 @@ type TaskResult struct {
 // RunRow is the run list's row: the instance, its current task and why it is
 // blocked.
 type RunRow struct {
-	WorkflowID   string         `json:"id"`
-	BUID         string         `json:"bu_id"`
-	BUName       string         `json:"bu_name"`
-	Workflow     string         `json:"workflow_id"`
-	State        string         `json:"state"`
-	Task         string         `json:"task,omitempty"`
-	TaskTitle    string         `json:"task_title,omitempty"`
-	TaskState    string         `json:"task_state,omitempty"`
-	Reason       string         `json:"reason,omitempty"`
-	ReasonParams map[string]any `json:"reason_params,omitempty"`
-	Code         string         `json:"code"`
-	Done         int            `json:"done"`
-	Total        int            `json:"total"`
-	BlockedAt    *time.Time     `json:"blocked_since,omitempty"`
-	StartedAt    time.Time      `json:"started_at"`
-	EndedAt      *time.Time     `json:"ended_at,omitempty"`
-	WorkflowName string         `json:"workflow_name,omitempty"`
+	WorkflowID     string         `json:"id"`
+	BUID           string         `json:"bu_id"`
+	BUName         string         `json:"bu_name"`
+	Workflow       string         `json:"workflow_id"`
+	State          string         `json:"state"`
+	Task           string         `json:"task,omitempty"`
+	TaskTitle      string         `json:"task_title,omitempty"`
+	TaskState      string         `json:"task_state,omitempty"`
+	TaskStalled    bool           `json:"task_stalled,omitempty"`
+	LastActivityAt *time.Time     `json:"last_activity_at,omitempty"`
+	Reason         string         `json:"reason,omitempty"`
+	ReasonParams   map[string]any `json:"reason_params,omitempty"`
+	Code           string         `json:"code"`
+	Done           int            `json:"done"`
+	Total          int            `json:"total"`
+	BlockedAt      *time.Time     `json:"blocked_since,omitempty"`
+	StartedAt      time.Time      `json:"started_at"`
+	EndedAt        *time.Time     `json:"ended_at,omitempty"`
+	WorkflowName   string         `json:"workflow_name,omitempty"`
 }
 
 // RunsQuery is the instance list's filter and page. State is running, completed,
@@ -562,7 +564,9 @@ func (s *Service) stopInstance(ctx context.Context, orgID string, wf *store.Work
 		if err := s.Store.UpdateTask(t.ID, t.State, t.Seq, func(cur *store.Task) {
 			cur.State = store.TaskSkipped
 			cur.LeaseUntil = nil
-			cur.UpdatedAt = s.Now()
+			at := s.Now()
+			cur.LastActivityAt = &at
+			cur.UpdatedAt = at
 		}); err != nil && !errors.Is(err, store.ErrConflict) {
 			return err
 		}
@@ -908,6 +912,8 @@ func (s *Service) Ack(ctx context.Context, orgID, taskID, actor string) (*TaskRe
 	if err := s.authorized(ctx, orgID, wf.BUID, seatOf(def, t), actor, def.Preset, false); err != nil {
 		return nil, err
 	}
+	// A task silent past its lease now waits for a person with the stall mark;
+	// the same case shows up in ReasonFor as the stalled sentence.
 	got, err := s.Store.Ack(taskID, actor, s.workLease())
 	switch {
 	case errors.Is(err, store.ErrConflict):
@@ -989,6 +995,7 @@ func (s *Service) SubmitTask(ctx context.Context, orgID, taskID, actor, outcome 
 		cur.State = store.TaskCompleted
 		cur.Outcome = outcome
 		cur.LeaseUntil = nil
+		cur.LastActivityAt = &now
 		if r := lastRound(cur); r != nil {
 			r.DeliveredAt = &now
 			r.Outcome = outcome
@@ -2121,6 +2128,8 @@ func (s *Service) rowFor(ctx context.Context, wf store.Workflow, buName, wfName 
 		return row
 	}
 	row.Task, row.TaskTitle, row.TaskState = current.Key, current.Key, current.State
+	row.TaskStalled = current.Stalled
+	row.LastActivityAt = current.LastActivityAt
 	wfSpec, serr := s.workflowSpec(ctx, &wf)
 	if serr != nil {
 		return row

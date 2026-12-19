@@ -125,7 +125,7 @@ func (s *Service) SurfaceTaskReassign(ctx context.Context, agentID, orgID, taskI
 		s.noteDispatchFailure(ctx, taskID, t.Seq, ErrDispatchFailed)
 		return nil, ErrDispatchFailed
 	}
-	msg := buildTaskMessage(wf, t, def,
+	msg := s.buildTaskMessage(wf, t, def,
 		renderTaskBrief(wf, t, def, wfSpec, s.upstreamSummaries(ctx, wf, def), s.roleManual(ctx, orgID, wf.BUID, seat)),
 		attempt, now)
 	msg.AgentID = target
@@ -143,11 +143,13 @@ func (s *Service) SurfaceTaskReassign(ctx context.Context, agentID, orgID, taskI
 		cur.DispatchAttempts++
 		cur.DispatchError = ""
 		cur.Stalled = false
+		cur.DispatchID = msg.MessageID
 		cur.AckedAt = nil
 		cur.AwaitingCause, cur.AwaitingBy, cur.AwaitingAt = "", "", nil
 		if r := lastRound(cur); r != nil {
 			r.DispatchedAt = &now
 		}
+		cur.LastActivityAt = &now
 		cur.UpdatedAt = now
 	}); err != nil {
 		if errors.Is(err, store.ErrConflict) {
@@ -337,6 +339,7 @@ func (s *Service) SurfaceTaskStop(ctx context.Context, agentID, orgID, taskID, r
 		cur.AwaitingAt = &at
 		cur.LeaseUntil = nil
 		cur.Stalled = false
+		cur.LastActivityAt = &at
 		cur.UpdatedAt = now
 	}); err != nil {
 		if errors.Is(err, store.ErrConflict) {

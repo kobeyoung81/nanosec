@@ -106,11 +106,11 @@ func TestNoDeadLeaseKey(t *testing.T) {
 	}
 }
 
-// FR-6: the silence window is configurable, defaults to 2h, and an unusable
+// L1: the silence window is configurable, defaults to 15m, and an unusable
 // value falls back and says so.
 func TestConfigWorkLease(t *testing.T) {
-	if got := Defaults().WorkLease; got != 2*time.Hour {
-		t.Fatalf("default work lease = %v, want 2h", got)
+	if got := Defaults().WorkLease; got != 15*time.Minute {
+		t.Fatalf("default work lease = %v, want 15m", got)
 	}
 	cases := []struct {
 		name     string
@@ -118,15 +118,31 @@ func TestConfigWorkLease(t *testing.T) {
 		want     time.Duration
 		fallback bool
 	}{
-		{"unset", nil, 2 * time.Hour, false},
+		{"unset", nil, 15 * time.Minute, false},
 		{"5s", map[string]string{"NANOSEC_BUSINESS_WORK_LEASE": "5s"}, 5 * time.Second, false},
-		{"garbage", map[string]string{"NANOSEC_BUSINESS_WORK_LEASE": "soon"}, 2 * time.Hour, true},
-		{"negative", map[string]string{"NANOSEC_BUSINESS_WORK_LEASE": "-1h"}, 2 * time.Hour, true},
+		{"garbage", map[string]string{"NANOSEC_BUSINESS_WORK_LEASE": "soon"}, 15 * time.Minute, true},
+		{"negative", map[string]string{"NANOSEC_BUSINESS_WORK_LEASE": "-1h"}, 15 * time.Minute, true},
 	}
 	for _, c := range cases {
 		cfg := FromEnv(func(k string) string { return c.env[k] })
 		if cfg.WorkLease != c.want || cfg.WorkLeaseFallback != c.fallback {
 			t.Fatalf("%s: got %v/%v, want %v/%v", c.name, cfg.WorkLease, cfg.WorkLeaseFallback, c.want, c.fallback)
 		}
+	}
+}
+
+// L13: the business unit publishes its own base URL for turn reports.
+func TestConfigPublicURL(t *testing.T) {
+	if got := Defaults().PublicURL; got != "http://nanobusiness:8080" {
+		t.Fatalf("default public url = %q", got)
+	}
+	cfg := FromEnv(func(k string) string {
+		if k == "NANOSEC_BUSINESS_URL" {
+			return "http://bu.internal:9000/"
+		}
+		return ""
+	})
+	if cfg.PublicURL != "http://bu.internal:9000" {
+		t.Fatalf("public url = %q, want the trailing slash trimmed", cfg.PublicURL)
 	}
 }

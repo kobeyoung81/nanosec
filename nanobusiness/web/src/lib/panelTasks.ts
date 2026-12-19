@@ -45,7 +45,10 @@ export type BadgeSpec =
 
 /** runBadge names a run's state. A cancelled run gets its own label instead of
  *  falling back to the "not started" one, which used to read as a live panel. */
-export function runBadge(run: { state?: string; taskState?: string; code?: string }): BadgeSpec {
+export function runBadge(run: { state?: string; taskState?: string; taskStalled?: boolean; code?: string }): BadgeSpec {
+  if (run.taskStalled) {
+    return { label: { kind: 'i18n', key: 'bu.taskState.stalled' }, variant: 'danger' }
+  }
   if (run.state === 'completed') {
     return { label: { kind: 'i18n', key: 'bu.taskState.completed' }, variant: 'success' }
   }

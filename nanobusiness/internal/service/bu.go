@@ -42,6 +42,9 @@ type Service struct {
 	// belongs to an account (see DefaultAgent).
 	PortalURL     string
 	InternalToken string
+	// PublicURL is the base the dispatch metadata hands the runtime as
+	// report_url (NANOSEC_BUSINESS_URL); empty means the in-container default.
+	PublicURL string
 
 	// AckLease is the effective receipt window; zero means defaultAckLease.
 	AckLease time.Duration

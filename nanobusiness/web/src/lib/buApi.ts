@@ -160,9 +160,11 @@ export type InstanceTask = {
   id: string
   key: string
   state: string
+  stalled?: boolean
   outcome?: string
   assignee?: string
   updated_at: string
+  last_activity_at?: string
 }
 export type InstanceData = {
   workflow: { id: string; bu_id: string; workflow_id: string; state: string; started_at: string; ended_at?: string }
@@ -221,9 +223,11 @@ export type ApiTaskRow = {
   workflow_name: string
   role?: string
   state: string
+  stalled?: boolean
   assignee?: string
   attempts: number
   updated_at: string
+  last_activity_at?: string
   lease_until?: string
   breached_at?: string
 }

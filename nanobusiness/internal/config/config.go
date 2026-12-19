@@ -9,6 +9,7 @@ package config
 import (
 	"os"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -24,26 +25,29 @@ type Config struct {
 	// AckLeaseFallback records that NANOSEC_BUSINESS_ACK_LEASE was set but
 	// unusable, so serve can say so once at startup.
 	AckLeaseFallback bool
-	// WorkLease bounds "acknowledged but silent". Zero means the default (2h);
+	// WorkLease bounds "acknowledged but silent". Zero means the default (15m);
 	// FromEnv never produces zero.
 	WorkLease time.Duration
 	// WorkLeaseFallback records an unusable NANOSEC_BUSINESS_WORK_LEASE.
 	WorkLeaseFallback bool
-	MaxSpecBytes      int64
-	StreamTicketTTL   time.Duration
-	SSEKeepalive      time.Duration
-	MongoURI          string
-	BusURL            string
-	PortalURL         string
-	AdminURL          string
-	InternalToken     string
+	// PublicURL is the base address the agent runtime uses to report turn
+	// state back (NANOSEC_BUSINESS_URL). No path, no /mcp suffix.
+	PublicURL       string
+	MaxSpecBytes    int64
+	StreamTicketTTL time.Duration
+	SSEKeepalive    time.Duration
+	MongoURI        string
+	BusURL          string
+	PortalURL       string
+	AdminURL        string
+	InternalToken   string
 	// UIDir is the built front end this module contributes to the portal
 	// (served at /plugins/business/). Empty disables it: the API still works.
 	UIDir string
 }
 
 // Defaults returns the values the plan pins: 1s tick, 8 workers, 5m receipt
-// window, 4MB spec, 30s stream ticket, 15s keepalive.
+// window, 15m silence window, 4MB spec, 30s stream ticket, 15s keepalive.
 func Defaults() Config {
 	return Config{
 		Addr:            ":8080",
@@ -51,10 +55,11 @@ func Defaults() Config {
 		Tick:            time.Second,
 		Workers:         8,
 		AckLease:        5 * time.Minute,
-		WorkLease:       2 * time.Hour,
+		WorkLease:       15 * time.Minute,
 		MaxSpecBytes:    4 << 20,
 		StreamTicketTTL: 30 * time.Second,
 		SSEKeepalive:    15 * time.Second,
+		PublicURL:       "http://nanobusiness:8080",
 		UIDir:           "/app/web",
 	}
 }
@@ -91,6 +96,9 @@ func FromEnv(get func(string) string) Config {
 	c.PortalURL = get("NANOSEC_PORTAL_URL")
 	c.AdminURL = get("NANOSEC_ADMIN_URL")
 	c.InternalToken = get("NANOSEC_BUS_INTERNAL_TOKEN")
+	if v := get("NANOSEC_BUSINESS_URL"); v != "" {
+		c.PublicURL = strings.TrimRight(v, "/")
+	}
 	if v := get("NANOSEC_BUSINESS_UI_DIR"); v != "" {
 		c.UIDir = v
 	}

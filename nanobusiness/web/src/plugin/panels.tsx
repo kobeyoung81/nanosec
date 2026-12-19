@@ -5,6 +5,8 @@ import { setBuToken } from '../lib/fetch'
 import { setTranslator } from '../i18n'
 import { buApi } from '../lib/buApi'
 import type { InstanceTask } from '../lib/buApi'
+import { timeText } from '../lib/buData'
+import { taskStateLabel } from '../lib/buStatus'
 import {
   afterClear,
   afterPage,
@@ -358,7 +360,7 @@ export function TasksPanel({ ctx }: { ctx: PanelContext }) {
     return 'border-dashed opacity-50'
   }
 
-  const renderBadge = (run: { state?: string; taskState?: string; code?: string }) => {
+  const renderBadge = (run: { state?: string; taskState?: string; taskStalled?: boolean; code?: string }) => {
     const badge = runBadge(run)
     return (
       <Badge variant={badge.variant} className={run.state === 'cancelled' ? 'opacity-70' : undefined}>
@@ -440,6 +442,11 @@ export function TasksPanel({ ctx }: { ctx: PanelContext }) {
                 </span>
                 <span className="truncate text-sm font-medium">{run.task}</span>
                 <span className="truncate text-xs text-muted-foreground">{run.age}</span>
+                {run.lastActivityAt ? (
+                  <span data-run-last-activity="" className="truncate text-xs text-muted-foreground">
+                    {t('bu.task.lastActivity')} {timeText(run.lastActivityAt, new Date())}
+                  </span>
+                ) : null}
               </button>
             ))}
           </div>
@@ -491,6 +498,11 @@ export function TasksPanel({ ctx }: { ctx: PanelContext }) {
             <span className="text-sm font-medium">{selected.workflowName || selected.flow}</span>
             {renderBadge(selected)}
             <span className="text-xs text-muted-foreground">{selected.done ?? 0}/{selected.total ?? 0}</span>
+            {selected.lastActivityAt ? (
+              <span data-run-last-activity="" className="text-xs text-muted-foreground">
+                {t('bu.task.lastActivity')} {timeText(selected.lastActivityAt, new Date())}
+              </span>
+            ) : null}
           </div>
           {isHistory(selected.state) ? (
             <div data-run-history="" className="min-h-0 flex-1 overflow-auto p-3">
@@ -510,7 +522,7 @@ export function TasksPanel({ ctx }: { ctx: PanelContext }) {
                     <TableRow key={task.id} data-history-task={task.key} data-task-state={task.state}>
                       <TableCell className="font-mono text-xs">{task.key}</TableCell>
                       <TableCell className="text-xs">{titleByKey.get(task.key) || task.key}</TableCell>
-                      <TableCell><Badge variant={task.state === 'completed' ? 'success' : 'secondary'}>{t(`bu.taskState.${task.state}`)}</Badge></TableCell>
+                      <TableCell><Badge variant={task.stalled ? 'danger' : task.state === 'completed' ? 'success' : 'secondary'}>{t(taskStateLabel(task.state, task.stalled))}</Badge></TableCell>
                       <TableCell className="text-xs">{task.assignee ? task.assignee.replace(/^u:/, '').slice(0, 8) : '—'}</TableCell>
                       <TableCell className="text-xs">{task.updated_at?.slice(0, 16).replace('T', ' ') ?? '—'}</TableCell>
                       <TableCell><TaskProcess ctx={ctx} taskId={task.id} workflowId={instance.data?.workflow.id} agentId={task.assignee?.startsWith('agent:') ? task.assignee.slice(6) : undefined} /></TableCell>
@@ -536,7 +548,7 @@ export function TasksPanel({ ctx }: { ctx: PanelContext }) {
                       className={`rounded-full border px-2 py-0.5 text-xs ${task.id === selectedTask ? 'border-primary' : ''} ${toneClass(task.state)}`}
                     >
                       {task.key} {titleByKey.get(task.key) || ''}
-                      <span className="ml-1 text-[10px] opacity-80">{t(`bu.taskState.${task.state}`)}</span>
+                      <span className="ml-1 text-[10px] opacity-80">{t(taskStateLabel(task.state, task.stalled))}</span>
                     </button>
                   )
                 })}

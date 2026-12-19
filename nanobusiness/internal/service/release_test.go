@@ -8,8 +8,8 @@ import (
 	"github.com/kobeyoung81/nanosec/nanobusiness/internal/store"
 )
 
-// A task that was acknowledged and then went quiet is reported, not taken back:
-// taking it away would throw out whatever the agent already produced.
+// A task that was acknowledged and then went quiet becomes awaiting_human with
+// the stall mark; it keeps its owner and whatever the agent already produced.
 func TestReleaseExpired_MarksQuietTasksStalled(t *testing.T) {
 	now := time.Date(2026, 12, 8, 7, 0, 0, 0, time.UTC)
 	port := store.NewMemPort()
@@ -38,8 +38,11 @@ func TestReleaseExpired_MarksQuietTasksStalled(t *testing.T) {
 	if !ok {
 		t.Fatal("task disappeared")
 	}
-	if got.State != store.TaskInProgress {
-		t.Fatalf("state = %q, want in_progress", got.State)
+	if got.State != store.TaskAwaitingHuman {
+		t.Fatalf("state = %q, want awaiting_human", got.State)
+	}
+	if got.AwaitingCause != store.AwaitSilenceTimeout {
+		t.Fatalf("awaiting cause = %q, want silence_timeout", got.AwaitingCause)
 	}
 	if !got.Stalled {
 		t.Fatal("quiet task was not marked stalled")

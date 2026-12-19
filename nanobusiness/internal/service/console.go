@@ -81,20 +81,22 @@ func (s *Service) Definitions(ctx context.Context, orgID string) ([]DefinitionRo
 
 // TaskRow is one row of the cross-unit task overview.
 type TaskRow struct {
-	TaskID       string     `json:"task_id"`
-	Key          string     `json:"key"`
-	Title        string     `json:"title,omitempty"`
-	BUID         string     `json:"bu_id"`
-	BUName       string     `json:"bu_name"`
-	WorkflowID   string     `json:"workflow_id"`
-	WorkflowName string     `json:"workflow_name"`
-	Role         string     `json:"role,omitempty"`
-	State        string     `json:"state"`
-	Assignee     string     `json:"assignee,omitempty"`
-	Attempts     int        `json:"attempts"`
-	UpdatedAt    time.Time  `json:"updated_at"`
-	LeaseUntil   *time.Time `json:"lease_until,omitempty"`
-	BreachedAt   *time.Time `json:"breached_at,omitempty"`
+	TaskID         string     `json:"task_id"`
+	Key            string     `json:"key"`
+	Title          string     `json:"title,omitempty"`
+	BUID           string     `json:"bu_id"`
+	BUName         string     `json:"bu_name"`
+	WorkflowID     string     `json:"workflow_id"`
+	WorkflowName   string     `json:"workflow_name"`
+	Role           string     `json:"role,omitempty"`
+	State          string     `json:"state"`
+	Stalled        bool       `json:"stalled,omitempty"`
+	Assignee       string     `json:"assignee,omitempty"`
+	Attempts       int        `json:"attempts"`
+	UpdatedAt      time.Time  `json:"updated_at"`
+	LastActivityAt *time.Time `json:"last_activity_at,omitempty"`
+	LeaseUntil     *time.Time `json:"lease_until,omitempty"`
+	BreachedAt     *time.Time `json:"breached_at,omitempty"`
 }
 
 // Tasks reads the task overview. The org is always taken from the caller, never
@@ -287,12 +289,7 @@ func (s *Service) Tasks(ctx context.Context, orgID string, f store.TaskFilter) (
 			continue
 		}
 		wfSpec := versionSpec(wf.VersionID)
-		row := TaskRow{
-			TaskID: t.ID, Key: t.Key, BUID: wf.BUID, BUName: names[wf.BUID],
-			WorkflowID: wf.WorkflowID, WorkflowName: wfSpec.Name,
-			State: t.State, Assignee: t.Assignee, Attempts: t.Attempts,
-			UpdatedAt: t.UpdatedAt, LeaseUntil: t.LeaseUntil, BreachedAt: t.BreachedAt,
-		}
+		row := newTaskRow(t, wf, names[wf.BUID], wfSpec.Name)
 		if def := defByID(wfSpec, t.Key); def != nil {
 			row.Title = def.Title
 			if role, ok := grantRole(def.Grant); ok {
@@ -302,6 +299,19 @@ func (s *Service) Tasks(ctx context.Context, orgID string, f store.TaskFilter) (
 		out = append(out, row)
 	}
 	return out, nil
+}
+
+// newTaskRow maps one stored task to the overview row. It is separate from the
+// database read so the stalled flag and the last-activity time can be pinned
+// without a Mongo instance.
+func newTaskRow(t *store.Task, wf *store.Workflow, buName, wfName string) TaskRow {
+	return TaskRow{
+		TaskID: t.ID, Key: t.Key, BUID: wf.BUID, BUName: buName,
+		WorkflowID: wf.WorkflowID, WorkflowName: wfName,
+		State: t.State, Stalled: t.Stalled, Assignee: t.Assignee, Attempts: t.Attempts,
+		UpdatedAt: t.UpdatedAt, LastActivityAt: t.LastActivityAt,
+		LeaseUntil: t.LeaseUntil, BreachedAt: t.BreachedAt,
+	}
 }
 
 // BusinessDraft returns the unit's unpublished edit, or nil when there is none.

@@ -60,6 +60,7 @@ func NewWithService(cfg config.Config, reg *metrics.Registry, svc *service.Servi
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", s.healthz)
 	mux.HandleFunc("/metrics", s.metricsHandler)
+	mux.HandleFunc("POST /internal/v1/bu/turn-reports", s.hTurnReport)
 	s.registerBusiness(mux)
 	s.registerTodo(mux)
 	s.registerUIRoutes(mux, cfg.UIDir)

@@ -13,8 +13,8 @@ import (
 // repairs a request cannot make on its own:
 //
 //  1. a dispatched task nobody acknowledged goes to a person (awaiting_human),
-//     and a task that was acknowledged but went quiet is marked stalled instead
-//     of being taken away;
+//     and a task that was acknowledged but went quiet goes to a person with the
+//     stall mark; neither sweeps work back out of the task on its own;
 //  2. a commitment whose due date passed writes commitment.breached once;
 //  3. a dispatch that failed is retried a few times.
 //  4. a backlog batch whose run already ended is settled, when the completion
@@ -60,9 +60,10 @@ func (s *Service) releaseExpired(ctx context.Context) {
 		}
 	}
 
-	// A task that was acknowledged keeps its owner when it goes quiet. Taking it
-	// back would throw away everything the agent already produced; the state is a
-	// signal for a person, not a transition.
+	// A task that was acknowledged and then went quiet becomes waiting-for-human
+	// with the stall mark: the silence window is the lease, and a person decides
+	// whether to resume it in place or reassign it. It keeps its owner and its
+	// last activity time (going quiet is not activity).
 	silent, err := s.Store.SweepTasks(store.TaskSweep{
 		States:        []string{store.TaskInProgress},
 		LeaseBefore:   &now,
@@ -77,15 +78,14 @@ func (s *Service) releaseExpired(ctx context.Context) {
 			continue
 		}
 		assignee := t.Assignee
-		err := s.Store.UpdateTask(t.ID, store.TaskInProgress, t.Seq, func(cur *store.Task) {
-			cur.Stalled = true
-			cur.UpdatedAt = s.Now()
-		})
-		if err != nil {
+		if _, err := s.Store.SilenceOut(t.ID); err != nil {
 			continue
 		}
 		if _, err := s.emit(ctx, wf.OrgID, wf, "task.stalled", t.Key, "", assignee, "engine"); err != nil {
 			slog.Error("emit stalled", "task", t.ID, "error", err)
+		}
+		if _, err := s.emit(ctx, wf.OrgID, wf, "task.awaiting_human", t.Key, "", store.AwaitSilenceTimeout, assignee); err != nil {
+			slog.Error("emit silence awaiting_human", "task", t.ID, "error", err)
 		}
 		if err := s.refreshBlocked(ctx, wf); err != nil {
 			slog.Error("refresh blocked", "workflow", wf.ID, "error", err)

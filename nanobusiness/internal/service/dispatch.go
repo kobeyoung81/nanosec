@@ -37,9 +37,10 @@ const dispatchMaxAttempts = 5
 // task back, and the seat stays exactly as the definition bound it.
 const defaultAckLease = 5 * time.Minute
 
-// defaultWorkLease bounds a task that was acknowledged. Every asset write renews
-// it, so it measures silence, not effort: a long job stays alive by working.
-const defaultWorkLease = 2 * time.Hour
+// defaultWorkLease bounds a task that was acknowledged. Every asset write, turn
+// heartbeat and turn report renews it, so it measures silence, not effort: a
+// long job stays alive by working. The runtime heartbeats at one third of it.
+const defaultWorkLease = 15 * time.Minute
 
 // ackLease is the effective receipt window. One accessor, so no caller can read
 // the zero field and wait five microseconds.
@@ -84,7 +85,7 @@ func (s *Service) maybeDispatch(ctx context.Context, wf *store.Workflow, key str
 	// agents bound to a role, the second never received anything.
 	agentID := agents[int(task.Seq)%len(agents)]
 	attempt := task.DispatchAttempts + 1
-	msg := buildTaskMessage(wf, task, def,
+	msg := s.buildTaskMessage(wf, task, def,
 		renderTaskBrief(wf, task, def, wfSpec, s.upstreamSummaries(ctx, wf, def), s.roleManual(ctx, wf.OrgID, wf.BUID, role)),
 		attempt, s.Now())
 	msg.AgentID = agentID
@@ -122,7 +123,7 @@ func (s *Service) maybeDispatch(ctx context.Context, wf *store.Workflow, key str
 	// Delivery is assignment: the seat already decided who works this task, so
 	// the engine writes the owner and starts the receipt clock. The assignee
 	// acknowledges next; nobody has to compete for it.
-	assigned, aerr := s.Store.Assign(task.ID, PrincipalAgent+agentID, s.ackLease())
+	assigned, aerr := s.Store.Assign(task.ID, PrincipalAgent+agentID, s.ackLease(), msg.MessageID)
 	if aerr != nil {
 		// Somebody moved the task between the post and the assignment; the next
 		// sweep sees the new state and does the right thing.
@@ -133,29 +134,61 @@ func (s *Service) maybeDispatch(ctx context.Context, wf *store.Workflow, key str
 	}
 }
 
+// reportURL is the base the runtime reports turn state to. The config
+// default matches the in-container service name so an unset variable still
+// gives the agent a reachable address.
+func (s *Service) reportURL() string {
+	base := strings.TrimRight(strings.TrimSpace(s.PublicURL), "/")
+	if base == "" {
+		return "http://nanobusiness:8080"
+	}
+	return base
+}
+
+// heartbeatSeconds is the interval the runtime should use: one third of the
+// silence window, floored to whole seconds.
+func (s *Service) heartbeatSeconds() int {
+	return int(s.workLease() / (3 * time.Second))
+}
+
+// buMetadata is the one shape every bu message carries. report_url and
+// dispatch_id are what let the runtime renew the lease and report a failed
+// turn without asking the model to call a tool.
+func (s *Service) buMetadata(wf *store.Workflow, task *store.Task, messageID string, ackRequired, resumed bool) map[string]any {
+	bu := map[string]any{
+		"bu_id":             wf.BUID,
+		"workflow_id":       wf.ID,
+		"workflow":          wf.WorkflowID,
+		"task_id":           task.ID,
+		"task_key":          task.Key,
+		"ack_required":      ackRequired,
+		"report_url":        s.reportURL(),
+		"dispatch_id":       messageID,
+		"heartbeat_seconds": s.heartbeatSeconds(),
+	}
+	if resumed {
+		bu["resumed"] = true
+	}
+	return bu
+}
+
 // buildTaskMessage is the one place a bu message is shaped: the first brief and
 // the redispatch note differ in content and id, nothing else.
-func buildTaskMessage(wf *store.Workflow, task *store.Task, def *spec.Task, content string, attempt int, now time.Time) dispatch.Message {
+func (s *Service) buildTaskMessage(wf *store.Workflow, task *store.Task, def *spec.Task, content string, attempt int, now time.Time) dispatch.Message {
+	id := fmt.Sprintf("bu:%s:%d:a%d", task.ID, task.Seq, attempt)
 	return dispatch.Message{
 		UserID:    strings.TrimPrefix(wf.OrgID, PrincipalUser),
 		Channel:   "bu",
 		ChatID:    task.ID,
 		SessionID: "bu:" + wf.ID + ":" + task.ID,
 		SenderID:  "bu:" + wf.BUID,
-		MessageID: fmt.Sprintf("bu:%s:%d:a%d", task.ID, task.Seq, attempt),
+		MessageID: id,
 		Content:   content,
 		Metadata: map[string]any{
 			"source":           "bu",
 			"agent_mode":       "build",
 			"dispatch_attempt": attempt,
-			"bu": map[string]any{
-				"bu_id":        wf.BUID,
-				"workflow_id":  wf.ID,
-				"workflow":     wf.WorkflowID,
-				"task_id":      task.ID,
-				"task_key":     task.Key,
-				"ack_required": true,
-			},
+			"bu":               s.buMetadata(wf, task, id, true, false),
 		},
 		Timestamp: now,
 	}
@@ -163,28 +196,21 @@ func buildTaskMessage(wf *store.Workflow, task *store.Task, def *spec.Task, cont
 
 // buildResumeMessage is the continue note a stalled task gets: same shape as a
 // dispatch message, but it does not ask for task_ack and carries its own id.
-func buildResumeMessage(wf *store.Workflow, task *store.Task, def *spec.Task, content string, attempt int, now time.Time) dispatch.Message {
+func (s *Service) buildResumeMessage(wf *store.Workflow, task *store.Task, def *spec.Task, content string, attempt int, now time.Time) dispatch.Message {
+	id := fmt.Sprintf("bu:%s:%d:r%d", task.ID, task.Seq, attempt)
 	return dispatch.Message{
 		UserID:    strings.TrimPrefix(wf.OrgID, PrincipalUser),
 		Channel:   "bu",
 		ChatID:    task.ID,
 		SessionID: "bu:" + wf.ID + ":" + task.ID,
 		SenderID:  "bu:" + wf.BUID,
-		MessageID: fmt.Sprintf("bu:%s:%d:r%d", task.ID, task.Seq, attempt),
+		MessageID: id,
 		Content:   content,
 		Metadata: map[string]any{
 			"source":           "bu",
 			"agent_mode":       "build",
 			"dispatch_attempt": attempt,
-			"bu": map[string]any{
-				"bu_id":        wf.BUID,
-				"workflow_id":  wf.ID,
-				"workflow":     wf.WorkflowID,
-				"task_id":      task.ID,
-				"task_key":     task.Key,
-				"ack_required": false,
-				"resumed":      true,
-			},
+			"bu":               s.buMetadata(wf, task, id, false, true),
 		},
 		Timestamp: now,
 	}

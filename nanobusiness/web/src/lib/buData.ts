@@ -80,12 +80,14 @@ export type ApiRun = {
   task?: string
   task_title?: string
   task_state?: string
+  task_stalled?: boolean
   reason?: string
   reason_params?: Record<string, unknown>
   code: string
   done: number
   total: number
   blocked_since?: string
+  last_activity_at?: string
   started_at: string
   ended_at?: string
   workflow_name?: string
@@ -214,6 +216,7 @@ export type ApiTaskDetail = {
     id: string; workflow_id: string; task_key: string; state: string; attempts: number
     updated_at: string; lease_until?: string; assignee?: string; dispatch_attempts?: number
     stalled?: boolean
+    last_activity_at?: string
     // One row per dispatch-to-delivery attempt; absent on tasks created before
     // rounds existed, which is why the panel prints "—" instead of a zero.
     rounds?: {
@@ -259,6 +262,7 @@ export type TaskView = {
   assignee?: string
   leaseUntil?: string
   stalled: boolean
+  lastActivityAt?: string
   block?: BlockReason
   reads: { asset: string; state: string; note: string; revision?: number; latest?: number; locator?: Locator }[]
   writes: { asset: string; state: string; note: string; revision?: number; locator?: Locator; produced?: boolean; budget?: AssetBudget; required?: boolean }[]
@@ -380,6 +384,8 @@ export function toRunRow(run: ApiRun, now: Date): RunRow {
     state: run.state,
     age: history ? timeText(run.ended_at ?? run.started_at, now) : ageText(since, now),
     blockedSince: history ? -1 : secondsSince(since, now),
+    taskStalled: Boolean(run.task_stalled),
+    lastActivityAt: run.last_activity_at,
     endedAt: run.ended_at,
     done: run.done,
     total: run.total,
@@ -498,6 +504,7 @@ export function toTaskView(detail: ApiTaskDetail): TaskView {
     assignee: detail.task.assignee,
     leaseUntil: detail.task.lease_until,
     stalled: Boolean(detail.task.stalled),
+    lastActivityAt: detail.task.last_activity_at,
     block: detail.reason,
     reads,
     writes,

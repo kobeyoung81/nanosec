@@ -57,9 +57,11 @@ const (
 // The two reasons a task waits for a person. They are rows, not events: the
 // event type stays task.awaiting_human.
 const (
-	AwaitReworkLimit = "rework_limit"
-	AwaitAckTimeout  = "ack_timeout"
-	AwaitStopped     = "stopped"
+	AwaitReworkLimit    = "rework_limit"
+	AwaitAckTimeout     = "ack_timeout"
+	AwaitStopped        = "stopped"
+	AwaitSilenceTimeout = "silence_timeout"
+	AwaitTurnFailed     = "turn_failed"
 )
 
 // BusinessUnit is the row that points at a version. The spec itself is never
@@ -189,6 +191,17 @@ type Task struct {
 	// DispatchFailures counts bus failures for the same task. Retry is bounded by
 	// this, so one outage cannot stop a task from ever being sent.
 	DispatchFailures int `bson:"dispatch_failures,omitempty" json:"dispatch_failures,omitempty"`
+	// DispatchID is the MessageID of the dispatch message this round is bound to.
+	// A turn report must carry the same id, so a late report from an older
+	// dispatch cannot move the task after it was sent again.
+	DispatchID string `bson:"dispatch_id,omitempty" json:"dispatch_id,omitempty"`
+	// LastActivityAt is the last time the task actually had movement (dispatch,
+	// ack, asset write, submit, heartbeat, turn start/end, human action). The
+	// silence transition and the stall mark deliberately do not write it.
+	LastActivityAt *time.Time `bson:"last_activity_at,omitempty" json:"last_activity_at,omitempty"`
+	// LastTurnID and TurnFailureCategory carry the newest runtime turn report.
+	LastTurnID          string `bson:"last_turn_id,omitempty" json:"last_turn_id,omitempty"`
+	TurnFailureCategory string `bson:"turn_failure_category,omitempty" json:"turn_failure_category,omitempty"`
 	// BreachedAt records that the commitment's due date passed and the event was
 	// written once; the sweep must never emit it a second time.
 	BreachedAt *time.Time `bson:"breached_at,omitempty" json:"breached_at,omitempty"`

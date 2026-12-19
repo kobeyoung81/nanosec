@@ -5,6 +5,7 @@ import { setTranslator } from '../i18n'
 import { buApi, type DefinitionData, type DraftView } from '../lib/buApi'
 import type { BuRow, CheckRow } from '../lib/buFixtures'
 import { checkSummary, statusLabelKey, statusTone } from '../lib/buStatus'
+import { taskStateLabel } from '../lib/buStatus'
 import { useBuResource } from '../hooks/useBuResource'
 import { useVisiblePoll } from '../hooks/useVisiblePoll'
 import { usePhone } from '../hooks/usePhone'
@@ -25,7 +26,7 @@ import {
   sameSpec, stringifySpec, uniqueID, updateTask, updateTransition, updateUnit,
   type SpecDoc, type TaskSpec, type TransitionSpec,
 } from '../lib/buDraft'
-import { toContent, toDefinition, type ApiSpec } from '../lib/buData'
+import { toContent, toDefinition, timeText, type ApiSpec } from '../lib/buData'
 import { bindingOptions } from '../lib/bindingOptions'
 
 type Ui = Record<string, any>
@@ -862,6 +863,7 @@ export function BusinessConsolePage({ ctx }: { ctx: PageContext }) {
               <TableHead>{ctx.t('bu.console.design.role')}</TableHead>
               <TableHead>{ctx.t('bu.console.col.state')}</TableHead>
               <TableHead>{ctx.t('bu.console.col.assignee')}</TableHead>
+              <TableHead>{ctx.t('bu.task.lastActivity')}</TableHead>
               <TableHead>{ctx.t('bu.console.col.updated')}</TableHead>
               <TableHead>{ctx.t('bu.console.action')}</TableHead>
             </TableRow>
@@ -882,8 +884,11 @@ export function BusinessConsolePage({ ctx }: { ctx: PageContext }) {
                 <TableCell className="text-sm">{t.title || t.key}</TableCell>
                 <TableCell className="text-xs">{t.bu_name}</TableCell>
                 <TableCell className="text-xs">{t.role || '—'}</TableCell>
-                <TableCell><Badge variant={taskVariant(t.state)}>{ctx.t(`bu.taskState.${t.state}`)}</Badge></TableCell>
+                <TableCell><Badge variant={t.stalled ? 'danger' : taskVariant(t.state)}>{ctx.t(taskStateLabel(t.state, t.stalled))}</Badge></TableCell>
                 <TableCell className="text-xs">{t.assignee ? t.assignee.replace(/^u:/, '').slice(0, 8) : '—'}</TableCell>
+                <TableCell className="text-xs" data-task-last-activity={t.last_activity_at || undefined}>
+                  {t.last_activity_at ? timeText(t.last_activity_at, new Date()) : ''}
+                </TableCell>
                 <TableCell className="text-xs">{t.updated_at?.slice(0, 16).replace('T', ' ') ?? '—'}</TableCell>
                 <TableCell>
                   <span data-task-action-hint="" className="text-xs font-medium text-primary">

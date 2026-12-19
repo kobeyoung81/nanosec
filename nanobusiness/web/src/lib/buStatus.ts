@@ -37,6 +37,7 @@ export type BlockCode =
   | 'awaiting_human'
   | 'rework_limit'
   | 'stalled'
+  | 'turn_failed'
 
 export const BLOCK_CODES: BlockCode[] = [
   'waiting_join',
@@ -47,6 +48,7 @@ export const BLOCK_CODES: BlockCode[] = [
   'awaiting_human',
   'rework_limit',
   'stalled',
+  'turn_failed',
 ]
 
 /** Blocked reasons are sentences; the five templates live in the locales. */
@@ -65,10 +67,23 @@ const CODE_LABELS: Record<string, string> = {
   awaiting_human: '待人工',
   rework_limit: '返工到顶',
   stalled: '已停摆',
+  turn_failed: '回合失败',
 }
 
 export function blockLabel(code: string): string {
   return CODE_LABELS[code] ?? '其它'
+}
+
+/** taskStateLabel names the task's badge: a stalled task reads as stalled
+ *  whatever state the engine currently keeps in the row. */
+export function taskStateLabel(state: string, stalled: boolean | undefined): string {
+  return stalled ? 'bu.taskState.stalled' : `bu.taskState.${state}`
+}
+
+/** canResumeTask is the resume button's rule: a stalled task in progress or
+ *  waiting for a person, while the resume budget is not exhausted. */
+export function canResumeTask(state: string, stalled: boolean | undefined, attempts: number): boolean {
+  return Boolean(stalled) && (state === 'in_progress' || state === 'awaiting_human') && attempts - 1 < 5
 }
 
 /** The check summary column: pass count, plus the worst problem if any. */

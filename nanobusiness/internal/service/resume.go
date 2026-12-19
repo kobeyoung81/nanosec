@@ -9,10 +9,10 @@ import (
 	"github.com/kobeyoung81/nanosec/nanobusiness/internal/store"
 )
 
-// ResumeStalled sends a stalled in-progress task's own session a continue note.
-// The task keeps its state and its assignee: only the silence mark is cleared,
-// the work lease renewed and the continue message counted against the same
-// five-send budget as redispatch.
+// ResumeStalled sends a stalled task's own session a continue note. It accepts
+// the silence-timeout handoff (awaiting_human + stalled) and the older
+// in-progress + stalled rows; both go back to in_progress under the same
+// assignee, with the silence mark cleared and the work lease renewed.
 func (s *Service) ResumeStalled(ctx context.Context, orgID, taskID, actor string) (*TaskResult, error) {
 	t, ok := s.Store.LoadTask(taskID)
 	if !ok {
@@ -41,7 +41,7 @@ func (s *Service) ResumeStalled(ctx context.Context, orgID, taskID, actor string
 			return nil, fmt.Errorf("%w: not bound to this unit", ErrForbidden)
 		}
 	}
-	if t.State != store.TaskInProgress || !t.Stalled {
+	if !t.Stalled || (t.State != store.TaskInProgress && t.State != store.TaskAwaitingHuman) {
 		return nil, fmt.Errorf("%w: task is %s", ErrConflict, t.State)
 	}
 	if !strings.HasPrefix(t.Assignee, PrincipalAgent) {
@@ -59,13 +59,13 @@ func (s *Service) ResumeStalled(ctx context.Context, orgID, taskID, actor string
 		s.noteDispatchFailure(ctx, taskID, t.Seq, ErrDispatchFailed)
 		return nil, ErrDispatchFailed
 	}
-	msg := buildResumeMessage(wf, t, def, renderResumeNote(wf, t, def, attempt), attempt, s.Now())
+	msg := s.buildResumeMessage(wf, t, def, renderResumeNote(wf, t, def, attempt), attempt, s.Now())
 	msg.AgentID = strings.TrimPrefix(t.Assignee, PrincipalAgent)
 	if perr := s.Bus.PostInbound(ctx, msg); perr != nil {
 		s.noteDispatchFailure(ctx, taskID, t.Seq, perr)
 		return nil, ErrDispatchFailed
 	}
-	if _, err := s.Store.ResumeStalled(taskID, s.workLease()); err != nil {
+	if _, err := s.Store.ResumeStalled(taskID, s.workLease(), msg.MessageID); err != nil {
 		slog.Warn("resume raced", "task", taskID)
 		return nil, fmt.Errorf("%w: %v", ErrConflict, err)
 	}

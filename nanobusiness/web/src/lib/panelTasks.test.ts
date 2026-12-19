@@ -95,6 +95,17 @@ describe('runBadge', () => {
       variant: 'secondary',
     })
   })
+
+  it('labels a stalled current task as stalled, not in progress or waiting', () => {
+    expect(runBadge({ state: 'running', taskState: 'in_progress', taskStalled: true })).toEqual({
+      label: { kind: 'i18n', key: 'bu.taskState.stalled' },
+      variant: 'danger',
+    })
+    expect(runBadge({ state: 'running', taskState: 'in_progress', taskStalled: false })).toEqual({
+      label: { kind: 'i18n', key: 'bu.taskState.in_progress' },
+      variant: 'secondary',
+    })
+  })
 })
 
 describe('fallbackFilter', () => {

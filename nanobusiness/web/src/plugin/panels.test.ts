@@ -48,3 +48,12 @@ describe('workbench partition mounting', () => {
     }
   })
 })
+
+describe('stalled badge and last activity wiring', () => {
+  it('labels stalled task chips/rows with the stalled state key and shows last activity when present', () => {
+    expect(source).toContain('taskStateLabel(task.state, task.stalled)')
+    expect(source).toContain('data-run-last-activity')
+    expect(source).toContain("t('bu.task.lastActivity')")
+    expect(source).not.toContain('bu.taskState.${task.state}')
+  })
+})

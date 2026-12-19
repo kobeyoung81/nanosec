@@ -57,11 +57,13 @@ export type RunRow = {
   workflowName?: string
   task: string
   taskState?: string
+  taskStalled?: boolean
   reason: string
   code: string
   state?: string
   age: string
   blockedSince: number
+  lastActivityAt?: string
   endedAt?: string
   done?: number
   total?: number

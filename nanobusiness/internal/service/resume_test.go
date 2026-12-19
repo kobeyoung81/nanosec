@@ -190,7 +190,7 @@ func TestResumeMessage_Shape(t *testing.T) {
 	if last := renderResumeNote(f.wf, task, def, 6); !strings.Contains(last, "最后一次续派") {
 		t.Fatalf("last note = %q, want the last-send sentence", last)
 	}
-	msg := buildResumeMessage(f.wf, task, def, note, 2, now)
+	msg := f.svc.buildResumeMessage(f.wf, task, def, note, 2, now)
 	if msg.SessionID != "bu:wf_1:wf_1:T1" || msg.Channel != "bu" || msg.ChatID != "wf_1:T1" {
 		t.Fatalf("routing = %+v", msg)
 	}

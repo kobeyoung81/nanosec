@@ -136,8 +136,8 @@ func TestSubmit_RequiresTheAcknowledgement(t *testing.T) {
 	}
 }
 
-// An acknowledged task that goes quiet keeps its owner and is reported as
-// stalled; the sweep must not take it back and lose the work.
+// An acknowledged task that goes quiet becomes awaiting_human with the stall
+// mark; it keeps its owner and the sweep does not take the work away.
 func TestReleaseExpired_MarksAcknowledgedTasksStalled(t *testing.T) {
 	f := newAckFixture(t)
 	if _, err := f.st.Assign("wf_1:T1", "agent:a", defaultAckLease); err != nil {
@@ -158,8 +158,11 @@ func TestReleaseExpired_MarksAcknowledgedTasksStalled(t *testing.T) {
 	f.svc.releaseExpired(context.Background())
 
 	got, _ := f.st.LoadTask("wf_1:T1")
-	if got.State != store.TaskInProgress {
-		t.Fatalf("state = %q, want in_progress", got.State)
+	if got.State != store.TaskAwaitingHuman {
+		t.Fatalf("state = %q, want awaiting_human", got.State)
+	}
+	if got.AwaitingCause != store.AwaitSilenceTimeout {
+		t.Fatalf("awaiting cause = %q, want silence_timeout", got.AwaitingCause)
 	}
 	if !got.Stalled {
 		t.Fatal("quiet task was not marked stalled")

@@ -24,7 +24,7 @@ func (s *Store) WithClock(now func() time.Time) *Store { s.now = now; return s }
 // Assign hands a ready task to the principal that owns its seat. It replaces the
 // old claim: the seat decides who works a task, so there is nothing to compete
 // for - the transition is ready -> assigned and the lease is a receipt timeout.
-func (s *Store) Assign(taskID, who string, lease time.Duration) (*Task, error) {
+func (s *Store) Assign(taskID, who string, lease time.Duration, dispatchID ...string) (*Task, error) {
 	t, ok := s.p.LoadTask(taskID)
 	if !ok {
 		return nil, ErrNotFound
@@ -39,12 +39,23 @@ func (s *Store) Assign(taskID, who string, lease time.Duration) (*Task, error) {
 		cur.Assignee = who
 		cur.LeaseUntil = &until
 		cur.Stalled = false
+		cur.DispatchID = firstID(dispatchID)
+		cur.LastActivityAt = &now
 		cur.UpdatedAt = now
 	}); err != nil {
 		return nil, err
 	}
 	got, _ := s.p.LoadTask(taskID)
 	return got, nil
+}
+
+// firstID keeps the store's dispatch methods tolerant of the tests that call
+// them without a message id.
+func firstID(ids []string) string {
+	if len(ids) == 0 {
+		return ""
+	}
+	return ids[0]
 }
 
 // AwaitHuman is the receipt timeout's end state: an assigned task nobody
@@ -78,7 +89,7 @@ func (s *Store) AwaitHuman(taskID string) (*Task, error) {
 
 // Reassign hands an awaiting_human task back to an agent of its seat. The only
 // differences from Assign are the state it accepts and the attempt it counts.
-func (s *Store) Reassign(taskID, who string, lease time.Duration) (*Task, error) {
+func (s *Store) Reassign(taskID, who string, lease time.Duration, dispatchID ...string) (*Task, error) {
 	t, ok := s.p.LoadTask(taskID)
 	if !ok {
 		return nil, ErrNotFound
@@ -96,10 +107,12 @@ func (s *Store) Reassign(taskID, who string, lease time.Duration) (*Task, error)
 		cur.DispatchError = ""
 		cur.DispatchAttempts++
 		cur.Stalled = false
+		cur.DispatchID = firstID(dispatchID)
 		cur.AwaitingCause, cur.AwaitingBy, cur.AwaitingAt = "", "", nil
 		if r := lastRound(cur); r != nil {
 			r.DispatchedAt = &now
 		}
+		cur.LastActivityAt = &now
 		cur.UpdatedAt = now
 	}); err != nil {
 		return nil, err
@@ -116,7 +129,11 @@ func (s *Store) Ack(taskID, who string, lease time.Duration) (*Task, error) {
 	if !ok {
 		return nil, ErrNotFound
 	}
-	if t.State != TaskAssigned {
+	// The receipt timeout leaves the original assignee in place. It may still
+	// confirm the task it was sent (and then deliver): only that cause reopens
+	// the acknowledgement, and only for the same principal.
+	reack := t.State == TaskAwaitingHuman && t.AwaitingCause == AwaitAckTimeout
+	if t.State != TaskAssigned && !reack {
 		return nil, ErrConflict
 	}
 	if t.Assignee != who {
@@ -124,15 +141,17 @@ func (s *Store) Ack(taskID, who string, lease time.Duration) (*Task, error) {
 	}
 	now := s.now()
 	until := now.Add(lease)
-	if err := s.p.CASUpdateTask(taskID, TaskAssigned, t.Seq, func(cur *Task) {
+	if err := s.p.CASUpdateTask(taskID, t.State, t.Seq, func(cur *Task) {
 		cur.State = TaskInProgress
 		cur.LeaseUntil = &until
 		cur.AckedAt = &now
 		cur.Attempts++
 		cur.Stalled = false
+		cur.AwaitingCause, cur.AwaitingBy, cur.AwaitingAt = "", "", nil
 		if r := lastRound(cur); r != nil {
 			r.AckedAt = &now
 		}
+		cur.LastActivityAt = &now
 		cur.UpdatedAt = now
 	}); err != nil {
 		return nil, err
@@ -156,6 +175,7 @@ func (s *Store) Unstall(taskID string, lease time.Duration) (*Task, error) {
 	if err := s.p.CASUpdateTask(taskID, TaskInProgress, t.Seq, func(cur *Task) {
 		cur.Stalled = false
 		cur.LeaseUntil = &until
+		cur.LastActivityAt = &now
 		cur.UpdatedAt = now
 	}); err != nil {
 		return nil, err
@@ -167,22 +187,61 @@ func (s *Store) Unstall(taskID string, lease time.Duration) (*Task, error) {
 // ResumeStalled clears the silence mark on a stalled in-progress task, renews
 // its lease and counts the continue message it was sent. The task stays in
 // progress and keeps its assignee: a resume is not a new assignment.
-func (s *Store) ResumeStalled(taskID string, lease time.Duration) (*Task, error) {
+func (s *Store) ResumeStalled(taskID string, lease time.Duration, dispatchID ...string) (*Task, error) {
 	t, ok := s.p.LoadTask(taskID)
 	if !ok {
 		return nil, ErrNotFound
 	}
-	if t.State != TaskInProgress || !t.Stalled {
+	// A silence timeout now lands in awaiting_human + stalled; tasks written
+	// before that change still carry in_progress + stalled. Resume accepts both
+	// and puts the task back in progress under the same assignee.
+	if !t.Stalled || (t.State != TaskInProgress && t.State != TaskAwaitingHuman) {
 		return nil, ErrConflict
 	}
 	now := s.now()
 	until := now.Add(lease)
-	if err := s.p.CASUpdateTask(taskID, TaskInProgress, t.Seq, func(cur *Task) {
+	if err := s.p.CASUpdateTask(taskID, t.State, t.Seq, func(cur *Task) {
+		cur.State = TaskInProgress
 		cur.Stalled = false
 		cur.LeaseUntil = &until
 		cur.DispatchAttempts++
 		cur.DispatchedAt = &now
 		cur.DispatchError = ""
+		cur.DispatchID = firstID(dispatchID)
+		cur.AwaitingCause, cur.AwaitingBy, cur.AwaitingAt = "", "", nil
+		cur.LastActivityAt = &now
+		cur.UpdatedAt = now
+	}); err != nil {
+		return nil, err
+	}
+	got, _ := s.p.LoadTask(taskID)
+	return got, nil
+}
+
+// SilenceOut is the silence timeout's end state: an acknowledged task whose
+// lease ran out with no activity becomes waiting-for-human and carries the
+// stall mark. It keeps its assignee (a person decides whether to resume or
+// reassign) and leaves LastActivityAt alone: going quiet is not an activity.
+func (s *Store) SilenceOut(taskID string) (*Task, error) {
+	t, ok := s.p.LoadTask(taskID)
+	if !ok {
+		return nil, ErrNotFound
+	}
+	if t.State != TaskInProgress {
+		return nil, ErrConflict
+	}
+	now := s.now()
+	if t.LeaseUntil == nil || t.LeaseUntil.After(now) {
+		return nil, ErrConflict
+	}
+	if err := s.p.CASUpdateTask(taskID, TaskInProgress, t.Seq, func(cur *Task) {
+		cur.State = TaskAwaitingHuman
+		cur.AwaitingCause = AwaitSilenceTimeout
+		cur.AwaitingBy = "engine"
+		at := now
+		cur.AwaitingAt = &at
+		cur.Stalled = true
+		cur.LeaseUntil = nil
 		cur.UpdatedAt = now
 	}); err != nil {
 		return nil, err
@@ -206,6 +265,7 @@ func (s *Store) Touch(taskID string, lease time.Duration) error {
 	return s.p.CASUpdateTask(taskID, TaskInProgress, t.Seq, func(cur *Task) {
 		cur.LeaseUntil = &until
 		cur.Stalled = false
+		cur.LastActivityAt = &now
 		cur.UpdatedAt = now
 	})
 }

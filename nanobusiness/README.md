@@ -50,8 +50,10 @@ nanobusiness publish --fixture join-all-revise      # refuses: W-3, exit 4
 
 Environment: `NANOSEC_BUSINESS_ADDR`, `NANOSEC_BUSINESS_ENABLED`,
 `NANOSEC_BUSINESS_TICK` (1s), `NANOSEC_BUSINESS_WORKERS` (8),
-`NANOSEC_BUSINESS_ACK_LEASE` (5m), `NANOSEC_BUSINESS_MAX_SPEC` (4 MiB),
-`NANOSEC_BUSINESS_MONGO_URI`.
+`NANOSEC_BUSINESS_ACK_LEASE` (5m), `NANOSEC_BUSINESS_WORK_LEASE` (15m silence
+window; the runtime heartbeats at one third of it), `NANOSEC_BUSINESS_URL`
+(`http://nanobusiness:8080`, the base in `report_url` for turn reports),
+`NANOSEC_BUSINESS_MAX_SPEC` (4 MiB), `NANOSEC_BUSINESS_MONGO_URI`.
 
 ## Layout
 
@@ -75,5 +77,13 @@ report to decide whether the work is good: the review tasks do that, and the
 graph already says which approvals an instance needs before it can reach `$end`.
 A task completes when it submits and every output marked required has a
 revision; an optional output may stay empty. The receipt window is
-`NANOSEC_BUSINESS_ACK_LEASE` (default `5m`). `/healthz`, MCP `initialize` and
-`nanobusiness version` print one build id from `internal/buildinfo`.
+`NANOSEC_BUSINESS_ACK_LEASE` (default `5m`).
+
+A task that was acknowledged but stops showing activity for
+`NANOSEC_BUSINESS_WORK_LEASE` (default `15m`) moves to `awaiting_human` with
+`awaiting_cause=silence_timeout` and `stalled=true`; the agent runtime keeps it
+alive with turn heartbeats and reports turn start/end/failure to the internal
+endpoint `POST /internal/v1/bu/turn-reports`. A failure (`awaiting_cause=turn_failed`)
+hands the task to a person with the category in `turn_failure_category`.
+`/healthz`, MCP `initialize` and `nanobusiness version` print one build id from
+`internal/buildinfo`.

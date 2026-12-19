@@ -197,7 +197,7 @@ func TestRedispatch_MessageIsDiffOnly(t *testing.T) {
 		}
 	}
 	task, _ := f.st.LoadTask("wf_1:T1")
-	first := buildTaskMessage(f.wf, task, &spec.Task{ID: "T1", Grant: "role:worker"}, "brief", 1, f.now)
+	first := f.svc.buildTaskMessage(f.wf, task, &spec.Task{ID: "T1", Grant: "role:worker"}, "brief", 1, f.now)
 	if note.SessionID != first.SessionID {
 		t.Fatalf("session changed: %q vs %q", note.SessionID, first.SessionID)
 	}

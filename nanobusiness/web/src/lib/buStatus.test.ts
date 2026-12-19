@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { BLOCK_CODES, blockCopyKey, blockLabel } from './buStatus'
+import { BLOCK_CODES, blockCopyKey, blockLabel, canResumeTask, taskStateLabel } from './buStatus'
 
 // The distribution list and the sentence templates read one table: a code that
 // is in one and not the other shows an internal name or a raw key.
@@ -15,8 +15,9 @@ describe('block codes', () => {
       'awaiting_human',
       'rework_limit',
       'stalled',
+      'turn_failed',
     ])
-    expect(BLOCK_CODES).toHaveLength(8)
+    expect(BLOCK_CODES).toHaveLength(9)
   })
 
   it('maps an unknown code onto the join template instead of a raw key', () => {
@@ -34,5 +35,26 @@ describe('block codes', () => {
     expect(blockLabel('stalled')).toBe('已停摆')
     expect(blockCopyKey('stalled')).toBe('bu.block.stalled')
     expect(blockCopyKey('rework_limit')).toBe('bu.block.rework_limit')
+    expect(blockLabel('turn_failed')).toBe('回合失败')
+    expect(blockCopyKey('turn_failed')).toBe('bu.block.turn_failed')
+  })
+})
+
+describe('taskStateLabel', () => {
+  it('shows stalled regardless of the engine state', () => {
+    expect(taskStateLabel('awaiting_human', true)).toBe('bu.taskState.stalled')
+    expect(taskStateLabel('in_progress', true)).toBe('bu.taskState.stalled')
+    expect(taskStateLabel('in_progress', false)).toBe('bu.taskState.in_progress')
+    expect(taskStateLabel('awaiting_human', undefined)).toBe('bu.taskState.awaiting_human')
+  })
+})
+
+describe('canResumeTask', () => {
+  it('accepts a stalled task in progress or waiting for a person within budget', () => {
+    expect(canResumeTask('in_progress', true, 1)).toBe(true)
+    expect(canResumeTask('awaiting_human', true, 1)).toBe(true)
+    expect(canResumeTask('awaiting_human', true, 6)).toBe(false)
+    expect(canResumeTask('awaiting_human', false, 1)).toBe(false)
+    expect(canResumeTask('ready', true, 1)).toBe(false)
   })
 })

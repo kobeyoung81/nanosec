@@ -79,6 +79,33 @@ describe('buData', () => {
     expect(row.endedAt).toBe('2026-11-20T01:00:00Z')
   })
 
+  it('toRunRow maps stalled and last_activity_at', () => {
+    const row = toRunRow(
+      {
+        id: 'wf4', bu_id: 'b', bu_name: 'B', workflow_id: 'prd', state: 'running',
+        task_title: 'T1', task_state: 'awaiting_human', task_stalled: true,
+        code: 'stalled', reason: '已停摆', done: 1, total: 3,
+        started_at: '2026-11-25T12:00:00Z', last_activity_at: '2026-11-28T11:30:00Z',
+      },
+      NOW,
+    )
+    expect(row.taskStalled).toBe(true)
+    expect(row.lastActivityAt).toBe('2026-11-28T11:30:00Z')
+  })
+
+  it('toTaskView carries last_activity_at', () => {
+    const view = toTaskView({
+      task: {
+        id: 'wf1:R1', workflow_id: 'wf1', task_key: 'R1', state: 'awaiting_human',
+        attempts: 1, updated_at: NOW.toISOString(), stalled: true,
+        last_activity_at: '2026-11-28T11:30:00Z',
+      },
+      workflow: { id: 'wf1', bu_id: 'product_line_a', workflow_id: 'prd', state: 'running', started_at: NOW.toISOString() },
+    })
+    expect(view.stalled).toBe(true)
+    expect(view.lastActivityAt).toBe('2026-11-28T11:30:00Z')
+  })
+
   it('toInboxRow splits on actionability, not on the task state name', () => {
     const base = {
       task_id: 'wf1:R1', task_key: 'R1', title: '采集需求', bu_id: 'b', bu_name: 'B',

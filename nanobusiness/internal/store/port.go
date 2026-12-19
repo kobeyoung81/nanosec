@@ -272,6 +272,10 @@ func cloneTask(t *Task) *Task {
 		l := *t.LeaseUntil
 		cp.LeaseUntil = &l
 	}
+	if t.LastActivityAt != nil {
+		l := *t.LastActivityAt
+		cp.LastActivityAt = &l
+	}
 	if t.ReworkLimit != nil {
 		l := *t.ReworkLimit
 		cp.ReworkLimit = &l

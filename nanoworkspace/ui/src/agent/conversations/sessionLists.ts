@@ -178,7 +178,7 @@ export function topConversationExcluding(rows: SessionSummary[], chatId: string 
 
 // sessionEqualityKey fingerprints a session row for change detection.
 function sessionEqualityKey(s: SessionSummary): string {
-  return `${s.id}|${s.updated_at}|${s.title ?? ''}|${s.message_count}|${s.status}`
+  return `${s.id}|${s.updated_at}|${s.title ?? ''}|${s.message_count}|${s.status}|${s.awaiting_answer ? 1 : 0}|${s.queued_messages ?? 0}`
 }
 
 // sameSessionList reports whether two lists carry identical rows, so the UI can

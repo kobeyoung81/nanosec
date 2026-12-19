@@ -21,5 +21,6 @@ export function buildTaskSegment(sid: string, detail: AgentSessionDetail): Loade
     todos: meta.todos,
     pendingQuestion: meta.pendingQuestion,
     pendingApproval: meta.pendingApproval,
+    queuedMessages: meta.queuedMessages,
   }
 }

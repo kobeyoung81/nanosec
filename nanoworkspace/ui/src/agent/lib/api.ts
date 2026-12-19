@@ -138,6 +138,8 @@ export type SessionSummary = {
   title?: string
   message_count: number
   turn_running?: boolean
+  awaiting_answer?: boolean
+  queued_messages?: number
   created_at: string
   updated_at: string
 }

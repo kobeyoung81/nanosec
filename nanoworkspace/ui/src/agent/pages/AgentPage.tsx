@@ -846,6 +846,7 @@ function SignedInAgent({ userId }: { userId: string }) {
         compacting: false,
         pendingQuestion: null,
         pendingApproval: null,
+        queuedMessages: 0,
         notModified: true,
       }
     }
@@ -863,6 +864,7 @@ function SignedInAgent({ userId }: { userId: string }) {
       todos: meta.todos,
       pendingQuestion: meta.pendingQuestion,
       pendingApproval: meta.pendingApproval,
+      queuedMessages: meta.queuedMessages,
       etag: read.etag,
     }
   }, [])
@@ -2377,6 +2379,7 @@ function ConversationPane({
       todos: chat.todos,
       pendingQuestion: chat.pendingQuestion,
       pendingApproval: chat.pendingApproval,
+      queuedMessages: chat.queuedMessages,
       contextUsage: chat.contextUsage,
       fresh: tab.sessionId === null,
       answerQuestion: chat.answerQuestion,
@@ -2403,6 +2406,7 @@ function ConversationPane({
       chat.todos,
       chat.pendingQuestion,
       chat.pendingApproval,
+      chat.queuedMessages,
       chat.contextUsage,
       tab.sessionId,
       chat.answerQuestion,
@@ -2541,7 +2545,7 @@ function ChannelHost() {
 // workbench; this body is deliberately chrome-free.
 function ChatPanel() {
   const { selectedAgent, agents, loading, agentsError, reloadAgents, createFirstAgent } = useWorkbench()
-  const { active, messages, connected, reconnecting, busy, serverRunning, statusEvent, taskProgress, hasMoreHistory, loadingOlder, loadOlder, send, todos, pendingQuestion, pendingApproval, answerQuestion, answerApproval, agentMode, onModeChange, fresh } = useChatWorkbench()
+  const { active, messages, connected, reconnecting, busy, serverRunning, statusEvent, taskProgress, hasMoreHistory, loadingOlder, loadOlder, send, todos, pendingQuestion, pendingApproval, queuedMessages, answerQuestion, answerApproval, agentMode, onModeChange, fresh } = useChatWorkbench()
   const { t } = useTranslation()
 
   return loading ? (
@@ -2596,6 +2600,7 @@ function ChatPanel() {
       onSend={send}
       todos={todos}
       pendingQuestion={pendingQuestion}
+      queuedMessages={queuedMessages}
       onAnswerQuestion={answerQuestion}
       pendingApproval={pendingApproval}
       onAnswerApproval={answerApproval}
@@ -2764,6 +2769,7 @@ function AgentWindow({
   onSend,
   todos,
   pendingQuestion,
+  queuedMessages,
   onAnswerQuestion,
   pendingApproval,
   onAnswerApproval,
@@ -2788,6 +2794,7 @@ function AgentWindow({
   onSend: (content: string, mode?: AgentMode, media?: ChatMediaItem[], extra?: Record<string, unknown>) => void
   todos: TodoItem[]
   pendingQuestion: PendingQuestion | null
+  queuedMessages?: number
   onAnswerQuestion: (answers: string[]) => void
   pendingApproval: PendingApproval | null
   onAnswerApproval: (decision: PermissionDecision) => void
@@ -3344,7 +3351,7 @@ function AgentWindow({
       {statusEvent?.event === 'session_sync' && <SessionSyncNotice key={statusEvent.at} />}
       {taskProgress && taskProgress.length > 0 ? <TaskProgressLine tasks={taskProgress} /> : null}
       <GoalIntakeProgress />
-      {pendingQuestion ? <QuestionCard question={pendingQuestion} onSubmit={onAnswerQuestion} /> : null}
+      {pendingQuestion ? <QuestionCard question={pendingQuestion} queuedMessages={queuedMessages ?? 0} onSubmit={onAnswerQuestion} /> : null}
       {pendingApproval ? <ApprovalCard approval={pendingApproval} onSubmit={onAnswerApproval} /> : null}
       <Composer
         connected={connected}
@@ -3447,7 +3454,7 @@ function GoalIntakeProgress() {
   )
 }
 
-function QuestionCard({ question, onSubmit }: { question: PendingQuestion; onSubmit: (answers: string[]) => void }) {
+function QuestionCard({ question, queuedMessages = 0, onSubmit }: { question: PendingQuestion; queuedMessages?: number; onSubmit: (answers: string[]) => void }) {
   const { t } = useTranslation()
   // Touch devices have no hover: an option that carries a description shows it
   // on the first tap and selects on the second.
@@ -3501,7 +3508,12 @@ function QuestionCard({ question, onSubmit }: { question: PendingQuestion; onSub
     >
       <div className="mb-2 flex shrink-0 items-center gap-2 text-xs font-medium text-muted-foreground">
         <HelpCircle className="size-3.5" />
-        {t('agent.question.title')}
+        <span>{t('agent.question.title')}</span>
+        <span data-question-state="" className="ml-auto text-[11px] font-normal">
+          {queuedMessages > 0
+            ? `${t('agent.question.waiting')} · ${t('agent.question.queued', { count: queuedMessages })}`
+            : t('agent.question.waiting')}
+        </span>
       </div>
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain pr-1">
         {question.questions.map((q, qi) => {

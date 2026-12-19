@@ -294,6 +294,8 @@
       "custom": "Other",
       "record": "Question",
       "awaiting": "Waiting for your answer…",
+      "waiting": "Waiting for answer",
+      "queued": "{{count}} queued",
       "unanswered": "No answer"
     },
     "approval": {
@@ -1942,6 +1944,7 @@
       "gate_report_stale": "{{asset}} does not match the branch head: report {{expected}}, head {{actual}}",
       "gate_report_invalid": "{{asset}} is not a qualifying gate report (commit missing or malformed)",
       "rework_limit": "Rework limit reached ({{rework}}/{{limit}}); redispatch or end the flow",
+      "turn_failed": "Last turn failed ({{category}}); redispatch or reassign",
       "stalled": "Stalled: {{assignee}} has produced nothing within its lease; {{remaining}} more resumes left",
       "gate_report_missing_field": "{{asset}} gate report is missing {{missing}}"
     },
@@ -2294,7 +2297,8 @@
       "failed": "Failed",
       "skipped": "Skipped",
       "blocked": "Blocked",
-      "verifying": "Verifying"
+      "verifying": "Verifying",
+      "stalled": "Stalled"
     },
     "task": {
       "title": "Task",
@@ -2313,6 +2317,7 @@
       "readyHint": "Waiting for you",
       "inProgress": "In progress",
       "completed": "Completed",
+      "lastActivity": "Last activity",
       "ack": "Acknowledge",
       "ackHint": "Acknowledge the task and start working",
       "ackWrongState": "Only an assigned task can be acknowledged",

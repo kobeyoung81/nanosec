@@ -58,33 +58,38 @@ func (server *Server) handleAgentSessions(w http.ResponseWriter, r *http.Request
 	}
 
 	type sessionMeta struct {
-		ID           string `json:"id"`
-		AgentID      string `json:"agent_id"`
-		AccountID    string `json:"account_id"`
-		Channel      string `json:"channel"`
-		ChatID       string `json:"chat_id"`
-		Status       string `json:"status"`
-		Title        string `json:"title"`
-		MessageCount int    `json:"message_count"`
-		TurnRunning  bool   `json:"turn_running"`
-		CreatedAt    string `json:"created_at"`
-		UpdatedAt    string `json:"updated_at"`
+		ID             string `json:"id"`
+		AgentID        string `json:"agent_id"`
+		AccountID      string `json:"account_id"`
+		Channel        string `json:"channel"`
+		ChatID         string `json:"chat_id"`
+		Status         string `json:"status"`
+		Title          string `json:"title"`
+		MessageCount   int    `json:"message_count"`
+		TurnRunning    bool   `json:"turn_running"`
+		AwaitingAnswer bool   `json:"awaiting_answer"`
+		QueuedMessages int    `json:"queued_messages"`
+		CreatedAt      string `json:"created_at"`
+		UpdatedAt      string `json:"updated_at"`
 	}
 
 	result := make([]sessionMeta, 0, len(sessions))
 	for _, session := range sessions {
+		awaiting, queued := metaQuestionState(session.Meta)
 		result = append(result, sessionMeta{
-			ID:           session.ID,
-			AgentID:      session.AgentID,
-			AccountID:    session.AccountID,
-			Channel:      session.Channel,
-			ChatID:       session.ChatID,
-			Status:       session.Status,
-			Title:        session.Title,
-			MessageCount: session.MessageCount,
-			TurnRunning:  turnRunning(session.TurnRunning, session.TurnUpdatedAt),
-			CreatedAt:    session.CreatedAt.UTC().Format("2006-01-02T15:04:05Z"),
-			UpdatedAt:    session.UpdatedAt.UTC().Format("2006-01-02T15:04:05Z"),
+			ID:             session.ID,
+			AgentID:        session.AgentID,
+			AccountID:      session.AccountID,
+			Channel:        session.Channel,
+			ChatID:         session.ChatID,
+			Status:         session.Status,
+			Title:          session.Title,
+			MessageCount:   session.MessageCount,
+			TurnRunning:    turnRunning(session.TurnRunning, session.TurnUpdatedAt),
+			AwaitingAnswer: awaiting,
+			QueuedMessages: queued,
+			CreatedAt:      session.CreatedAt.UTC().Format("2006-01-02T15:04:05Z"),
+			UpdatedAt:      session.UpdatedAt.UTC().Format("2006-01-02T15:04:05Z"),
 		})
 	}
 

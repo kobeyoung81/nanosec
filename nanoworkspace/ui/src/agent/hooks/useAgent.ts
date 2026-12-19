@@ -98,6 +98,8 @@ export type LoadedSegment = {
   todos?: TodoItem[]
   pendingQuestion?: PendingQuestion | null
   pendingApproval?: PendingApproval | null
+  /** Messages held behind the pending question (`_question_queue` length). */
+  queuedMessages?: number
   /** Validator of this read, replayed when the segment is read again. */
   etag?: string
   /** True when the server answered 304: the caller's copy is already current. */
@@ -301,6 +303,7 @@ export function useAgent(
   const [todos, setTodos] = useState<TodoItem[]>([])
   const [pendingQuestion, setPendingQuestion] = useState<PendingQuestion | null>(null)
   const [pendingApproval, setPendingApproval] = useState<PendingApproval | null>(null)
+  const [queuedMessages, setQueuedMessages] = useState(0)
   // When the question chunk set the pending prompt. A head read can lag the
   // chunk by one snapshot interval, and letting the older read win made the
   // card disappear right after it appeared (the user then answered in the
@@ -444,6 +447,7 @@ export function useAgent(
     setTodos([])
     setPendingQuestion(null)
     setPendingApproval(null)
+    setQueuedMessages(0)
     setContextUsage(readStoredContextUsage(agentId))
     setServerMode(null)
   }
@@ -541,6 +545,7 @@ export function useAgent(
         return segment.pendingQuestion ?? null
       })
       setPendingApproval(segment.pendingApproval ?? null)
+      setQueuedMessages(segment.queuedMessages ?? 0)
       // The head segment is the conversation's own record of what mode it is in.
       setServerMode(segment.mode ?? null)
       // Read before the update runs: the updater may execute after the ref has
@@ -746,6 +751,7 @@ export function useAgent(
               // otherwise the card keeps asking and every answer is a no-op.
               pendingQuestionAtRef.current = 0
               setPendingQuestion(null)
+              setQueuedMessages(0)
               return
             }
             if (payload.event === 'approval_expired') {
@@ -770,6 +776,7 @@ export function useAgent(
           try {
             pendingQuestionAtRef.current = Date.now()
             setPendingQuestion(JSON.parse(event.content) as PendingQuestion)
+            setQueuedMessages(0)
           } catch {
             // malformed question chunk — ignore
           }
@@ -866,6 +873,7 @@ export function useAgent(
               setTodos(meta.todos ?? [])
               setPendingQuestion(meta.pendingQuestion)
               setPendingApproval(meta.pendingApproval)
+              setQueuedMessages(meta.queuedMessages ?? 0)
               // A fresh conversation is named and recorded by its first turn, so
               // this is where a brand-new one learns the mode it just ran in.
               setServerMode(conversationModeOf(meta.sessionAgent))
@@ -1444,6 +1452,7 @@ export function useAgent(
     todos,
     pendingQuestion,
     pendingApproval,
+    queuedMessages,
     contextUsage,
     // What the conversation itself last ran in; the pane combines it with its own
     // pick and the agent's default (lib/agentMode).

@@ -14,6 +14,8 @@ export type SessionMetaSnapshot = {
   todos?: TodoItem[]
   pendingQuestion: PendingQuestion | null
   pendingApproval: PendingApproval | null
+  /** Messages held behind the pending question (`_question_queue` length). */
+  queuedMessages: number
   turnRunning: boolean
   /** A compaction is in flight (see `_compacting`): the transcript's own divider
    * is only written to the row when the summary is in, so a reload mid-command
@@ -43,6 +45,7 @@ export function parseSessionMeta(meta?: string): Omit<SessionMetaSnapshot, 'turn
     todos: undefined,
     pendingQuestion: null,
     pendingApproval: null,
+    queuedMessages: 0,
     compacting: false,
     previousSessionId: undefined,
   }
@@ -89,6 +92,16 @@ export function parseSessionMeta(meta?: string): Omit<SessionMetaSnapshot, 'turn
       // ignore malformed approval
     }
   }
+  if (fields._question_queue) {
+    try {
+      const queue = JSON.parse(fields._question_queue) as unknown
+      if (Array.isArray(queue)) {
+        parsed.queuedMessages = queue.length
+      }
+    } catch {
+      // ignore malformed queue
+    }
+  }
   return parsed
 }
 
@@ -120,7 +133,7 @@ export function storedSessionID(conv: {
 export async function loadSessionMeta(sessionId: string): Promise<SessionMetaSnapshot> {
   if (!isStoredSessionID(sessionId)) {
     // Asking the server about a local placeholder would 404 on every new tab.
-    return { pendingQuestion: null, pendingApproval: null, turnRunning: false, compacting: false }
+    return { pendingQuestion: null, pendingApproval: null, queuedMessages: 0, turnRunning: false, compacting: false }
   }
   const detail = await readAgentSessionMeta(sessionId)
   return { ...parseSessionMeta(detail.meta), turnRunning: detail.turn_running ?? false }

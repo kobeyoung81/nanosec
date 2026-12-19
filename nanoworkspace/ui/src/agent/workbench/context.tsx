@@ -141,6 +141,8 @@ export type ChatWorkbench = {
   todos: TodoItem[]
   pendingQuestion: PendingQuestion | null
   pendingApproval: PendingApproval | null
+  /** Messages queued behind the pending question, from `_question_queue`. */
+  queuedMessages: number
   contextUsage: ContextUsage | null
   answerQuestion: (answers: string[]) => void
   answerApproval: (decision: PermissionDecision) => void

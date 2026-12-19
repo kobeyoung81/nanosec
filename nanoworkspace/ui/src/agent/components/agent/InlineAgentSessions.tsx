@@ -90,6 +90,22 @@ export function InlineAgentSessions({
               <span className="min-w-0 flex-1 truncate">
                 {session.title || t('agent.newConversation')}
               </span>
+              {session.awaiting_answer ? (
+                <span
+                  data-session-waiting=""
+                  className="shrink-0 text-[11px] text-muted-foreground"
+                >
+                  {t('agent.question.waiting')}
+                </span>
+              ) : null}
+              {(session.queued_messages ?? 0) > 0 ? (
+                <span
+                  data-session-queued=""
+                  className="shrink-0 text-[11px] text-muted-foreground"
+                >
+                  {t('agent.question.queued', { count: session.queued_messages })}
+                </span>
+              ) : null}
               <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
                 {new Date(session.updated_at).toLocaleDateString(language)}
               </span>

@@ -694,6 +694,16 @@ with `source: cron`, so it starts a real turn in a conversation of its own; beca
 user is present, the `question` tool refuses instead of blocking, and the run's mode
 comes from the task, then the agent, then the platform default (`build`).
 
+**Conversation commands** (sent as an ordinary message in a conversation):
+
+- `/stop` stops the running turn in this conversation and **discards the messages
+  queued behind it**: while a question is pending, later messages are held in the
+  session queue, and `/stop` clears that queue — they never become turns of their
+  own (the same happens when the stopped turn was in flight).
+- `/new` archives the current session segment and starts a new one.
+- `/compact` forces context compaction now (memory flush, summary of the oldest
+  turns) and replies without running the model loop.
+
 ### 3.6 Provisioning service (`nanoprovisioner`)
 
 **Purpose**: turn "this user needs a container" into a running container, and keep it

@@ -82,16 +82,44 @@ func formatAttentionTime(t time.Time) string {
 	return t.UTC().Format(time.RFC3339Nano)
 }
 
+// metaQuestionState reads the answer-wait state from a stored meta blob:
+// awaiting_answer is whether a pending question is recorded, queued_messages is
+// the length of the JSON array in _question_queue (a malformed value counts as
+// 0, never an error).
+func metaQuestionState(meta string) (awaiting bool, queued int) {
+	fields := metaFields(meta)
+	if fields == nil {
+		return false, 0
+	}
+	awaiting = fields["_pending_question"] != ""
+	if raw := fields["_question_queue"]; raw != "" {
+		var queue []json.RawMessage
+		if json.Unmarshal([]byte(raw), &queue) == nil {
+			queued = len(queue)
+		}
+	}
+	return awaiting, queued
+}
+
+// metaFields decodes the blob map; nil means absent or malformed.
+func metaFields(meta string) map[string]string {
+	if meta == "" {
+		return nil
+	}
+	var fields map[string]string
+	if json.Unmarshal([]byte(meta), &fields) != nil {
+		return nil
+	}
+	return fields
+}
+
 // metaHasPending reports whether a stored meta blob carries an unanswered
 // question or approval. The blob maps keys to JSON-encoded strings, and an empty
 // string is what the agent writes when a prompt is resolved; a missing key or a
 // malformed blob simply has none.
 func metaHasPending(meta string) bool {
-	if meta == "" {
-		return false
-	}
-	var fields map[string]string
-	if json.Unmarshal([]byte(meta), &fields) != nil {
+	fields := metaFields(meta)
+	if fields == nil {
 		return false
 	}
 	return fields["_pending_question"] != "" || fields["_pending_approval"] != ""

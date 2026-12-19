@@ -63,24 +63,23 @@ func (s *Service) Redispatch(ctx context.Context, orgID, taskID, actor string) (
 	}
 	next := agents[t.DispatchAttempts%len(agents)]
 	attempt := t.DispatchAttempts + 1
-
-	// Deliver first, then move the task: the other order leaves a task that looks
-	// dispatched with no message behind it, and then nobody ever knows. The cost
-	// is a duplicate note under a race, and the message id is the same, so the
-	// bus can drop the copy.
 	if s.Bus == nil {
 		s.noteDispatchFailure(ctx, taskID, t.Seq, ErrDispatchFailed)
 		return nil, ErrDispatchFailed
 	}
 	msg := s.buildTaskMessage(wf, t, def, renderRedispatchNote(wf, t, def, attempt), attempt, s.Now())
 	msg.AgentID = next
-	if perr := s.Bus.PostInbound(ctx, msg); perr != nil {
-		s.noteDispatchFailure(ctx, taskID, t.Seq, perr)
-		return nil, ErrDispatchFailed
-	}
+
+	// Bind the task before posting: an online agent may report started as soon as
+	// the message arrives, and that report has to find the new dispatch round.
+	prev := cloneTaskSnapshot(t)
 	if _, err := s.Store.Reassign(taskID, PrincipalAgent+next, s.ackLease(), msg.MessageID); err != nil {
 		slog.Warn("redispatch raced", "task", taskID)
 		return nil, fmt.Errorf("%w: %v", ErrConflict, err)
+	}
+	if perr := s.Bus.PostInbound(ctx, msg); perr != nil {
+		s.revertDispatch(taskID, msg.MessageID, PrincipalAgent+next, prev, perr, s.Now(), false)
+		return nil, ErrDispatchFailed
 	}
 	if _, err := s.emit(ctx, wf.OrgID, wf, "task.redispatched", t.Key, "", "manual", actor); err != nil {
 		return nil, err

@@ -129,10 +129,9 @@ func (s *Service) SurfaceTaskReassign(ctx context.Context, agentID, orgID, taskI
 		renderTaskBrief(wf, t, def, wfSpec, s.upstreamSummaries(ctx, wf, def), s.roleManual(ctx, orgID, wf.BUID, seat)),
 		attempt, now)
 	msg.AgentID = target
-	if perr := s.Bus.PostInbound(ctx, msg); perr != nil {
-		s.noteDispatchFailure(ctx, taskID, t.Seq, ErrDispatchFailed)
-		return nil, ErrDispatchFailed
-	}
+	// Move the task before posting: an online agent may report started the instant
+	// the reassignment message arrives, and that report needs the new seat.
+	prev := cloneTaskSnapshot(t)
 	lease := now.Add(s.ackLease())
 	if err := s.Store.UpdateTask(taskID, t.State, t.Seq, func(cur *store.Task) {
 		cur.Seat = seat
@@ -159,6 +158,10 @@ func (s *Service) SurfaceTaskReassign(ctx context.Context, agentID, orgID, taskI
 			return nil, ErrNotFound
 		}
 		return nil, err
+	}
+	if perr := s.Bus.PostInbound(ctx, msg); perr != nil {
+		s.revertDispatch(taskID, msg.MessageID, PrincipalAgent+target, prev, ErrDispatchFailed, s.Now(), false)
+		return nil, ErrDispatchFailed
 	}
 	if _, err := s.emit(ctx, orgID, wf, "task.assigned", t.Key, "", "reassign", actor); err != nil {
 		return nil, err

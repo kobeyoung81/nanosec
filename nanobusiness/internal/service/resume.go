@@ -61,13 +61,16 @@ func (s *Service) ResumeStalled(ctx context.Context, orgID, taskID, actor string
 	}
 	msg := s.buildResumeMessage(wf, t, def, renderResumeNote(wf, t, def, attempt), attempt, s.Now())
 	msg.AgentID = strings.TrimPrefix(t.Assignee, PrincipalAgent)
-	if perr := s.Bus.PostInbound(ctx, msg); perr != nil {
-		s.noteDispatchFailure(ctx, taskID, t.Seq, perr)
-		return nil, ErrDispatchFailed
-	}
+	// Move the task before posting: an online agent may report started the instant
+	// the continue note arrives, and that report needs the fresh dispatch round.
+	prev := cloneTaskSnapshot(t)
 	if _, err := s.Store.ResumeStalled(taskID, s.workLease(), msg.MessageID); err != nil {
 		slog.Warn("resume raced", "task", taskID)
 		return nil, fmt.Errorf("%w: %v", ErrConflict, err)
+	}
+	if perr := s.Bus.PostInbound(ctx, msg); perr != nil {
+		s.revertDispatch(taskID, msg.MessageID, t.Assignee, prev, perr, s.Now(), false)
+		return nil, ErrDispatchFailed
 	}
 	if _, err := s.emit(ctx, wf.OrgID, wf, "task.resumed", t.Key, "", "stalled", actor); err != nil {
 		return nil, err

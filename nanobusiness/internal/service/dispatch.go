@@ -85,48 +85,34 @@ func (s *Service) maybeDispatch(ctx context.Context, wf *store.Workflow, key str
 	// agents bound to a role, the second never received anything.
 	agentID := agents[int(task.Seq)%len(agents)]
 	attempt := task.DispatchAttempts + 1
+	now := s.Now()
 	msg := s.buildTaskMessage(wf, task, def,
 		renderTaskBrief(wf, task, def, wfSpec, s.upstreamSummaries(ctx, wf, def), s.roleManual(ctx, wf.OrgID, wf.BUID, role)),
-		attempt, s.Now())
+		attempt, now)
 	msg.AgentID = agentID
-	now := s.Now()
-	perr := s.Bus.PostInbound(ctx, msg)
-	err = s.Store.UpdateTask(task.ID, store.TaskReady, task.Seq, func(cur *store.Task) {
-		cur.UpdatedAt = now
-		if perr == nil {
-			cur.DispatchedAt = &now
-			cur.DispatchError = ""
-			// Only a delivery counts as a dispatch: a bus outage must not eat the
-			// seat's budget for reaching the agent.
-			cur.DispatchAttempts++
-			cur.DispatchFailures = 0
-			if r := lastRound(cur); r != nil {
-				r.DispatchedAt = &now
-			}
-			return
-		}
-		cur.DispatchError = perr.Error()
-		cur.DispatchFailures++
-	})
-	if err != nil {
+
+	// Assign before posting: an online agent may report "started" the instant the
+	// bus delivers the message, and the report must find the state, assignee and
+	// dispatch id already written. A failed post rolls the assignment back below.
+	prev := cloneTaskSnapshot(task)
+	assigned, aerr := s.Store.Assign(task.ID, PrincipalAgent+agentID, s.ackLease(), msg.MessageID)
+	if aerr != nil {
+		// Somebody moved the task between the read and the assignment; the next
+		// sweep sees the new state and does the right thing.
 		return
 	}
-	if perr != nil {
+	if perr := s.Bus.PostInbound(ctx, msg); perr != nil {
+		s.revertDispatch(task.ID, msg.MessageID, assigned.Assignee, prev, perr, s.Now(), true)
 		if _, e := s.emit(ctx, wf.OrgID, wf, "task.dispatch_failed", key, "", "dispatch", "engine"); e != nil {
 			return
 		}
 		return
 	}
-	if _, e := s.emit(ctx, wf.OrgID, wf, "task.dispatched", key, "", "dispatch", "engine"); e != nil {
-		return
-	}
 	// Delivery is assignment: the seat already decided who works this task, so
 	// the engine writes the owner and starts the receipt clock. The assignee
 	// acknowledges next; nobody has to compete for it.
-	assigned, aerr := s.Store.Assign(task.ID, PrincipalAgent+agentID, s.ackLease(), msg.MessageID)
-	if aerr != nil {
-		// Somebody moved the task between the post and the assignment; the next
-		// sweep sees the new state and does the right thing.
+	s.recordDelivered(task.ID, msg.MessageID, now)
+	if _, e := s.emit(ctx, wf.OrgID, wf, "task.dispatched", key, "", "dispatch", "engine"); e != nil {
 		return
 	}
 	if _, e := s.emit(ctx, wf.OrgID, wf, "task.assigned", key, "", assigned.Assignee, "engine"); e != nil {

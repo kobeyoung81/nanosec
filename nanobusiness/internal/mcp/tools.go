@@ -142,7 +142,7 @@ func Tools() []Tool {
 				"task_id": str, "outcome": str, "assets": map[string]any{"type": "array", "items": str},
 				"comment": str, "idempotency_key": str,
 			}, "task_id", "outcome")},
-		{Name: "todo_list", Description: "List one unit's backlog: view=default|pending|transferred|triage, optional state/q/priority/sort/archived/page/limit",
+		{Name: "todo_list", Description: "List one unit's backlog: view=default|pending|transferred|triage, optional state/q/priority/sort/archived/page/limit; with view=default and no state, archived, done and reviewed items are omitted (state=done or state=reviewed reads them back)",
 			InputSchema: obj(map[string]any{
 				"bu_id": str, "view": str, "state": str, "q": str, "archived": str,
 				"priority": str, "sort": str,

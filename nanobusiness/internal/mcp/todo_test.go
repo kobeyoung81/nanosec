@@ -120,3 +120,18 @@ func TestTodoList_PriorityArgument(t *testing.T) {
 		t.Fatalf("valid priority/sort: text=%q isErr=%v", text, isErr)
 	}
 }
+
+// AC-18: state=reviewed is accepted by todo_list and reaches the service (no
+// bad_parameter refusal); with no storage the service's own answer comes back.
+func TestTodoList_StateReviewedAccepted(t *testing.T) {
+	h := Handler(&service.Service{})
+	for _, state := range []string{"done", "reviewed"} {
+		text, isErr := callTodoTool(t, h, "todo_list", map[string]any{"bu_id": "bu1", "state": state}, "u:a")
+		if !isErr || !strings.Contains(text, "storage_unavailable") {
+			t.Fatalf("state=%s: isErr=%v text=%q", state, isErr, text)
+		}
+		if strings.Contains(text, "bad_parameter") {
+			t.Fatalf("state=%s was refused as a parameter: %q", state, text)
+		}
+	}
+}

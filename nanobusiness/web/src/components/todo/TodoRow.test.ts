@@ -7,6 +7,7 @@ const source = readFileSync(fileURLToPath(new URL('./TodoRow.tsx', import.meta.u
 describe('todo row card', () => {
   it('card stacks short info, title and problem on full lines with a compact updated stamp', () => {
     expect(source).toContain('flex w-full flex-col')
+    expect(source).toContain('data-todo-row=""')
     expect(source).toContain('data-todo-short')
     expect(source).toContain('data-todo-updated')
     expect(source).toContain('data-todo-title')

@@ -19,7 +19,7 @@ const TONE_CLASS: Record<string, string> = {
 export function TodoRow({ todo, onOpen, t }: Props) {
   const pendingHere = todo.transfer?.state === 'pending'
   return (
-    <li className="border-b border-border last:border-0">
+    <li data-todo-row="" className="border-b border-border last:border-0">
       <button
         type="button"
         onClick={() => onOpen(todo)}

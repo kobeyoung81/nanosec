@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -771,5 +772,515 @@ func TestTodoGetByNumber_DeletedStaysTraceable(t *testing.T) {
 	}
 	if len(got.AllowedActions) != 0 {
 		t.Fatalf("a deleted row offers buttons: %v", got.AllowedActions)
+	}
+}
+
+// mutateStoredTodo edits a stored row directly, the way the fixture's seeds
+// place a todo in a state the API only reaches through several actions.
+func mutateStoredTodo(t *testing.T, f *todoFixture, id string, fn func(*store.Todo)) {
+	t.Helper()
+	f.repo.mu.Lock()
+	defer f.repo.mu.Unlock()
+	row, ok := f.repo.todos[id]
+	if !ok {
+		t.Fatalf("todo %s is not in the repo", id)
+	}
+	fn(&row)
+	f.repo.todos[id] = row
+}
+
+func seedStoredStatus(t *testing.T, f *todoFixture, title string, status todo.Status) *TodoView {
+	t.Helper()
+	v := f.create(t, "u:a", "u:a", "bu1", title)
+	mutateStoredTodo(t, f, v.ID, func(row *store.Todo) { row.Status = string(status) })
+	return v
+}
+
+func listTodos(t *testing.T, f *todoFixture, filter todo.Filter) *TodoPage {
+	t.Helper()
+	page, err := f.svc.TodoList(context.Background(), "u:a", "u:a", "bu1", filter, todo.SortDefault)
+	if err != nil {
+		t.Fatalf("TodoList(%+v): %v", filter, err)
+	}
+	return page
+}
+
+func statusCount(page *TodoPage) map[string]int {
+	out := map[string]int{}
+	for _, row := range page.Todos {
+		out[row.Status]++
+	}
+	return out
+}
+
+// AC-1/3/4/5/7: the default list returns the unfinished, unarchived rows only;
+// an explicit state is a union that replaces the hiding; state=reviewed reads
+// reviewed rows back.
+func TestTodoList_DefaultHidesFinished(t *testing.T) {
+	f := newTodoFixture(t)
+	active := []todo.Status{
+		todo.StatusTriage, todo.StatusTriaged, todo.StatusSchedulable, todo.StatusDeferred,
+		todo.StatusDeclined, todo.StatusMerged, todo.StatusDelivering,
+	}
+	for _, status := range active {
+		seedStoredStatus(t, f, "open "+string(status), status)
+	}
+	seedStoredStatus(t, f, "done a", todo.StatusDone)
+	seedStoredStatus(t, f, "done b", todo.StatusDone)
+	seedStoredStatus(t, f, "reviewed a", todo.StatusReviewed)
+	seedStoredStatus(t, f, "reviewed b", todo.StatusReviewed)
+	seedStoredStatus(t, f, "archived a", todo.StatusArchived)
+
+	page := listTodos(t, f, todo.Filter{})
+	if page.Total != int64(len(active)) || len(page.Todos) != len(active) {
+		t.Fatalf("default list total=%d rows=%d, want %d", page.Total, len(page.Todos), len(active))
+	}
+	if got := statusCount(page); got["done"] != 0 || got["reviewed"] != 0 || got["archived"] != 0 {
+		t.Fatalf("default list leaked finished rows: %v", got)
+	}
+
+	donePage := listTodos(t, f, todo.Filter{Status: []string{"done"}})
+	if donePage.Total != 2 || len(donePage.Todos) != 2 {
+		t.Fatalf("state=done total=%d rows=%d, want 2", donePage.Total, len(donePage.Todos))
+	}
+	if got := statusCount(donePage); got["done"] != 2 || len(got) != 1 {
+		t.Fatalf("state=done statuses=%v, want only done", got)
+	}
+
+	reviewedPage := listTodos(t, f, todo.Filter{Status: []string{"reviewed"}})
+	if reviewedPage.Total != 2 || len(reviewedPage.Todos) != 2 {
+		t.Fatalf("state=reviewed total=%d rows=%d, want 2", reviewedPage.Total, len(reviewedPage.Todos))
+	}
+	if got := statusCount(reviewedPage); got["reviewed"] != 2 || len(got) != 1 {
+		t.Fatalf("state=reviewed statuses=%v, want only reviewed", got)
+	}
+
+	both := listTodos(t, f, todo.Filter{Status: []string{"done", "reviewed"}})
+	if both.Total != 4 {
+		t.Fatalf("state=done,reviewed total=%d, want 4", both.Total)
+	}
+	if got := statusCount(both); got["done"] != 2 || got["reviewed"] != 2 || len(got) != 2 {
+		t.Fatalf("state=done,reviewed statuses=%v", got)
+	}
+
+	narrowed := listTodos(t, f, todo.Filter{Status: []string{"reviewed"}})
+	if narrowed.Total != 2 || statusCount(narrowed)["done"] != 0 {
+		t.Fatalf("narrowing to reviewed total=%d statuses=%v", narrowed.Total, statusCount(narrowed))
+	}
+
+	sched := listTodos(t, f, todo.Filter{Status: []string{"schedulable"}})
+	if sched.Total != 1 || statusCount(sched)["schedulable"] != 1 {
+		t.Fatalf("state=schedulable total=%d statuses=%v", sched.Total, statusCount(sched))
+	}
+	mixed := listTodos(t, f, todo.Filter{Status: []string{"schedulable", "done"}})
+	if mixed.Total != 3 {
+		t.Fatalf("state=schedulable,done total=%d, want 3", mixed.Total)
+	}
+	if got := statusCount(mixed); got["schedulable"] != 1 || got["done"] != 2 || len(got) != 2 {
+		t.Fatalf("state=schedulable,done statuses=%v", got)
+	}
+
+	back := listTodos(t, f, todo.Filter{})
+	if back.Total != int64(len(active)) {
+		t.Fatalf("clearing the state must restore the default list, total=%d", back.Total)
+	}
+}
+
+// AC-2: paging counts the default list's rows, so 60 open + 10 done + 5
+// reviewed pages out as 50 / 10 / 0 with total 60 throughout.
+func TestTodoList_DefaultHidePagination(t *testing.T) {
+	f := newTodoFixture(t)
+	for i := 0; i < 60; i++ {
+		seedStoredStatus(t, f, fmt.Sprintf("open %02d", i), todo.StatusTriage)
+	}
+	for i := 0; i < 10; i++ {
+		seedStoredStatus(t, f, fmt.Sprintf("done %02d", i), todo.StatusDone)
+	}
+	for i := 0; i < 5; i++ {
+		seedStoredStatus(t, f, fmt.Sprintf("reviewed %02d", i), todo.StatusReviewed)
+	}
+	first := listTodos(t, f, todo.Filter{Page: 1})
+	second := listTodos(t, f, todo.Filter{Page: 2})
+	third := listTodos(t, f, todo.Filter{Page: 3})
+	if first.Total != 60 || second.Total != 60 || third.Total != 60 {
+		t.Fatalf("totals = %d/%d/%d, want 60", first.Total, second.Total, third.Total)
+	}
+	if len(first.Todos) != 50 || len(second.Todos) != 10 || len(third.Todos) != 0 {
+		t.Fatalf("rows = %d/%d/%d, want 50/10/0", len(first.Todos), len(second.Todos), len(third.Todos))
+	}
+	for _, row := range append(append([]TodoView{}, first.Todos...), second.Todos...) {
+		if row.Status == string(todo.StatusDone) || row.Status == string(todo.StatusReviewed) {
+			t.Fatalf("pagination leaked %s", row.Status)
+		}
+	}
+}
+
+// AC-8: a keyword and a priority keep finished rows hidden until a state names
+// them, and every total equals the rows returned.
+func TestTodoList_DefaultHideWithKeywordAndPriority(t *testing.T) {
+	f := newTodoFixture(t)
+	open, err := f.svc.TodoCreate(context.Background(), "u:a", "u:a", "bu1", TodoInput{
+		Title: "示例甲 可排期", Problem: "p", Priority: "P1",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mutateStoredTodo(t, f, open.ID, func(row *store.Todo) { row.Status = string(todo.StatusSchedulable) })
+	done, err := f.svc.TodoCreate(context.Background(), "u:a", "u:a", "bu1", TodoInput{
+		Title: "示例甲 已完成", Problem: "p", Priority: "P1",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mutateStoredTodo(t, f, done.ID, func(row *store.Todo) { row.Status = string(todo.StatusDone) })
+
+	page := listTodos(t, f, todo.Filter{Keyword: "示例甲", Priority: []string{"P1"}})
+	if page.Total != 1 || len(page.Todos) != 1 || page.Todos[0].ID != open.ID {
+		t.Fatalf("keyword+priority list total=%d rows=%v, want only %s", page.Total, page.Todos, open.ID)
+	}
+	withDone := listTodos(t, f, todo.Filter{Keyword: "示例甲", Priority: []string{"P1"}, Status: []string{"done"}})
+	if withDone.Total != 1 || len(withDone.Todos) != 1 || withDone.Todos[0].ID != done.ID {
+		t.Fatalf("state=done with keyword total=%d rows=%v, want only %s", withDone.Total, withDone.Todos, done.ID)
+	}
+}
+
+// AC-9: the Mongo builder and todo.Match agree on every archive/state pair.
+func TestTodoList_ArchivedAndStatusIntersect(t *testing.T) {
+	f := newTodoFixture(t)
+	archived := seedStoredStatus(t, f, "archived", todo.StatusArchived)
+	done := seedStoredStatus(t, f, "done", todo.StatusDone)
+	open := seedStoredStatus(t, f, "open", todo.StatusSchedulable)
+
+	cases := []struct {
+		name   string
+		filter todo.Filter
+		want   []string
+	}{
+		{"exclude plus done", todo.Filter{Status: []string{"done"}}, []string{done.ID}},
+		{"only with empty state", todo.Filter{Archived: todo.ArchivedOnly}, []string{archived.ID}},
+		{"only plus done is empty", todo.Filter{Archived: todo.ArchivedOnly, Status: []string{"done"}}, nil},
+		{"include with empty state", todo.Filter{Archived: todo.ArchivedInclude}, []string{archived.ID, done.ID, open.ID}},
+		{"only plus archived", todo.Filter{Archived: todo.ArchivedOnly, Status: []string{"archived"}}, []string{archived.ID}},
+		{"include plus done", todo.Filter{Archived: todo.ArchivedInclude, Status: []string{"done"}}, []string{done.ID}},
+	}
+	for _, tc := range cases {
+		page, err := f.svc.TodoList(context.Background(), "u:a", "u:a", "bu1", tc.filter, todo.SortDefault)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		if page.Total != int64(len(tc.want)) || len(page.Todos) != len(tc.want) {
+			t.Fatalf("%s: total=%d rows=%d, want %d", tc.name, page.Total, len(page.Todos), len(tc.want))
+		}
+		got := map[string]bool{}
+		for _, row := range page.Todos {
+			got[row.ID] = true
+		}
+		for _, id := range tc.want {
+			if !got[id] {
+				t.Fatalf("%s: missing %s", tc.name, id)
+			}
+		}
+		rows, err := f.repo.All(context.Background(), map[string]any{"org_id": "u:a"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		pure := 0
+		unitFilter := tc.filter
+		unitFilter.OrgID, unitFilter.BUID = "u:a", "bu1"
+		for _, row := range rows {
+			if todo.Match(todoItem(row), unitFilter) {
+				pure++
+			}
+		}
+		if int64(pure) != page.Total {
+			t.Fatalf("%s: todo.Match counts %d, the list counts %d", tc.name, pure, page.Total)
+		}
+	}
+}
+
+// AC-10/12: the tally is still the visible full set; archived=include/state
+// empty is the same list, and the default filter hides the finished rows.
+func TestTodoStats_StillFullAndEqualsArchivedIncludeList(t *testing.T) {
+	f := newTodoFixture(t)
+	active := []todo.Status{
+		todo.StatusTriage, todo.StatusTriaged, todo.StatusSchedulable,
+		todo.StatusDeferred, todo.StatusDeclined, todo.StatusMerged,
+	}
+	for _, status := range active {
+		seedStoredStatus(t, f, "open "+string(status), status)
+	}
+	seedStoredStatus(t, f, "done a", todo.StatusDone)
+	seedStoredStatus(t, f, "done b", todo.StatusDone)
+	seedStoredStatus(t, f, "reviewed a", todo.StatusReviewed)
+	seedStoredStatus(t, f, "reviewed b", todo.StatusReviewed)
+	seedStoredStatus(t, f, "archived", todo.StatusArchived)
+
+	stats, err := f.svc.TodoStats(context.Background(), "u:a", "u:a", "bu1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stats.Total != 11 || stats.Archived != 1 || stats.ByStatus["done"] != 2 || stats.ByStatus["reviewed"] != 2 || stats.ByStatus["archived"] != 1 {
+		t.Fatalf("stats = total %d archived %d by_status %v", stats.Total, stats.Archived, stats.ByStatus)
+	}
+	sum := 0
+	for _, n := range stats.ByStatus {
+		sum += n
+	}
+	if sum != stats.Total {
+		t.Fatalf("by_status sums to %d, total is %d", sum, stats.Total)
+	}
+
+	full := listTodos(t, f, todo.Filter{Archived: todo.ArchivedInclude})
+	if full.Total != int64(stats.Total) || len(full.Todos) != stats.Total {
+		t.Fatalf("stats.total=%d, archived=include list total=%d rows=%d", stats.Total, full.Total, len(full.Todos))
+	}
+	if got := statusCount(full); got["archived"] != 1 || got["done"] != 2 || got["reviewed"] != 2 {
+		t.Fatalf("archived=include statuses=%v", got)
+	}
+	if def := listTodos(t, f, todo.Filter{}); def.Total != 6 {
+		t.Fatalf("default list total=%d, want 6", def.Total)
+	}
+
+	seedStoredStatus(t, f, "delivering", todo.StatusDelivering)
+	stats, err = f.svc.TodoStats(context.Background(), "u:a", "u:a", "bu1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stats.Total != 12 {
+		t.Fatalf("stats.total with delivering=%d, want 12", stats.Total)
+	}
+	sum = 0
+	for _, n := range stats.ByStatus {
+		sum += n
+	}
+	if sum != stats.Total {
+		t.Fatalf("by_status sums to %d, total is %d", sum, stats.Total)
+	}
+}
+
+// AC-13: closing moves the row to done: out of the default list, back under
+// state=done.
+func TestTodoList_CloseLeavesDefaultAndShowsUnderDone(t *testing.T) {
+	f := newTodoFixture(t)
+	keep := f.create(t, "u:a", "u:a", "bu1", "keep me")
+	closing := f.create(t, "u:a", "u:a", "bu1", "close me")
+	f.act(t, "u:a", closing.ID, todo.ActionTriage, TodoActionInput{})
+	closed := f.act(t, "u:a", closing.ID, todo.ActionClose, TodoActionInput{Reason: "shipped"})
+	if closed.Status != string(todo.StatusDone) {
+		t.Fatalf("close status=%s, want done", closed.Status)
+	}
+	def := listTodos(t, f, todo.Filter{})
+	if def.Total != 1 || len(def.Todos) != 1 || def.Todos[0].ID != keep.ID {
+		t.Fatalf("default list total=%d rows=%v, want only %s", def.Total, def.Todos, keep.ID)
+	}
+	done := listTodos(t, f, todo.Filter{Status: []string{"done"}})
+	if done.Total != 1 || len(done.Todos) != 1 || done.Todos[0].ID != closing.ID {
+		t.Fatalf("state=done total=%d rows=%v, want only %s", done.Total, done.Todos, closing.ID)
+	}
+}
+
+// AC-14: done -> review -> archive keeps the states it always had, only the
+// list it appears in changes.
+func TestTodoList_ReviewArchiveFlowUnchanged(t *testing.T) {
+	f := newTodoFixture(t)
+	c := f.create(t, "u:a", "u:a", "bu1", "flow")
+	f.act(t, "u:a", c.ID, todo.ActionTriage, TodoActionInput{})
+	f.act(t, "u:a", c.ID, todo.ActionSchedule, TodoActionInput{})
+	if view := f.act(t, "u:a", c.ID, todo.ActionClose, TodoActionInput{Reason: "shipped"}); view.Status != string(todo.StatusDone) {
+		t.Fatalf("close status=%s", view.Status)
+	}
+	if def := listTodos(t, f, todo.Filter{}); def.Total != 0 {
+		t.Fatalf("default list total=%d after close, want 0", def.Total)
+	}
+	if done := listTodos(t, f, todo.Filter{Status: []string{"done"}}); done.Total != 1 {
+		t.Fatalf("state=done total=%d, want 1", done.Total)
+	}
+
+	if view := f.act(t, "u:a", c.ID, todo.ActionReview, TodoActionInput{}); view.Status != string(todo.StatusReviewed) {
+		t.Fatalf("review status=%s", view.Status)
+	}
+	if done := listTodos(t, f, todo.Filter{Status: []string{"done"}}); done.Total != 0 {
+		t.Fatalf("state=done total=%d after review, want 0", done.Total)
+	}
+	if reviewed := listTodos(t, f, todo.Filter{Status: []string{"reviewed"}}); reviewed.Total != 1 {
+		t.Fatalf("state=reviewed total=%d, want 1", reviewed.Total)
+	}
+
+	if view := f.act(t, "u:a", c.ID, todo.ActionArchive, TodoActionInput{}); view.Status != string(todo.StatusArchived) {
+		t.Fatalf("archive status=%s", view.Status)
+	}
+	if reviewed := listTodos(t, f, todo.Filter{Status: []string{"reviewed"}}); reviewed.Total != 0 {
+		t.Fatalf("state=reviewed total=%d after archive, want 0", reviewed.Total)
+	}
+	if only := listTodos(t, f, todo.Filter{Archived: todo.ArchivedOnly}); only.Total != 1 || only.Todos[0].ID != c.ID {
+		t.Fatalf("archived=only total=%d rows=%v, want only %s", only.Total, only.Todos, c.ID)
+	}
+}
+
+// AC-15: reading finished rows in any view never rewrites their status or rev.
+func TestTodoList_StoredFinishedUnchanged(t *testing.T) {
+	f := newTodoFixture(t)
+	done := seedStoredStatus(t, f, "done", todo.StatusDone)
+	reviewed := seedStoredStatus(t, f, "reviewed", todo.StatusReviewed)
+	beforeDone, err := f.repo.Load(context.Background(), done.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	beforeReviewed, err := f.repo.Load(context.Background(), reviewed.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	listTodos(t, f, todo.Filter{})
+	listTodos(t, f, todo.Filter{Status: []string{"done"}})
+	listTodos(t, f, todo.Filter{Status: []string{"reviewed"}})
+	if _, err := f.svc.TodoStats(context.Background(), "u:a", "u:a", "bu1"); err != nil {
+		t.Fatal(err)
+	}
+
+	afterDone, _ := f.repo.Load(context.Background(), done.ID)
+	afterReviewed, _ := f.repo.Load(context.Background(), reviewed.ID)
+	if afterDone.Status != beforeDone.Status || afterDone.Rev != beforeDone.Rev {
+		t.Fatalf("done row changed: %s rev %d -> %s rev %d", beforeDone.Status, beforeDone.Rev, afterDone.Status, afterDone.Rev)
+	}
+	if afterReviewed.Status != beforeReviewed.Status || afterReviewed.Rev != beforeReviewed.Rev {
+		t.Fatalf("reviewed row changed: %s rev %d -> %s rev %d", beforeReviewed.Status, beforeReviewed.Rev, afterReviewed.Status, afterReviewed.Rev)
+	}
+	got, err := f.svc.TodoGet(context.Background(), "u:a", done.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status != string(todo.StatusDone) {
+		t.Fatalf("TodoGet status=%s, want done", got.Status)
+	}
+}
+
+// AC-16: the triage, transferred and pending views keep finished rows; the
+// default hiding stays in the default view.
+func TestTodoList_OtherViewsKeepFinished(t *testing.T) {
+	triageFixture := newTodoFixture(t)
+	for _, status := range []todo.Status{todo.StatusDone, todo.StatusReviewed} {
+		v := triageFixture.create(t, "u:a", "u:a", "bu1", "triage "+string(status))
+		mutateStoredTodo(t, triageFixture, v.ID, func(row *store.Todo) {
+			row.Status = string(status)
+			row.Triage = &store.TodoTriage{Open: true}
+		})
+	}
+	if queue := listTodos(t, triageFixture, todo.Filter{View: todo.ViewTriage}); queue.Total != 2 {
+		t.Fatalf("triage view total=%d, want 2", queue.Total)
+	}
+
+	transferredFixture := newTodoFixture(t)
+	for _, status := range []todo.Status{todo.StatusDone, todo.StatusReviewed} {
+		v := transferredFixture.create(t, "u:a", "u:a", "bu1", "transferred "+string(status))
+		mutateStoredTodo(t, transferredFixture, v.ID, func(row *store.Todo) {
+			row.Status = string(status)
+			row.Transfer = &store.TodoTransfer{State: "accepted", SourceOrg: "u:a", SourceBU: "bu1"}
+		})
+	}
+	mirror, err := transferredFixture.svc.TodoList(context.Background(), "u:a", "u:a", "bu1",
+		todo.Filter{View: todo.ViewTransferred}, todo.SortDefault)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mirror.Total != 2 {
+		t.Fatalf("transferred view total=%d, want 2", mirror.Total)
+	}
+	if def := listTodos(t, transferredFixture, todo.Filter{}); def.Total != 0 {
+		t.Fatalf("default view total=%d, want 0", def.Total)
+	}
+
+	pendingFixture := newTodoFixture(t)
+	for _, status := range []todo.Status{todo.StatusDone, todo.StatusReviewed} {
+		v := pendingFixture.create(t, "u:a", "u:a", "bu1", "pending "+string(status))
+		mutateStoredTodo(t, pendingFixture, v.ID, func(row *store.Todo) {
+			row.Status = string(status)
+			row.Transfer = &store.TodoTransfer{State: "pending", TargetOrg: "u:b", TargetBU: "bu2"}
+		})
+	}
+	pending, err := pendingFixture.svc.TodoList(context.Background(), "u:b", "u:b", "bu2",
+		todo.Filter{View: todo.ViewPending}, todo.SortDefault)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pending.Total != 2 {
+		t.Fatalf("pending view total=%d, want 2", pending.Total)
+	}
+}
+
+// AC-19: a unit with only finished rows looks empty in the default list while
+// the tally still counts them.
+func TestTodoList_DefaultHideEmptyUnit(t *testing.T) {
+	f := newTodoFixture(t)
+	seedStoredStatus(t, f, "done a", todo.StatusDone)
+	seedStoredStatus(t, f, "done b", todo.StatusDone)
+	seedStoredStatus(t, f, "reviewed", todo.StatusReviewed)
+
+	def := listTodos(t, f, todo.Filter{})
+	if def.Total != 0 || len(def.Todos) != 0 {
+		t.Fatalf("default list total=%d rows=%d, want 0/0", def.Total, len(def.Todos))
+	}
+	done := listTodos(t, f, todo.Filter{Status: []string{"done"}})
+	if done.Total != 2 {
+		t.Fatalf("state=done total=%d, want 2", done.Total)
+	}
+	stats, err := f.svc.TodoStats(context.Background(), "u:a", "u:a", "bu1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stats.Total != 3 || stats.ByStatus["done"] != 2 || stats.ByStatus["reviewed"] != 1 {
+		t.Fatalf("stats total=%d by_status=%v, want total 3 with done 2 / reviewed 1", stats.Total, stats.ByStatus)
+	}
+}
+
+// AC-20: a restricted done row stays invisible and uncounted for a plain
+// member in the default list, state=done and the tally; the owner sees it.
+func TestTodoList_RestrictedFinishedStillInvisibleToMember(t *testing.T) {
+	f := newTodoFixture(t)
+	secret, err := f.svc.TodoCreate(context.Background(), "u:a", "u:a", "bu1", TodoInput{
+		Title: "secret", Problem: "p", Restricted: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mutateStoredTodo(t, f, secret.ID, func(row *store.Todo) { row.Status = string(todo.StatusDone) })
+	public := seedStoredStatus(t, f, "public", todo.StatusDone)
+	if err := f.svc.TodoAddMember(context.Background(), "u:a", "u:a", "bu1", "u:kim"); err != nil {
+		t.Fatal(err)
+	}
+
+	memberDefault, err := f.svc.TodoList(context.Background(), "u:kim", "u:a", "bu1", todo.Filter{}, todo.SortDefault)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if memberDefault.Total != 0 {
+		t.Fatalf("member default list total=%d, want 0", memberDefault.Total)
+	}
+	memberDone, err := f.svc.TodoList(context.Background(), "u:kim", "u:a", "bu1",
+		todo.Filter{Status: []string{"done"}}, todo.SortDefault)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if memberDone.Total != 1 || len(memberDone.Todos) != 1 || memberDone.Todos[0].ID != public.ID {
+		t.Fatalf("member state=done total=%d rows=%v, want only %s", memberDone.Total, memberDone.Todos, public.ID)
+	}
+	memberStats, err := f.svc.TodoStats(context.Background(), "u:kim", "u:a", "bu1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if memberStats.Total != 1 || memberStats.ByStatus["done"] != 1 {
+		t.Fatalf("member stats total=%d by_status=%v, want 1 visible done", memberStats.Total, memberStats.ByStatus)
+	}
+
+	ownerDone := listTodos(t, f, todo.Filter{Status: []string{"done"}})
+	if ownerDone.Total != 2 {
+		t.Fatalf("owner state=done total=%d, want 2", ownerDone.Total)
+	}
+	ownerStats, err := f.svc.TodoStats(context.Background(), "u:a", "u:a", "bu1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ownerStats.Total != 2 || ownerStats.ByStatus["done"] != 2 {
+		t.Fatalf("owner stats total=%d by_status=%v, want 2 visible done", ownerStats.Total, ownerStats.ByStatus)
 	}
 }

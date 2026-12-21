@@ -358,6 +358,7 @@ func (r *mongoTodoRepo) UnitsOf(ctx context.Context, principal string) ([]store.
 // Derived from todo.Filter, field for field, so "statistics == the list under
 // the same filter" is an equation rather than two similar queries.
 func todoFilterDoc(f todo.Filter) bson.M {
+	f = todo.Normalize(f)
 	q := bson.M{"deleted_at": nil}
 	switch f.View {
 	case todo.ViewPending:
@@ -378,14 +379,27 @@ func todoFilterDoc(f todo.Filter) bson.M {
 	default:
 		q["org_id"], q["bu_id"] = f.OrgID, f.BUID
 	}
-	switch f.Archived {
-	case todo.ArchivedOnly:
+	// The archive mode and an explicit state are an intersection, the same way
+	// todo.Match reads them: "archived only" plus "done" matches nothing.
+	// Without an explicit state the default list also drops finished rows.
+	switch {
+	case len(f.Status) > 0:
+		statuses := f.Status
+		switch f.Archived {
+		case todo.ArchivedOnly:
+			statuses = keepStatus(statuses, string(todo.StatusArchived))
+		case todo.ArchivedExclude:
+			statuses = dropStatus(statuses, string(todo.StatusArchived))
+		}
+		q["status"] = bson.M{"$in": statuses}
+	case todo.DefaultHidesFinished(f):
+		q["status"] = bson.M{"$nin": []string{
+			string(todo.StatusArchived), string(todo.StatusDone), string(todo.StatusReviewed),
+		}}
+	case f.Archived == todo.ArchivedOnly:
 		q["status"] = todo.StatusArchived
-	case todo.ArchivedExclude:
+	case f.Archived == todo.ArchivedExclude:
 		q["status"] = bson.M{"$ne": todo.StatusArchived}
-	}
-	if len(f.Status) > 0 {
-		q["status"] = bson.M{"$in": f.Status}
 	}
 	if len(f.Type) > 0 {
 		q["type"] = bson.M{"$in": f.Type}
@@ -416,6 +430,29 @@ func todoFilterDoc(f todo.Filter) bson.M {
 		}
 	}
 	return q
+}
+
+// keepStatus narrows a state list to one value, and returns an empty list when
+// it is not named: $in: [] matches nothing, as the intersection requires.
+func keepStatus(statuses []string, keep string) []string {
+	out := make([]string, 0, 1)
+	for _, status := range statuses {
+		if status == keep {
+			out = append(out, status)
+		}
+	}
+	return out
+}
+
+// dropStatus removes one value from a state list.
+func dropStatus(statuses []string, drop string) []string {
+	out := make([]string, 0, len(statuses))
+	for _, status := range statuses {
+		if status != drop {
+			out = append(out, status)
+		}
+	}
+	return out
 }
 
 // todoItem projects the storage document onto the pure rules' view.

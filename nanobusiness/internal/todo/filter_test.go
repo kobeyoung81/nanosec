@@ -212,3 +212,172 @@ func TestNormalize_PriorityValues(t *testing.T) {
 		t.Fatalf("normalized priority = %v", f.Priority)
 	}
 }
+
+// AC-1/6: the default list leaves finished work out; naming a state brings
+// that state back, and an archived=include list sees everything.
+func TestMatch_DefaultHidesFinished(t *testing.T) {
+	f := Filter{OrgID: "u:a", BUID: "bu1"}
+	for _, status := range []Status{StatusDone, StatusReviewed, StatusArchived} {
+		if Match(item(1, func(it *Item) { it.Status = status }), f) {
+			t.Fatalf("the default list must hide %s", status)
+		}
+	}
+	for _, status := range []Status{
+		StatusTriage, StatusTriaged, StatusSchedulable, StatusDeferred,
+		StatusDeclined, StatusMerged, StatusDelivering,
+	} {
+		if !Match(item(1, func(it *Item) { it.Status = status }), f) {
+			t.Fatalf("the default list must keep %s", status)
+		}
+	}
+	if !DefaultHidesFinished(f) {
+		t.Fatal("an empty default filter must trigger the default hiding")
+	}
+	for _, status := range []Status{StatusDone, StatusReviewed} {
+		wide := Filter{OrgID: "u:a", BUID: "bu1", Archived: ArchivedInclude}
+		if !Match(item(2, func(it *Item) { it.Status = status }), wide) {
+			t.Fatalf("archived=include must return %s", status)
+		}
+	}
+}
+
+// AC-3/4/5/7: an explicit state is read as its union and replaces the default
+// hiding, while the archive mode still intersects with it.
+func TestMatch_ExplicitStatusOverridesHide(t *testing.T) {
+	cases := []struct {
+		name   string
+		status []string
+		want   map[Status]bool
+	}{
+		{
+			name:   "done only",
+			status: []string{"done"},
+			want:   map[Status]bool{StatusDone: true, StatusSchedulable: false, StatusArchived: false, StatusReviewed: false},
+		},
+		{
+			name:   "reviewed only",
+			status: []string{"reviewed"},
+			want:   map[Status]bool{StatusReviewed: true, StatusDone: false, StatusTriage: false},
+		},
+		{
+			name:   "done and reviewed",
+			status: []string{"done", "reviewed"},
+			want:   map[Status]bool{StatusDone: true, StatusReviewed: true, StatusSchedulable: false},
+		},
+		{
+			name:   "reviewed narrowed back",
+			status: []string{"reviewed"},
+			want:   map[Status]bool{StatusReviewed: true, StatusDone: false},
+		},
+		{
+			name:   "schedulable only",
+			status: []string{"schedulable"},
+			want:   map[Status]bool{StatusSchedulable: true, StatusDeferred: false},
+		},
+		{
+			name:   "schedulable with done",
+			status: []string{"schedulable", "done"},
+			want: map[Status]bool{
+				StatusSchedulable: true, StatusDone: true, StatusDeferred: false,
+				StatusDeclined: false, StatusReviewed: false,
+			},
+		},
+	}
+	for _, tc := range cases {
+		f := Filter{OrgID: "u:a", BUID: "bu1", Status: tc.status}
+		for status, want := range tc.want {
+			if got := Match(item(1, func(it *Item) { it.Status = status }), f); got != want {
+				t.Fatalf("%s: Match(%s)=%v, want %v", tc.name, status, got, want)
+			}
+		}
+	}
+}
+
+// AC-8: a keyword or a priority does not bring finished rows back.
+func TestMatch_DefaultHideWithKeywordAndPriority(t *testing.T) {
+	f := Filter{OrgID: "u:a", BUID: "bu1", Keyword: "示例甲", Priority: []string{"P1"}}
+	open := item(1, func(it *Item) {
+		it.Title = "示例甲 可排期"
+		it.Status = StatusSchedulable
+		it.Priority = "P1"
+	})
+	done := item(2, func(it *Item) {
+		it.Title = "示例甲 已完成"
+		it.Status = StatusDone
+		it.Priority = "P1"
+	})
+	if !Match(open, f) {
+		t.Fatal("the matching open row must stay in the default list")
+	}
+	if Match(done, f) {
+		t.Fatal("a keyword and a priority must not resurface a done row")
+	}
+	withDone := f
+	withDone.Status = []string{"done"}
+	if !Match(done, withDone) || Match(open, withDone) {
+		t.Fatal("adding state=done must return only the done row")
+	}
+}
+
+// AC-9: archive mode and an explicit state intersect, exactly as the Mongo
+// builder does after this round.
+func TestMatch_ArchivedAndStatusIntersect(t *testing.T) {
+	archived := item(1, func(it *Item) { it.Status = StatusArchived })
+	done := item(2, func(it *Item) { it.Status = StatusDone })
+	open := item(3, func(it *Item) { it.Status = StatusSchedulable })
+
+	cases := []struct {
+		name     string
+		archived ArchivedMode
+		status   []string
+		want     map[int]bool
+	}{
+		{"exclude plus done", ArchivedExclude, []string{"done"}, map[int]bool{1: false, 2: true, 3: false}},
+		{"only with empty state", ArchivedOnly, nil, map[int]bool{1: true, 2: false, 3: false}},
+		{"only plus done is empty", ArchivedOnly, []string{"done"}, map[int]bool{1: false, 2: false, 3: false}},
+		{"include with empty state", ArchivedInclude, nil, map[int]bool{1: true, 2: true, 3: true}},
+		{"only plus archived", ArchivedOnly, []string{"archived"}, map[int]bool{1: true, 2: false, 3: false}},
+		{"include plus done", ArchivedInclude, []string{"done"}, map[int]bool{1: false, 2: true, 3: false}},
+	}
+	for _, tc := range cases {
+		f := Filter{OrgID: "u:a", BUID: "bu1", Archived: tc.archived, Status: tc.status}
+		for number, want := range tc.want {
+			it := map[int]Item{1: archived, 2: done, 3: open}[number]
+			if got := Match(it, f); got != want {
+				t.Fatalf("%s: item %d = %v, want %v", tc.name, number, got, want)
+			}
+		}
+	}
+}
+
+// AC-16: only the default view hides finished work.
+func TestMatch_OtherViewsKeepFinished(t *testing.T) {
+	for _, status := range []Status{StatusDone, StatusReviewed} {
+		triage := item(1, func(it *Item) {
+			it.Status = status
+			it.TriageOpen = true
+		})
+		if !Match(triage, Filter{OrgID: "u:a", BUID: "bu1", View: ViewTriage}) {
+			t.Fatalf("the triage view must keep a %s request", status)
+		}
+		transferred := item(2, func(it *Item) {
+			it.Status = status
+			it.TransferState = "accepted"
+			it.TransferFromOrg, it.TransferFromBU = "u:a", "bu1"
+		})
+		if !Match(transferred, Filter{OrgID: "u:a", BUID: "bu1", View: ViewTransferred}) {
+			t.Fatalf("the transferred view must keep a %s record", status)
+		}
+		pending := item(3, func(it *Item) {
+			it.Status = status
+			it.TransferState = "pending"
+			it.TransferToOrg, it.TransferToBU = "u:b", "bu2"
+		})
+		if !Match(pending, Filter{OrgID: "u:b", BUID: "bu2", View: ViewPending}) {
+			t.Fatalf("the pending view must keep a %s row", status)
+		}
+		if Match(item(4, func(it *Item) { it.Status = status }), Filter{OrgID: "u:a", BUID: "bu1"}) {
+			t.Fatalf("the default view must still hide %s", status)
+		}
+	}
+}

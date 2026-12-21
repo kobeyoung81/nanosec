@@ -75,3 +75,27 @@ func TestSummarize_MatchesTheDefaultList(t *testing.T) {
 		t.Fatalf("statistics=%d, list=%d", got, listCount)
 	}
 }
+
+// AC-10: the archived=include tally counts finished rows; the default filter
+// hides them.
+func TestSummarize_ArchivedIncludeCountsFinished(t *testing.T) {
+	items := []Item{
+		item(1, func(it *Item) { it.Status = StatusDone }),
+		item(2, func(it *Item) { it.Status = StatusReviewed }),
+		item(3, func(it *Item) { it.Status = StatusArchived }),
+		item(4, func(it *Item) { it.Status = StatusSchedulable }),
+	}
+	stats := Summarize(items, RoleOwner, Filter{OrgID: "u:a", BUID: "bu1", Archived: ArchivedInclude})
+	if stats.Total != 4 || stats.Archived != 1 {
+		t.Fatalf("total=%d archived=%d, want 4/1", stats.Total, stats.Archived)
+	}
+	for status, want := range map[string]int{"done": 1, "reviewed": 1, "archived": 1, "schedulable": 1} {
+		if got := stats.ByStatus[status]; got != want {
+			t.Fatalf("by_status[%s]=%d, want %d", status, got, want)
+		}
+	}
+	defaultStats := Summarize(items, RoleOwner, Filter{OrgID: "u:a", BUID: "bu1"})
+	if defaultStats.Total != 1 || defaultStats.ByStatus["done"] != 0 || defaultStats.ByStatus["reviewed"] != 0 {
+		t.Fatalf("default tally = %+v, want only the schedulable row", defaultStats)
+	}
+}

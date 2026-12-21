@@ -426,6 +426,31 @@ func matchValue(got any, has bool, want any) bool {
 				if !found {
 					return false
 				}
+			case "$nin":
+				// $nin is the default list's shape: a missing field matches, a
+				// field whose value is in the list does not.
+				var list []any
+				switch v := arg.(type) {
+				case []string:
+					for _, item := range v {
+						list = append(list, item)
+					}
+				case []any:
+					list = v
+				default:
+					return false
+				}
+				for _, item := range list {
+					if item == nil {
+						if !has || got == nil {
+							return false
+						}
+						continue
+					}
+					if has && equalValue(got, item) {
+						return false
+					}
+				}
 			case "$regex":
 				flags := ""
 				if f, ok := m["$options"].(string); ok {
@@ -532,4 +557,32 @@ func newTodoFixture(t *testing.T) *todoFixture {
 		return &StartResult{Workflow: &store.Workflow{ID: id, OrgID: orgID, BUID: buID, WorkflowID: workflowID, State: "running"}}, nil
 	}
 	return f
+}
+
+// TestMatchDoc_Nin pins the $nin case the default list's query relies on: a
+// value in the list is out, a missing or null field is in, matching Mongo.
+func TestMatchDoc_Nin(t *testing.T) {
+	q := bson.M{"status": bson.M{"$nin": []string{"archived", "done", "reviewed"}}}
+	if !matchDoc(bson.M{"status": "schedulable"}, q) {
+		t.Fatal("a status outside $nin must match")
+	}
+	for _, status := range []string{"archived", "done", "reviewed"} {
+		if matchDoc(bson.M{"status": status}, q) {
+			t.Fatalf("%s is inside $nin and must not match", status)
+		}
+	}
+	if !matchDoc(bson.M{}, q) {
+		t.Fatal("a missing field must match $nin")
+	}
+	if !matchDoc(bson.M{"status": nil}, q) {
+		t.Fatal("a null field must match $nin")
+	}
+
+	withNull := bson.M{"status": bson.M{"$nin": []any{nil, "done"}}}
+	if matchDoc(bson.M{"status": nil}, withNull) || matchDoc(bson.M{}, withNull) {
+		t.Fatal("null inside $nin must exclude null and missing fields")
+	}
+	if !matchDoc(bson.M{"status": "open"}, withNull) {
+		t.Fatal("a non-null value outside $nin with null must still match")
+	}
 }

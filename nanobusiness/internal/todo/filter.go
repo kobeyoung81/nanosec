@@ -106,6 +106,15 @@ func inList(v string, list []string) bool {
 	return false
 }
 
+// DefaultHidesFinished reports whether the filter is the default list, which
+// leaves finished work out. Only the default view, archived=exclude and an
+// empty state trigger it: a keyword or a priority does not bring finished rows
+// back, and naming any state replaces the default with that state's union.
+func DefaultHidesFinished(f Filter) bool {
+	f = Normalize(f)
+	return f.View == ViewDefault && f.Archived == ArchivedExclude && len(f.Status) == 0
+}
+
 // Match mirrors the Mongo query field for field; the store test pins the two
 // against the same fixtures.
 func Match(it Item, f Filter) bool {
@@ -139,6 +148,9 @@ func Match(it Item, f Filter) bool {
 		}
 	}
 	if len(f.Status) > 0 && !inList(string(it.Status), f.Status) {
+		return false
+	}
+	if DefaultHidesFinished(f) && (it.Status == StatusDone || it.Status == StatusReviewed) {
 		return false
 	}
 	if !inList(it.Type, f.Type) || !inList(it.Source, f.Source) || !inList(it.Assignee, f.Assignee) {

@@ -1883,7 +1883,8 @@
         "running": "运行中",
         "completed": "已结束",
         "all": "全部",
-        "cancelled": "已叫停"
+        "cancelled": "已叫停",
+        "label": "流程状态"
       },
       "search": "搜索实例或流程",
       "searchAction": "搜索",
@@ -1898,13 +1899,13 @@
       "completedAt": "{{at}} 结束 · 完成 {{done}}/{{total}}",
       "cancelledAt": "叫停于 {{at}} · 完成 {{done}}/{{total}}",
       "waiting": "{{key}} {{state}} · 这一条暂时没有可直接处理的任务",
-      "neverStarted": "这个业务单元还没有启动过工作流。选一个已发布的流程启动第一条。",
+      "neverStarted": "这个业务单元还没有启动过工作流。点上方「＋」启动第一条。",
       "state": {
         "cancelled": "已叫停"
       },
       "partition": {
         "todo": "待办",
-        "run": "任务",
+        "run": "流程",
         "label": "工作区分区",
         "entry": "{{name}}（{{count}}）"
       },
@@ -1922,7 +1923,13 @@
         "label": "排序"
       },
       "selectTodo": "从左边选一条待办",
-      "pickTask": "从上面选一个任务查看详情；当前可处理：{{key}} {{state}}"
+      "pickTask": "从上面选一个任务查看详情；当前可处理：{{key}} {{state}}",
+      "stage": {
+        "label": "阶段"
+      },
+      "task": {
+        "untitled": "未命名"
+      }
     },
     "status": {
       "draft": "草稿",
@@ -2523,7 +2530,7 @@
         "batched": "已入批"
       },
       "empty": "还没有待办。写下一个标题和问题就能开始。",
-      "emptyHidden": "默认不显示已完成和已回看的待办。可在状态筛选中勾选「已完成」或「已回看」查看。",
+      "emptyHidden": "默认不显示已完成和已回看的待办。可在状态筛选中选择「已完成」或「已回看」查看。",
       "list": {
         "label": "待办列表"
       },

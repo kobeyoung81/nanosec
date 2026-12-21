@@ -1,7 +1,9 @@
 import { useState } from 'react'
 import { quickAddReady } from '../../lib/todoData'
+import { SelectField, NONE_VALUE, type UiKit } from '../SelectField'
 
 type Props = {
+  ui: UiKit
   onSubmit: (input: { title: string; problem: string; type: string; source: string; assignee: string; details: string; priority: string }) => void
   busy?: boolean
   t: (key: string, options?: Record<string, unknown>) => string
@@ -9,7 +11,7 @@ type Props = {
 
 // Quick add asks for a title and a problem; the full form is the same control
 // with three more boxes, which is what keeps one route behind both.
-export function TodoForm({ onSubmit, busy, t }: Props) {
+export function TodoForm({ ui, onSubmit, busy, t }: Props) {
   const [title, setTitle] = useState('')
   const [problem, setProblem] = useState('')
   const [type, setType] = useState('')
@@ -19,6 +21,10 @@ export function TodoForm({ onSubmit, busy, t }: Props) {
   const [priority, setPriority] = useState('')
   const [expanded, setExpanded] = useState(false)
   const ready = quickAddReady({ title, problem })
+  const priorityOptions = [
+    { value: NONE_VALUE, label: t('bu.todo.priority.unset') },
+    ...['P0', 'P1', 'P2', 'P3'].map((p) => ({ value: p, label: t(`bu.todo.priority.${p}`) })),
+  ]
 
   return (
     <form
@@ -71,16 +77,14 @@ export function TodoForm({ onSubmit, busy, t }: Props) {
           </label>
           <label className="text-sm">
             <span className="mb-1 block">{t('bu.todo.field.priority')}</span>
-            <select
-              className="w-full rounded border border-border bg-background px-2 py-1.5"
-              value={priority}
-              onChange={(event) => setPriority(event.target.value)}
-            >
-              <option value="">{t('bu.todo.priority.unset')}</option>
-              {['P0', 'P1', 'P2', 'P3'].map((p) => (
-                <option key={p} value={p}>{t(`bu.todo.priority.${p}`)}</option>
-              ))}
-            </select>
+            <SelectField
+              ui={ui}
+              className="w-full"
+              ariaLabel={t('bu.todo.field.priority')}
+              value={priority ? priority : NONE_VALUE}
+              options={priorityOptions}
+              onChange={(value) => setPriority(value === NONE_VALUE ? '' : value)}
+            />
           </label>
           <label className="text-sm sm:col-span-3">
             <span className="mb-1 block">{t('bu.todo.field.details')}</span>

@@ -16,6 +16,25 @@ export function formatWhen(iso: string | undefined, locale = 'zh-CN'): string {
   return date.toLocaleString(locale, { dateStyle: 'short', timeStyle: 'short' })
 }
 
+// formatWhenCompact is the card's short stamp: today / yesterday keep the
+// time, the rest of the year drops the year, an older date drops the time.
+export function formatWhenCompact(iso: string | undefined, now = new Date()): string {
+  if (!iso) return ''
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return ''
+  const pad = (n: number) => String(n).padStart(2, '0')
+  const time = `${pad(date.getHours())}:${pad(date.getMinutes())}`
+  const sameDate = (a: Date, b: Date) =>
+    a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate()
+  if (sameDate(date, now)) return `今天 ${time}`
+  const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1)
+  if (sameDate(date, yesterday)) return `昨天 ${time}`
+  if (date.getFullYear() === now.getFullYear()) {
+    return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${time}`
+  }
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+}
+
 export function quickAddReady(input: { title: string; problem: string }): boolean {
   return input.title.trim() !== '' && input.problem.trim() !== ''
 }

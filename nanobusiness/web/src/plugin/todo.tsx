@@ -10,6 +10,8 @@ import {
 import { defaultFilter, filterToQuery, listEmptyKey, statsFilter, toggleValue, type TodoFilter } from '../lib/todoFilter'
 import { todoErrorMessage } from '../lib/todoData'
 import { LIST_STATUS_FILTERS } from '../lib/todoStatus'
+import { ALL_VALUE } from '../lib/workbenchFilters'
+import { SelectField, type UiKit } from '../components/SelectField'
 import { TodoShell, type TodoTab } from '../components/todo/TodoShell'
 import { TodoForm } from '../components/todo/TodoForm'
 import { TodoList } from '../components/todo/TodoList'
@@ -24,6 +26,7 @@ export function TodoPage({ ctx }: { ctx: PageContext }) {
   setBuToken(ctx.token)
   setTranslator(ctx.t)
   const t = ctx.t
+  const ui = ctx.ui as UiKit
 
   const [units, setUnits] = useState<ApiUnit[]>([])
   const [selected, setSelected] = useState<ApiUnit | undefined>()
@@ -243,7 +246,7 @@ export function TodoPage({ ctx }: { ctx: PageContext }) {
     >
       {tab === 'default' ? (
         <div className="space-y-4">
-          <TodoForm onSubmit={create} busy={busy} t={t} />
+          <TodoForm ui={ui} onSubmit={create} busy={busy} t={t} />
           <div className="flex flex-wrap items-center gap-2">
             <input
               className="min-w-48 flex-1 rounded border border-border bg-background px-2 py-1.5 text-sm"
@@ -299,38 +302,45 @@ export function TodoPage({ ctx }: { ctx: PageContext }) {
           <div className="flex flex-wrap items-center gap-2 text-sm">
             <label className="flex items-center gap-1">
               <span className="text-xs text-muted-foreground">{t('bu.todo.filter.priority')}</span>
-              <select
-                className="rounded border border-border bg-background px-2 py-1 text-xs"
-                value={filter.priority[0] ?? ''}
-                onChange={(event) => {
-                  setFilter({ ...filter, priority: event.target.value ? [event.target.value] : [] })
+              <SelectField
+                ui={ui}
+                data-todo-priority=""
+                className="w-24"
+                ariaLabel={t('bu.todo.filter.priority')}
+                value={filter.priority[0] ?? ALL_VALUE}
+                options={[
+                  { value: ALL_VALUE, label: t('bu.todo.filter.all') },
+                  ...['P0', 'P1', 'P2', 'P3'].map((p) => ({ value: p, label: t(`bu.todo.priority.${p}`) })),
+                  { value: 'unset', label: t('bu.todo.filter.unset') },
+                ]}
+                onChange={(value) => {
+                  setFilter({ ...filter, priority: value === ALL_VALUE ? [] : [value] })
                   setPage(1)
                 }}
-              >
-                <option value="">{t('bu.todo.filter.all')}</option>
-                {['P0', 'P1', 'P2', 'P3'].map((p) => (
-                  <option key={p} value={p}>{t(`bu.todo.priority.${p}`)}</option>
-                ))}
-                <option value="unset">{t('bu.todo.filter.unset')}</option>
-              </select>
+              />
             </label>
             <label className="flex items-center gap-1">
               <span className="text-xs text-muted-foreground">{t('bu.todo.sort.label')}</span>
-              <select
-                className="rounded border border-border bg-background px-2 py-1 text-xs"
+              <SelectField
+                ui={ui}
+                data-todo-sort=""
+                className="w-24"
+                ariaLabel={t('bu.todo.sort.label')}
                 value={filter.sort}
-                onChange={(event) => {
-                  setFilter({ ...filter, sort: event.target.value as 'default' | 'priority' })
+                options={[
+                  { value: 'default', label: t('bu.todo.sort.default') },
+                  { value: 'priority', label: t('bu.todo.sort.priority') },
+                ]}
+                onChange={(value) => {
+                  setFilter({ ...filter, sort: value as 'default' | 'priority' })
                   setPage(1)
                 }}
-              >
-                <option value="default">{t('bu.todo.sort.default')}</option>
-                <option value="priority">{t('bu.todo.sort.priority')}</option>
-              </select>
+              />
             </label>
           </div>
           {detail ? (
             <TodoDetail
+              ui={ui}
               todo={detail.todo}
               changes={detail.changes}
               busy={busy}
@@ -431,6 +441,7 @@ export function TodoPage({ ctx }: { ctx: PageContext }) {
 
       {detail && tab !== 'default' ? (
         <TodoDetail
+          ui={ui}
           todo={detail.todo}
           changes={detail.changes}
           busy={busy}

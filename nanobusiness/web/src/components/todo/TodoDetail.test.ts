@@ -21,3 +21,30 @@ describe('todo detail edit entry', () => {
     expect(editButton).toContain('canEdit(todo)')
   })
 })
+
+describe('todo detail layout', () => {
+  it('short fields collapse into one status bar above long text', () => {
+    expect(source).toContain('data-todo-statusbar')
+    for (const field of ['status', 'priority', 'type', 'source', 'assignee', 'created', 'updated']) {
+      expect(source).toContain(`name="${field}"`)
+    }
+    expect(source.indexOf('data-todo-statusbar=""')).toBeLessThan(source.indexOf('<LongBlock field="problem"'))
+    expect(source).not.toContain('sm:grid-cols-2')
+  })
+
+  it('problem and details are full-width stacked blocks', () => {
+    expect(source).toContain('<div className="flex flex-col gap-2">')
+    expect(source).toContain('data-todo-long={field}')
+    expect(source.indexOf('<LongBlock field="problem"')).toBeGreaterThan(-1)
+    expect(source.indexOf('<LongBlock field="problem"')).toBeLessThan(source.indexOf('<LongBlock field="details"'))
+    expect(source).toContain('className="w-full"')
+  })
+
+  it('edit form priority is a shared select', () => {
+    expect(source).toContain('SelectField')
+    expect(source).toContain('NONE_VALUE')
+    expect(source).toContain('bu.todo.priority.unset')
+    expect(source).toContain("value === NONE_VALUE ? '' : value")
+    expect(source).not.toContain('<select')
+  })
+})

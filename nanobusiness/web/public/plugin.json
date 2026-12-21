@@ -6,8 +6,8 @@
     {
       "id": "tasks",
       "title": {
-        "zh-CN": "待办与任务",
-        "en": "Backlog & tasks"
+        "zh-CN": "任务",
+        "en": "Tasks"
       },
       "icon": "activity",
       "slot": "center",

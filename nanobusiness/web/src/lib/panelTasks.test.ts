@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+  activeTaskId,
   afterClear,
   afterPage,
   afterPick,
@@ -49,6 +50,19 @@ describe('panel task helpers', () => {
     expect(taskTone('awaiting_review')).toBe('waiting')
     expect(taskTone('awaiting_human')).toBe('waiting')
     expect(taskTone('pending')).toBe('off')
+  })
+})
+
+describe('activeTaskId', () => {
+  it('activeTaskId falls back to the current stage', () => {
+    expect(activeTaskId('x', ['a', 'b'], 'a')).toBe('a')
+    expect(activeTaskId('b', ['a', 'b'], 'a')).toBe('b')
+    expect(activeTaskId('', [], undefined)).toBe('')
+  })
+
+  it('keeps a picked stage from the tasks list even when another task is current', () => {
+    expect(activeTaskId('b', ['a', 'b'], 'a')).toBe('b')
+    expect(activeTaskId('z', ['a', 'b'], 'a')).toBe('a')
   })
 })
 

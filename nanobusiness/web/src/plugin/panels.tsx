@@ -8,17 +8,16 @@ import type { InstanceTask } from '../lib/buApi'
 import { timeText } from '../lib/buData'
 import { taskStateLabel } from '../lib/buStatus'
 import {
+  activeTaskId,
   afterClear,
   afterPage,
   afterPick,
   emptySelection,
   fallbackFilter,
-  isActionable,
   isHistory,
   neverStarted as noInstances,
   pickCurrent,
   runBadge,
-  taskTone,
   type RunSelection,
 } from '../lib/panelTasks'
 import { clampSplitWidth, readSplitWidth, writeSplitWidth } from '../lib/panelLayout'
@@ -27,10 +26,14 @@ import { useVisiblePoll } from '../hooks/useVisiblePoll'
 import type { PanelContext } from '../contract'
 import { StartRunDialog } from '../components/StartRunDialog'
 import { SplitHandle } from '../components/SplitHandle'
+import { SelectField } from '../components/SelectField'
 import { TaskDetail } from '../components/TaskDetail'
 import { TaskProcess } from '../components/TaskProcess'
 import { TodoDetail } from '../components/todo/TodoDetail'
 import { PartitionTabs } from '../components/workbench/PartitionTabs'
+import { RunCard } from '../components/workbench/RunCard'
+import { SearchRow } from '../components/workbench/SearchRow'
+import { StageStrip } from '../components/workbench/StageStrip'
 import { UnitSelect } from '../components/workbench/UnitSelect'
 import { TodoPartition } from '../components/workbench/TodoPartition'
 import { todoApi, type ApiBatch, type ApiChange, type ApiTodo, type ApiUnit } from '../lib/todoApi'
@@ -77,7 +80,7 @@ function localStore(): Storage | undefined {
  */
 export function TasksPanel({ ctx }: { ctx: PanelContext }) {
   const ui = useHost(ctx)
-  const { Badge, Button, Skeleton, Table, TableHeader, TableBody, TableRow, TableHead, TableCell } = ui
+  const { Badge, Skeleton, Table, TableHeader, TableBody, TableRow, TableHead, TableCell } = ui
 
   const [state, setState] = useState(defaultWorkbenchState)
   const [units, setUnits] = useState<ApiUnit[]>([])
@@ -88,7 +91,7 @@ export function TasksPanel({ ctx }: { ctx: PanelContext }) {
   const [detail, setDetail] = useState<{ todo: ApiTodo; changes: ApiChange[] } | null>(null)
   const [batches, setBatches] = useState<ApiBatch[]>([])
   const [selection, setSelection] = useState<RunSelection>(emptySelection)
-  const [selectedTask, setSelectedTask] = useState('')
+  const [pickedTask, setPickedTask] = useState('')
   const [starting, setStarting] = useState(false)
   const [fallbackDone, setFallbackDone] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -225,19 +228,15 @@ export function TasksPanel({ ctx }: { ctx: PanelContext }) {
     const spec = instance.data?.version?.spec
     const map = new Map<string, string>()
     for (const task of spec?.tasks ?? []) {
-      if (task.id) map.set(task.id, task.title || task.id)
+      if (task.id) map.set(task.id, (task.title ?? '').trim())
     }
     return map
   }, [instance.data])
   const current = pickCurrent(tasks)
-  const currentActionable = Boolean(current && isActionable(current.state))
-  // Opening an instance shows the task list, not a task: the AC's "先显示该实例
-  // 的 N 个任务" comes before any detail. Only a task that disappears (an action
-  // moved the instance on) clears the selection.
+  const activeTask = activeTaskId(pickedTask, tasks.map((task) => task.id), current?.id)
   useEffect(() => {
-    if (!selectedTask) return
-    if (!tasks.some((task) => task.id === selectedTask)) setSelectedTask('')
-  }, [tasks, selectedTask])
+    setPickedTask('')
+  }, [selectedRun])
 
   const runCounts = runs.data?.counts ?? { running: 0, completed: 0, cancelled: 0 }
   // No running instance but history exists: show the history instead of an
@@ -279,14 +278,16 @@ export function TasksPanel({ ctx }: { ctx: PanelContext }) {
     setState((current) => switchPartition(current, partition))
   }
 
-  const onCreate = async (input: Record<string, unknown>) => {
-    if (!unit) return
+  const onCreate = async (input: Record<string, unknown>): Promise<boolean> => {
+    if (!unit) return false
     setBusy(true)
     try {
       await todoApi.create({ org: unit.org_id, bu: unit.bu_id }, input)
       todos.reload()
+      return true
     } catch (err) {
       report(err)
+      return false
     } finally {
       setBusy(false)
     }
@@ -352,14 +353,6 @@ export function TasksPanel({ ctx }: { ctx: PanelContext }) {
     }
   }
 
-  const toneClass = (taskState: string) => {
-    const tone = taskTone(taskState)
-    if (tone === 'current') return 'border-primary bg-primary-weak font-semibold'
-    if (tone === 'done') return 'opacity-60 line-through decoration-1'
-    if (tone === 'waiting') return 'border-dashed opacity-80'
-    return 'border-dashed opacity-50'
-  }
-
   const renderBadge = (run: { state?: string; taskState?: string; taskStalled?: boolean; code?: string }) => {
     const badge = runBadge(run)
     return (
@@ -374,7 +367,7 @@ export function TasksPanel({ ctx }: { ctx: PanelContext }) {
     setSelection(afterClear())
     setState((currentState) => ({ ...currentState, run: { state: next as typeof currentState.run.state } }))
     setRunPage(0)
-    setSelectedTask('')
+    setPickedTask('')
   }
   const clearAll = () => {
     setState((current) => clearConditions(current))
@@ -383,24 +376,30 @@ export function TasksPanel({ ctx }: { ctx: PanelContext }) {
     setRunPage(0)
     setDetail(null)
     setSelection(afterClear())
-    setSelectedTask('')
+    setPickedTask('')
   }
 
   const isNeverStarted = noInstances(runCounts)
   const runList = (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex flex-wrap items-center gap-2 border-b px-2 py-1.5">
-        <select
+        <SelectField
+          ui={ui}
           data-run-filter="state"
+          className="w-28"
+          ariaLabel={t('bu.panel.filter.label')}
           value={state.run.state}
-          onChange={(event) => changeFilter(event.target.value)}
-          className="h-8 rounded-md border bg-background px-2 text-xs"
-        >
-          <option value="running">{t('bu.panel.filter.running')}</option>
-          <option value="completed">{t('bu.panel.filter.completed')}</option>
-          <option value="cancelled">{t('bu.panel.filter.cancelled')}</option>
-          <option value="all">{t('bu.panel.filter.all')}</option>
-        </select>
+          options={[
+            { value: 'running', label: t('bu.panel.filter.running') },
+            { value: 'completed', label: t('bu.panel.filter.completed') },
+            { value: 'cancelled', label: t('bu.panel.filter.cancelled') },
+            { value: 'all', label: t('bu.panel.filter.all') },
+          ]}
+          onChange={(value) => changeFilter(value)}
+        />
+        <ui.Button data-run-clear="" size="sm" variant="ghost" onClick={clearAll}>
+          {t('bu.panel.clear')}
+        </ui.Button>
       </div>
       {!unit?.home ? (
         <p data-run-unavailable="" className="p-4 text-xs text-muted-foreground">
@@ -414,7 +413,6 @@ export function TasksPanel({ ctx }: { ctx: PanelContext }) {
               <div data-bu-panel-empty="" className="flex flex-col items-start gap-2 p-4 text-xs text-muted-foreground">
                 <span className="text-sm font-medium text-foreground">{t('bu.panel.empty')}</span>
                 <span>{t('bu.panel.neverStarted')}</span>
-                <Button size="sm" onClick={() => setStarting(true)}>{t('bu.panel.start')}</Button>
               </div>
             )}
             {!runs.loading && !isNeverStarted && runTotal === 0 && (
@@ -423,31 +421,17 @@ export function TasksPanel({ ctx }: { ctx: PanelContext }) {
               </div>
             )}
             {runRows.map((run) => (
-              <button
+              <RunCard
                 key={run.id}
-                type="button"
-                data-run-id={run.id}
-                data-run-state={run.state}
-                data-selected={run.id === selectedRun ? 'true' : 'false'}
-                onClick={() => {
+                ui={ui}
+                run={run}
+                selected={run.id === selectedRun}
+                onPick={() => {
                   setSelection(afterPick(run.id))
-                  setSelectedTask('')
+                  setPickedTask('')
                 }}
-                className={`flex w-full flex-col gap-1 border-b px-3 py-2 text-left ${run.id === selectedRun ? 'bg-primary-weak' : 'hover:bg-accent/40'}`}
-              >
-                <span className="flex items-center gap-2">
-                  <span className="font-mono text-xs text-muted-foreground">{run.id.slice(-8)}</span>
-                  <span className="truncate text-xs text-muted-foreground">{run.workflowName || run.flow}</span>
-                  {renderBadge(run)}
-                </span>
-                <span className="truncate text-sm font-medium">{run.task}</span>
-                <span className="truncate text-xs text-muted-foreground">{run.age}</span>
-                {run.lastActivityAt ? (
-                  <span data-run-last-activity="" className="truncate text-xs text-muted-foreground">
-                    {t('bu.task.lastActivity')} {timeText(run.lastActivityAt, new Date())}
-                  </span>
-                ) : null}
-              </button>
+                t={t}
+              />
             ))}
           </div>
           <div data-bu-run-pager="" className="flex items-center justify-between border-t px-3 py-1.5 text-xs text-muted-foreground">
@@ -466,6 +450,7 @@ export function TasksPanel({ ctx }: { ctx: PanelContext }) {
                 onClick={() => {
                   setRunPage(Math.max(0, runPage - 1))
                   setSelection((s) => ({ ...s, selected: '' }))
+                  setPickedTask('')
                 }}
               >
                 {t('bu.panel.prev')}
@@ -477,6 +462,7 @@ export function TasksPanel({ ctx }: { ctx: PanelContext }) {
                 onClick={() => {
                   setRunPage(runPage + 1)
                   setSelection((s) => ({ ...s, selected: '' }))
+                  setPickedTask('')
                 }}
               >
                 {t('bu.panel.next')}
@@ -489,7 +475,7 @@ export function TasksPanel({ ctx }: { ctx: PanelContext }) {
   )
 
   const runDetail = (
-    <div className="flex min-h-0 flex-col overflow-hidden">
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
       {!selected && <div className="p-4 text-xs text-muted-foreground">{t('bu.panel.selectRun')}</div>}
       {selected && (
         <>
@@ -533,42 +519,26 @@ export function TasksPanel({ ctx }: { ctx: PanelContext }) {
             </div>
           ) : (
             <>
-              <div data-task-strip="" className="flex flex-wrap gap-1 border-b px-3 py-2">
-                {tasks.map((task) => {
-                  const actionable = isActionable(task.state)
-                  const isCurrent = currentActionable && current?.id === task.id
-                  return (
-                    <button
-                      key={task.id}
-                      type="button"
-                      data-task-chip={task.key}
-                      data-task-current={isCurrent ? 'true' : undefined}
-                      data-task-actionable={actionable ? 'true' : 'false'}
-                      onClick={() => setSelectedTask(task.id)}
-                      className={`rounded-full border px-2 py-0.5 text-xs ${task.id === selectedTask ? 'border-primary' : ''} ${toneClass(task.state)}`}
-                    >
-                      {task.key} {titleByKey.get(task.key) || ''}
-                      <span className="ml-1 text-[10px] opacity-80">{t(taskStateLabel(task.state, task.stalled))}</span>
-                    </button>
-                  )
-                })}
-              </div>
-              <div className="min-h-0 flex-1 overflow-y-auto">
-                {selectedTask ? (
+              <div className="flex min-h-0 flex-1 overflow-y-auto">
+                {activeTask ? (
                   <TaskDetail
                     ctx={ctx}
-                    taskId={selectedTask}
-                    onBack={() => setSelectedTask('')}
+                    taskId={activeTask}
+                    variant="workbench"
                     onChanged={() => { instance.reload(); runs.reload() }}
                   />
                 ) : (
-                  <div data-run-waiting="" className="p-4 text-xs text-muted-foreground">
-                    {current
-                      ? t('bu.panel.pickTask', { key: current.key, state: t(`bu.taskState.${current.state}`) })
-                      : t('bu.panel.noTask')}
-                  </div>
+                  <div data-run-no-task="" className="p-4 text-xs text-muted-foreground">{t('bu.panel.noTask')}</div>
                 )}
               </div>
+              <StageStrip
+                tasks={tasks}
+                titleByKey={titleByKey}
+                currentId={current?.id}
+                selectedId={activeTask}
+                onPick={setPickedTask}
+                t={t}
+              />
             </>
           )}
         </>
@@ -580,6 +550,7 @@ export function TasksPanel({ ctx }: { ctx: PanelContext }) {
     <div className="min-h-0 overflow-y-auto p-2">
       {detail ? (
         <TodoDetail
+          ui={ui}
           todo={detail.todo}
           changes={detail.changes}
           busy={busy}
@@ -600,37 +571,17 @@ export function TasksPanel({ ctx }: { ctx: PanelContext }) {
 
   return (
     <div data-bu-face="task-panel" className="flex h-full min-h-0 flex-col text-sm">
-      <UnitSelect
-        units={units}
-        selected={unit}
-        onSelect={(next) => setUnit(next)}
-        onManage={(next) => ctx.navigate(`/business/todos?org_id=${encodeURIComponent(next.org_id)}&bu_id=${encodeURIComponent(next.bu_id)}`)}
-        t={t}
-      />
-      <PartitionTabs partition={state.partition} todoCount={todoTotal} runCount={runTotal} onSwitch={onSwitch} t={t} />
-      <div className="flex flex-wrap items-center gap-2 border-b px-2 py-1.5">
-        <input
-          data-workbench-search=""
-          value={queryInput}
-          onChange={(event) => setQueryInput(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter') setState((current) => ({ ...current, keyword: queryInput }))
-          }}
-          placeholder={t('bu.panel.search')}
-          className="h-8 w-56 rounded-md border bg-background px-2 text-xs"
+      <div data-workbench-header="" className="flex flex-wrap items-center gap-2 border-b px-2 py-1.5">
+        <UnitSelect
+          ui={ui}
+          units={units}
+          selected={unit}
+          onSelect={(next) => setUnit(next)}
+          onManage={(next) => ctx.navigate(`/business/todos?org_id=${encodeURIComponent(next.org_id)}&bu_id=${encodeURIComponent(next.bu_id)}`)}
+          t={t}
         />
-        <Button size="sm" variant="ghost" onClick={() => setState((current) => ({ ...current, keyword: queryInput }))}>
-          {t('bu.panel.searchAction')}
-        </Button>
-        <Button size="sm" variant="ghost" onClick={clearAll}>{t('bu.panel.clear')}</Button>
-        <div className="ml-auto" />
-        {unit?.home ? (
-          <Button data-bu-start="" size="sm" onClick={() => setStarting(true)}>
-            {t('bu.panel.start')}
-          </Button>
-        ) : null}
+        <PartitionTabs partition={state.partition} todoCount={todoTotal} runCount={runTotal} onSwitch={onSwitch} t={t} />
       </div>
-
       {error && <div className="m-2 rounded-md border border-danger/40 p-2 text-xs text-danger">{error}</div>}
 
       <div
@@ -639,11 +590,22 @@ export function TasksPanel({ ctx }: { ctx: PanelContext }) {
         className="relative grid min-h-0 flex-1 grid-cols-1 md:grid-cols-[var(--bu-split)_minmax(0,1fr)]"
       >
         <div className="flex min-h-0 flex-col md:border-r max-md:max-h-72 max-md:border-b">
+          <SearchRow
+            ui={ui}
+            value={queryInput}
+            onChange={setQueryInput}
+            onEnter={() => setState((current) => ({ ...current, keyword: queryInput }))}
+            placeholder={state.partition === 'todo' ? t('bu.panel.todo.search') : t('bu.panel.search')}
+            canStart={state.partition === 'run' && Boolean(unit?.home)}
+            onStart={() => setStarting(true)}
+            t={t}
+          />
           <div
             data-partition-pane="todo"
             className={state.partition === 'todo' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}
           >
             <TodoPartition
+              ui={ui}
               role={unit?.role ?? 'member'}
               conditions={state.todo}
               todos={todoRows}
@@ -654,6 +616,7 @@ export function TasksPanel({ ctx }: { ctx: PanelContext }) {
               onConditions={onTodoConditions}
               onOpen={openTodo}
               onPage={(delta) => setTodoPage((current) => Math.max(0, current + delta))}
+              onClear={clearAll}
               onCreate={onCreate}
               t={t}
             />

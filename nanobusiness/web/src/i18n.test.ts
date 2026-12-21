@@ -83,6 +83,9 @@ describe('business i18n keys', () => {
       'bu.panel.splitHint',
       'bu.panel.waiting',
       'bu.panel.neverStarted',
+      'bu.panel.filter.label',
+      'bu.panel.stage.label',
+      'bu.panel.task.untitled',
     ]
     for (const key of panelKeys) {
       expect(zh[key], `zh missing ${key}`).toBeTruthy()
@@ -192,5 +195,66 @@ describe('business i18n keys', () => {
     for (const key of Object.keys(zh).filter((k) => k.startsWith('bu.'))) {
       expect(placeholders(zh[key])).toEqual(placeholders(en[key]))
     }
+  })
+  it('names the panel 任务 while the management page stays 待办', () => {
+    const manifest = JSON.parse(readFileSync(fileURLToPath(new URL('../public/plugin.json', import.meta.url)), 'utf8'))
+    expect(manifest.panels[0].title['zh-CN']).toBe('任务')
+    expect(manifest.panels[0].title['en']).toBe('Tasks')
+    expect(JSON.stringify(manifest)).not.toContain('待办与任务')
+    expect(JSON.stringify({ zh, en })).not.toContain('待办与任务')
+    expect(zh['bu.todo.title']).toBe('待办')
+    expect(zh['bu.panel.tasks']).toBe('任务')
+    const page = readFileSync(fileURLToPath(new URL('./plugin/todo.tsx', import.meta.url)), 'utf8')
+    expect(page).toContain('<TodoShell')
+    const shell = readFileSync(fileURLToPath(new URL('./components/todo/TodoShell.tsx', import.meta.url)), 'utf8')
+    expect(shell).toContain("t('bu.todo.title')")
+  })
+
+  it('names the two partitions 待办 and 流程', () => {
+    expect(zh['bu.panel.partition.todo']).toBe('待办')
+    expect(zh['bu.panel.partition.run']).toBe('流程')
+    expect(en['bu.panel.partition.todo']).toBeTruthy()
+    expect(en['bu.panel.partition.run']).toBeTruthy()
+    expect(en['bu.panel.partition.todo']).not.toBe(en['bu.panel.partition.run'])
+    const tabs = readFileSync(fileURLToPath(new URL('./components/workbench/PartitionTabs.tsx', import.meta.url)), 'utf8')
+    expect(tabs).toContain('t(`bu.panel.partition.${item}`)')
+    expect(tabs).toContain('counts[item]')
+    expect(tabs).toContain('data-partition')
+  })
+
+  it('placeholder per partition exists and differs', () => {
+    expect(zh['bu.panel.todo.search']).toContain('待办')
+    expect(zh['bu.panel.search']).toContain('实例')
+    expect(zh['bu.panel.todo.search']).not.toBe(zh['bu.panel.search'])
+    expect(en['bu.panel.todo.search']).toBeTruthy()
+    expect(en['bu.panel.search']).toBeTruthy()
+  })
+
+  it('neverStarted points at the top plus', () => {
+    expect(zh['bu.panel.neverStarted']).toContain('＋')
+    expect(en['bu.panel.neverStarted']).toContain('+')
+  })
+
+  it('option labels keep their exact wording', () => {
+    expect(zh['bu.panel.filter.running']).toBe('运行中')
+    expect(zh['bu.panel.filter.completed']).toBe('已结束')
+    expect(zh['bu.panel.filter.cancelled']).toBe('已叫停')
+    expect(zh['bu.panel.filter.all']).toBe('全部')
+    expect(zh['bu.panel.filter.label']).toBe('流程状态')
+    expect(zh['bu.panel.stage.label']).toBe('阶段')
+    expect(zh['bu.panel.task.untitled']).toBe('未命名')
+    expect(zh['bu.todo.filter.all']).toBe('全部')
+    expect(zh['bu.todo.filter.unset']).toBe('未定')
+    for (const p of ['P0', 'P1', 'P2', 'P3']) expect(zh[`bu.todo.priority.${p}`]).toBe(p)
+    expect(zh['bu.todo.sort.default']).toBe('默认顺序')
+    expect(zh['bu.todo.sort.priority']).toBe('按优先级')
+    expect(zh['bu.todo.status.triaged']).toBe('已分诊')
+    expect(zh['bu.todo.status.schedulable']).toBe('可排期')
+    expect(zh['bu.todo.status.deferred']).toBe('暂缓')
+    expect(zh['bu.todo.status.declined']).toBe('不做')
+    expect(zh['bu.todo.status.merged']).toBe('已合并')
+    expect(zh['bu.todo.status.delivering']).toBe('交付中')
+    expect(zh['bu.todo.status.done']).toBe('已完成')
+    expect(zh['bu.todo.status.reviewed']).toBe('已回看')
   })
 })

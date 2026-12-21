@@ -26,6 +26,12 @@ export function pickCurrent<T extends PanelTask>(tasks: T[]): T | undefined {
     ?? tasks.find((t) => t.state !== 'completed' && t.state !== 'skipped')
 }
 
+/** activeTaskId keeps a picked stage while it still exists, otherwise falls
+ *  back to the current stage: picking never needs a second click. */
+export function activeTaskId(picked: string, taskIds: string[], currentId?: string): string {
+  return picked && taskIds.includes(picked) ? picked : (currentId ?? '')
+}
+
 /** bucketOf is the one place that decides what a state counts as. An unknown
  *  state still runs: dropping it from the running list would hide it entirely. */
 export function bucketOf(state: string | undefined): RunBucket {

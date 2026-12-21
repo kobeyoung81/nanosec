@@ -1,15 +1,19 @@
 import { describe, expect, it } from 'vitest'
 import {
+  ALL_VALUE,
   clearConditions,
+  defaultTodoConditions,
   defaultWorkbenchState,
   runQuery,
+  stateFilterValue,
+  stateFromFilterValue,
   switchPartition,
   todoQuery,
   visibleViews,
 } from './workbenchFilters'
 
 describe('workbench partitions', () => {
-  it('keeps both partitions\' conditions when switching', () => {
+  it("keeps both partitions' conditions when switching", () => {
     let s = defaultWorkbenchState()
     s = { ...s, keyword: '示例甲', todo: { ...s.todo, priority: ['P1'], state: ['triaged'] } }
     s = { ...s, run: { state: 'completed' } }
@@ -32,13 +36,32 @@ describe('workbench partitions', () => {
     expect(cleared.run.state).toBe('running')
   })
 
-  it('todoQuery carries priority and sort; runQuery never does', () => {
+  it('todoQuery never emits sort', () => {
     let s = defaultWorkbenchState()
-    s = { ...s, keyword: ' bu-demo ', todo: { ...s.todo, priority: ['P1', 'unset'], sort: 'priority' } }
+    s = { ...s, keyword: ' bu-demo ', todo: { ...s.todo, priority: ['P1', 'unset'] } }
     const tq = todoQuery(s)
-    expect(tq.priority).toBe('P1,unset')
-    expect(tq.sort).toBe('priority')
-    expect(tq.q).toBe('bu-demo')
+    expect(tq).toEqual({ view: 'default', priority: 'P1,unset', q: 'bu-demo' })
+    expect(tq.sort).toBeUndefined()
+  })
+
+  it('todoQuery composes state, priority and keyword and clear resets them keeping the partition', () => {
+    let s = switchPartition(defaultWorkbenchState(), 'run')
+    s = {
+      ...s,
+      keyword: ' 叠甲 ',
+      todo: { view: 'default', state: ['schedulable'], priority: ['P1'] },
+    }
+    expect(todoQuery(s)).toEqual({ view: 'default', state: 'schedulable', priority: 'P1', q: '叠甲' })
+    const cleared = clearConditions(s)
+    expect(cleared.partition).toBe('run')
+    expect(cleared.keyword).toBe('')
+    expect(cleared.todo).toEqual({ view: 'default', state: [], priority: [] })
+    expect(cleared.run.state).toBe('running')
+  })
+
+  it('runQuery carries keyword and state but never priority or sort', () => {
+    let s = defaultWorkbenchState()
+    s = { ...s, keyword: ' bu-demo ', todo: { ...s.todo, priority: ['P1'] } }
     const rq = runQuery(s)
     expect(rq.q).toBe('bu-demo')
     expect(rq.priority).toBeUndefined()
@@ -65,5 +88,25 @@ describe('workbench todo query state', () => {
     expect(todoQuery(base)).toEqual({ view: 'default' })
     const reviewed = { ...base, todo: { ...base.todo, state: ['reviewed'] } }
     expect(todoQuery(reviewed)).toEqual({ view: 'default', state: 'reviewed' })
+  })
+
+  it('all maps to no state while done and reviewed map to explicit state', () => {
+    expect(ALL_VALUE).toBe('all')
+    expect(stateFromFilterValue('all')).toEqual([])
+    expect(stateFilterValue([])).toBe('all')
+    expect(stateFromFilterValue('done')).toEqual(['done'])
+    expect(stateFromFilterValue('reviewed')).toEqual(['reviewed'])
+
+    const done = { ...defaultWorkbenchState(), todo: { ...defaultTodoConditions(), state: stateFromFilterValue('done') } }
+    expect(todoQuery(done).state).toBe('done')
+    const reviewed = { ...done, todo: { ...done.todo, state: stateFromFilterValue('reviewed') } }
+    expect(todoQuery(reviewed).state).toBe('reviewed')
+    const all = { ...done, todo: { ...done.todo, state: stateFromFilterValue('all') } }
+    expect(todoQuery(all)).toEqual({ view: 'default' })
+    expect('state' in todoQuery(all)).toBe(false)
+  })
+
+  it('defaultTodoConditions has no sort field', () => {
+    expect(defaultTodoConditions()).toEqual({ view: 'default', state: [], priority: [] })
   })
 })

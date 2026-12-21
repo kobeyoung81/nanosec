@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  batchActions, batchName, batchStateLabelKey, deliverBlocked, formatWhen, hasNextPage,
+  batchActions, batchName, batchStateLabelKey, deliverBlocked, formatWhen, formatWhenCompact, hasNextPage,
   pageInfo, priorityLabel, quickAddReady, statsExclusions, statsRows, todoErrorMessage, todoRef, triageRows,
 } from './todoData'
 import type { ApiTodo } from './todoApi'
@@ -13,6 +13,16 @@ const todo = (overrides: Partial<ApiTodo>): ApiTodo => ({
 })
 
 describe('todo data', () => {
+  it('formatWhenCompact keeps the updated stamp short', () => {
+    const now = new Date(2026, 11, 21, 15, 30)
+    expect(formatWhenCompact(new Date(2026, 11, 21, 9, 5).toISOString(), now)).toBe('今天 09:05')
+    expect(formatWhenCompact(new Date(2026, 11, 20, 9, 5).toISOString(), now)).toBe('昨天 09:05')
+    expect(formatWhenCompact(new Date(2026, 10, 3, 8, 7).toISOString(), now)).toBe('11-03 08:07')
+    expect(formatWhenCompact(new Date(2025, 11, 31, 8, 7).toISOString(), now)).toBe('2025-12-31')
+    expect(formatWhenCompact('', now)).toBe('')
+    expect(formatWhenCompact('not-a-date', now)).toBe('')
+  })
+
   it('prints an item by unit and number', () => {
     expect(todoRef(todo({}))).toBe('u:a/bu1 #3')
   })

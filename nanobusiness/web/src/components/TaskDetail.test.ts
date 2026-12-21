@@ -17,3 +17,25 @@ describe('TaskDetail stalled badge, resume and last activity', () => {
     expect(source).toContain('t.lastActivityAt ?')
   })
 })
+
+describe('TaskDetail variants', () => {
+  it('workbench variant stacks the four blocks in one column', () => {
+    expect(source).toContain("variant === 'workbench'")
+    expect(source).toContain('flex flex-col gap-3')
+    expect(source).toContain('lg:grid-cols-3')
+    for (const block of ['reads', 'writes', 'rework', 'evidence']) {
+      expect(source).toContain(`data-task-block="${block}"`)
+    }
+    expect(source).toContain("variant = 'console'")
+  })
+
+  it('workbench submit selects are shared', () => {
+    expect((source.match(/<select/g) ?? []).length).toBe(2)
+    expect(source).toContain('data-locator-type={w.asset}')
+    expect(source).toContain('data-submit-outcome=""')
+    expect(source).toContain('<SelectField')
+    expect(source).toContain('isWorkbench ? (')
+    expect(source).toContain("{ value: 'inline', label: ctx.t('bu.task.locator.inline') }")
+    expect(source).toContain("{ value: 'approved', label: ctx.t('bu.task.approved') }")
+  })
+})

@@ -1,15 +1,17 @@
-// The two partitions stay mounted; only their visibility changes.
-//
-// AC-57/NFR-2 count the requests a partition switch causes. A ternary that
-// unmounts the inactive pane remounts TaskDetail (and its useBuResource) on
-// every switch, which made a 10-switch run cost 10 task reads. The contract is
-// structural, so it is pinned against the panel source (review B1 of round 4).
-
+// The workbench panel is pinned against its source: the package has no DOM,
+// so the structure the acceptance checks rely on is asserted as text.
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
 const source = readFileSync(fileURLToPath(new URL('./panels.tsx', import.meta.url)), 'utf8')
+const read = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8')
+
+const historyStart = source.indexOf('{isHistory(selected.state) ? (')
+const historyBranch = source.slice(historyStart, source.indexOf(') : (', historyStart))
+const detailStart = source.indexOf('const runDetail = (')
+const detailSource = source.slice(detailStart)
+const stripAt = detailSource.indexOf('<StageStrip')
 
 describe('workbench partition mounting', () => {
   it('mounts both list panes and both detail panes', () => {
@@ -24,13 +26,15 @@ describe('workbench partition mounting', () => {
     expect(source).not.toMatch(/\?\s*todoDetail\s*:\s*runDetail/)
   })
 
-  it('opens an instance on the task list, not on a task', () => {
-    // AC-44: the first thing the right column shows is the instance's tasks.
-    // An auto-selection effect (setSelectedTask(current?.id)) removes that
-    // state; a task that disappears may still clear the selection.
-    expect(source).not.toContain('setSelectedTask(current?.id')
-    expect(source).not.toMatch(/disabled=\{!actionable\}/)
-    expect(source).toContain("onBack={() => setSelectedTask('')}")
+  it('selecting a run shows the current stage detail with no hint', () => {
+    expect(source).toContain('activeTaskId(pickedTask')
+    expect(source).toContain('<TaskDetail')
+    expect(source).toContain('variant="workbench"')
+    expect(source).not.toContain('data-run-waiting')
+    expect(source).not.toContain('bu.panel.pickTask')
+    expect(source).not.toContain('onBack=')
+    expect(source).toMatch(/useEffect\(\(\) => \{\s*setPickedTask\(''\)\s*\}, \[selectedRun\]\)/)
+    expect(source).toContain('setPickedTask(\'\')')
   })
 
   it('renders each detail pane child unconditionally', () => {
@@ -45,6 +49,129 @@ describe('workbench partition mounting', () => {
       const openEnd = source.indexOf('>', source.indexOf('className', start))
       const close = source.indexOf('</div>', openEnd)
       expect(source.slice(openEnd + 1, close).trim()).toBe(child)
+    }
+  })
+})
+
+describe('workbench header and search placement', () => {
+  it('header puts unit, manage and tabs in one wrapping row', () => {
+    expect((source.match(/data-workbench-header/g) ?? []).length).toBe(1)
+    const header = source.slice(source.indexOf('data-workbench-header'), source.indexOf('{error &&'))
+    expect(header).toContain('flex-wrap')
+    expect(header.indexOf('<UnitSelect')).toBeGreaterThan(-1)
+    expect(header.indexOf('<UnitSelect')).toBeLessThan(header.indexOf('<PartitionTabs'))
+    expect(read('../components/workbench/PartitionTabs.tsx')).not.toContain('border-b px-2')
+  })
+
+  it('search box sits in the left column top, not in either detail pane', () => {
+    expect(source).not.toContain('data-workbench-search')
+    expect((read('../components/workbench/SearchRow.tsx').match(/data-workbench-search/g) ?? []).length).toBe(1)
+    expect(source.indexOf('<SearchRow')).toBeGreaterThan(-1)
+    expect(source.indexOf('<SearchRow')).toBeLessThan(source.indexOf('data-partition-pane="todo"'))
+    expect(source.indexOf('<SearchRow')).toBeLessThan(source.indexOf('data-partition-detail="todo"'))
+    expect(source).not.toContain('bu.panel.searchAction')
+  })
+
+  it('one keyword state feeds both partitions', () => {
+    expect(source).toContain('todoDep = JSON.stringify(todoQuery(state))')
+    expect(source).toContain('state.keyword')
+    expect((source.match(/data-workbench-search/g) ?? []).length).toBe(0)
+  })
+
+  it('placeholder follows the active partition', () => {
+    expect(source).toContain("state.partition === 'todo' ? t('bu.panel.todo.search') : t('bu.panel.search')")
+  })
+
+  it('start entry is passed only for the run partition', () => {
+    expect(source).toContain("canStart={state.partition === 'run' && Boolean(unit?.home)}")
+    expect(read('../components/workbench/TodoPartition.tsx')).not.toContain('data-bu-start')
+  })
+
+  it('empty states are text-only with no second start button', () => {
+    const at = source.indexOf('data-bu-panel-empty')
+    expect(at).toBeGreaterThan(-1)
+    const block = source.slice(at, source.indexOf('</div>', at))
+    expect(block).toContain("t('bu.panel.empty')")
+    expect(block).toContain("t('bu.panel.neverStarted')")
+    expect(block).not.toContain('<Button')
+    expect(block).not.toContain('data-bu-start')
+    expect(block).not.toContain('bu.panel.start')
+  })
+})
+
+describe('workbench todo and run controls', () => {
+  it('clear calls clearAll from both filter rows', () => {
+    expect(source).toContain('data-run-clear')
+    expect(source).toContain('onClick={clearAll}')
+    expect(source).toContain('onClear={clearAll}')
+    expect(read('../components/workbench/TodoPartition.tsx')).toContain('data-todo-clear')
+    expect(read('../components/workbench/TodoPartition.tsx')).toContain('onClear')
+  })
+
+  it('onCreate resolves true on success so the dialog closes only then', () => {
+    expect(source).toContain('const onCreate = async (input: Record<string, unknown>): Promise<boolean>')
+    expect(source).toContain('return true')
+    expect(source).toContain('return false')
+    expect(read('../components/workbench/TodoPartition.tsx')).toContain('if (await onCreate(input)) setCreating(false)')
+  })
+
+  it('run list renders RunCard and keeps click selection', () => {
+    expect(source).toContain('<RunCard')
+    expect(source).toContain('setSelection(afterPick(run.id))')
+  })
+
+  it('run state filter uses the shared select with four unchanged options', () => {
+    expect(source).toContain('data-run-filter="state"')
+    expect(source).toContain('ariaLabel={t(\'bu.panel.filter.label\')}')
+    expect(source).toContain("{ value: 'running', label: t('bu.panel.filter.running') }")
+    expect(source).toContain("{ value: 'completed', label: t('bu.panel.filter.completed') }")
+    expect(source).toContain("{ value: 'cancelled', label: t('bu.panel.filter.cancelled') }")
+    expect(source).toContain("{ value: 'all', label: t('bu.panel.filter.all') }")
+    expect(source).not.toContain('<select')
+  })
+
+  it('titleByKey stores trimmed titles only', () => {
+    expect(source).toContain("(task.title ?? '').trim()")
+    expect(source).not.toContain('task.title || task.id')
+  })
+
+  it('stage strip sits below the scrollable task detail', () => {
+    expect(detailSource).toContain('flex min-h-0 flex-1 flex-col overflow-hidden')
+    expect(stripAt).toBeGreaterThan(-1)
+    expect(detailSource.slice(0, stripAt)).toContain('overflow-y-auto')
+    expect(detailSource).toContain('<StageStrip')
+    expect(detailSource).toContain('onPick={setPickedTask}')
+  })
+
+  it('history runs keep the task table and have no stage strip', () => {
+    expect(historyBranch).toContain('data-run-history')
+    expect(historyBranch).toContain("t('bu.console.design.key')")
+    expect(historyBranch).toContain("t('bu.console.design.task')")
+    expect(historyBranch).toContain("t('bu.console.col.state')")
+    expect(historyBranch).toContain('data-history-task')
+    expect(historyBranch).not.toContain('StageStrip')
+    expect(historyBranch).not.toContain('TaskDetail')
+    expect(historyBranch).not.toContain('data-task-strip')
+  })
+
+  it('workbench passes variant workbench', () => {
+    expect(source).toContain('variant="workbench"')
+    const page = read('./page.tsx')
+    const call = page.slice(page.indexOf('<TaskDetail'))
+    expect(call.slice(0, call.indexOf('/>'))).not.toContain('variant')
+  })
+
+  it('workbench files contain no native select', () => {
+    for (const rel of [
+      '../plugin/panels.tsx',
+      '../components/workbench/UnitSelect.tsx',
+      '../components/workbench/SearchRow.tsx',
+      '../components/workbench/TodoPartition.tsx',
+      '../components/todo/TodoForm.tsx',
+      '../components/todo/TodoDetail.tsx',
+      '../components/StartRunDialog.tsx',
+    ]) {
+      expect(read(rel), rel).not.toContain('<select')
     }
   })
 })

@@ -20,6 +20,10 @@ export const LIST_STATUS_FILTERS: TodoStatus[] = [
   'merged', 'delivering', 'done', 'reviewed',
 ]
 
+// The workbench's single-select status filter: "all" first, then the eight
+// statuses in their fixed display order.
+export const LIST_STATUS_OPTIONS: string[] = ['all', ...LIST_STATUS_FILTERS]
+
 export function isTodoStatus(value: string): value is TodoStatus {
   return (STATUSES as string[]).includes(value)
 }

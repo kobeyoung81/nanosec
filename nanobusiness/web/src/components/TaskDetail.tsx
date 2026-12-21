@@ -7,6 +7,7 @@ import { digestStore, digestView, assetViewsKey, type DigestStore } from '../lib
 import { formatWindow, reasonText } from '../lib/buReasons'
 import { canResumeTask, taskStateLabel } from '../lib/buStatus'
 import { TaskProcess } from './TaskProcess'
+import { SelectField } from './SelectField'
 import { useBuResource } from '../hooks/useBuResource'
 import { bodyText, reviewNeedsComment } from '../lib/taskBody'
 import { submitOutcome } from '../lib/buTaskOutcome'
@@ -60,15 +61,17 @@ function locatorLabel(loc?: Locator): string {
  * stores the content itself.
  */
 export function TaskDetail({
-  ctx, taskId, buId, onBack, onChanged,
+  ctx, taskId, buId, onBack, onChanged, variant = 'console',
 }: {
   ctx: PanelContext
   taskId: string
   buId?: string
   onBack?: () => void
   onChanged?: () => void
+  variant?: 'console' | 'workbench'
 }) {
   const ui = ctx.ui as Record<string, any>
+  const isWorkbench = variant === 'workbench'
   const { Button, Badge } = ui
   const task = useBuResource(() => buApi.task(taskId), [taskId])
   useVisiblePoll(task.reload, 5000)
@@ -263,7 +266,7 @@ export function TaskDetail({
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
+      <div className={isWorkbench ? 'flex flex-col gap-3' : 'grid grid-cols-1 gap-3 lg:grid-cols-3'}>
         <section data-task-block="reads" className="rounded-md border p-3">
           <h3 className="text-xs font-semibold">{ctx.t('bu.task.reads')}</h3>
           {t.reads.length === 0 && <div className="mt-1 text-sm text-muted-foreground">{ctx.t('bu.task.noReads')}</div>}
@@ -446,16 +449,30 @@ export function TaskDetail({
               <div key={w.asset} data-locator-editor={w.asset} className="flex flex-col gap-1">
                 <div className="flex items-center gap-2">
                   <span className="text-xs font-medium">{w.asset}</span>
-                  <select
-                    data-locator-type={w.asset}
-                    value={d.type}
-                    onChange={(e) => patchDraft(w.asset, { type: e.target.value as Draft['type'] })}
-                    className="h-7 rounded-md border bg-background px-1.5 text-xs"
-                  >
-                    <option value="inline">{ctx.t('bu.task.locator.inline')}</option>
-                    <option value="uri">{ctx.t('bu.task.locator.uri')}</option>
-                    <option value="artifact">{ctx.t('bu.task.locator.artifact')}</option>
-                  </select>
+                  {isWorkbench ? (
+                    <SelectField
+                      ui={ui}
+                      data-locator-type={w.asset}
+                      value={d.type}
+                      options={[
+                        { value: 'inline', label: ctx.t('bu.task.locator.inline') },
+                        { value: 'uri', label: ctx.t('bu.task.locator.uri') },
+                        { value: 'artifact', label: ctx.t('bu.task.locator.artifact') },
+                      ]}
+                      onChange={(value) => patchDraft(w.asset, { type: value as Draft['type'] })}
+                    />
+                  ) : (
+                    <select
+                      data-locator-type={w.asset}
+                      value={d.type}
+                      onChange={(e) => patchDraft(w.asset, { type: e.target.value as Draft['type'] })}
+                      className="h-7 rounded-md border bg-background px-1.5 text-xs"
+                    >
+                      <option value="inline">{ctx.t('bu.task.locator.inline')}</option>
+                      <option value="uri">{ctx.t('bu.task.locator.uri')}</option>
+                      <option value="artifact">{ctx.t('bu.task.locator.artifact')}</option>
+                    </select>
+                  )}
                 </div>
                 {d.type === 'inline' && (
                   <textarea
@@ -518,16 +535,31 @@ export function TaskDetail({
           {isReview && (
             <label className="flex items-center gap-2 text-sm">
               <span className="text-xs text-muted-foreground">{ctx.t('bu.task.outcome')}</span>
-              <select
-                data-submit-outcome=""
-                value={submitOutcome(isReview, outcome)}
-                onChange={(e) => setOutcome(e.target.value)}
-                className="h-8 rounded-md border bg-background px-2 text-sm"
-              >
-                <option value="approved">{ctx.t('bu.task.approved')}</option>
-                <option value="revise">{ctx.t('bu.task.revise')}</option>
-                <option value="rejected">{ctx.t('bu.task.rejected')}</option>
-              </select>
+              {isWorkbench ? (
+                <SelectField
+                  ui={ui}
+                  data-submit-outcome=""
+                  ariaLabel={ctx.t('bu.task.outcome')}
+                  value={submitOutcome(isReview, outcome)}
+                  options={[
+                    { value: 'approved', label: ctx.t('bu.task.approved') },
+                    { value: 'revise', label: ctx.t('bu.task.revise') },
+                    { value: 'rejected', label: ctx.t('bu.task.rejected') },
+                  ]}
+                  onChange={(value) => setOutcome(value)}
+                />
+              ) : (
+                <select
+                  data-submit-outcome=""
+                  value={submitOutcome(isReview, outcome)}
+                  onChange={(e) => setOutcome(e.target.value)}
+                  className="h-8 rounded-md border bg-background px-2 text-sm"
+                >
+                  <option value="approved">{ctx.t('bu.task.approved')}</option>
+                  <option value="revise">{ctx.t('bu.task.revise')}</option>
+                  <option value="rejected">{ctx.t('bu.task.rejected')}</option>
+                </select>
+              )}
             </label>
           )}
           <div className="flex gap-2">

@@ -4,8 +4,6 @@
 // from it, which is what keeps "switching does not refetch" (AC-40/41) a
 // property of the shape rather than of a component's effect deps.
 
-import type { TodoSort } from './todoFilter'
-
 export type Partition = 'todo' | 'run'
 export type TodoView = 'default' | 'triage' | 'transferred'
 
@@ -15,7 +13,18 @@ export type TodoConditions = {
   // Priority is a backlog-only condition: the run partition keeps it but never
   // applies it, and `runQuery` does not read it (FR-20).
   priority: string[]
-  sort: TodoSort
+}
+
+/** ALL_VALUE is the select sentinel for "no condition": Radix SelectItem
+ *  refuses an empty value, and the query builder omits the parameter. */
+export const ALL_VALUE = 'all'
+
+export function stateFilterValue(state: string[]): string {
+  return state[0] ?? ALL_VALUE
+}
+
+export function stateFromFilterValue(value: string): string[] {
+  return value === ALL_VALUE ? [] : [value]
 }
 
 export type RunState = 'running' | 'completed' | 'cancelled' | 'all'
@@ -29,7 +38,7 @@ export type WorkbenchState = {
 }
 
 export function defaultTodoConditions(view: TodoView = 'default'): TodoConditions {
-  return { view, state: [], priority: [], sort: 'default' }
+  return { view, state: [], priority: [] }
 }
 
 export function defaultWorkbenchState(): WorkbenchState {
@@ -50,7 +59,6 @@ export function todoQuery(s: WorkbenchState): Record<string, string> {
   const q: Record<string, string> = { view: s.todo.view }
   if (s.todo.state.length) q.state = s.todo.state.join(',')
   if (s.todo.priority.length) q.priority = s.todo.priority.join(',')
-  if (s.todo.sort !== 'default') q.sort = s.todo.sort
   const keyword = s.keyword.trim()
   if (keyword) q.q = keyword
   return q

@@ -7,8 +7,10 @@ import { TransferDialog, needsForm } from './TransferDialog'
 import { EvidenceList } from './EvidenceList'
 import { canEdit } from '../../lib/todoEvidence'
 import { DeliverDialog } from './DeliverDialog'
+import { SelectField, NONE_VALUE, type UiKit } from '../SelectField'
 
 type Props = {
+  ui: UiKit
   todo: ApiTodo
   changes: ApiChange[]
   busy?: boolean
@@ -35,7 +37,27 @@ function Field({ label, value }: { label: string; value?: string }) {
   )
 }
 
-export function TodoDetail({ todo, changes, busy, onClose, onAct, onEdit, onDelete, batches, deliverCandidates, onDeliver, t }: Props) {
+function ShortField({ name, label, value, wide }: { name: string; label: string; value?: string; wide?: boolean }) {
+  if (!value) return null
+  return (
+    <span data-todo-short={name} className="inline-flex items-center gap-1 whitespace-nowrap">
+      <span className="text-muted-foreground">{label}</span>
+      <span className={wide ? 'max-w-[10rem] truncate' : undefined} title={wide ? value : undefined}>{value}</span>
+    </span>
+  )
+}
+
+function LongBlock({ field, label, value }: { field: string; label: string; value?: string }) {
+  if (!value) return null
+  return (
+    <div data-todo-long={field} className="w-full">
+      <div className="text-xs text-muted-foreground">{label}</div>
+      <div className="whitespace-pre-wrap break-words text-sm">{value}</div>
+    </div>
+  )
+}
+
+export function TodoDetail({ ui, todo, changes, busy, onClose, onAct, onEdit, onDelete, batches, deliverCandidates, onDeliver, t }: Props) {
   const [asking, setAsking] = useState<string | null>(null)
   const [editing, setEditing] = useState(false)
   const [delivering, setDelivering] = useState(false)
@@ -49,6 +71,10 @@ export function TodoDetail({ todo, changes, busy, onClose, onAct, onEdit, onDele
   const blockText = blocked === 'batch'
     ? t('bu.todo.deliver.blocked.batch', { name: batchLabel })
     : blocked ? t(`bu.todo.deliver.blocked.${blocked}`) : ''
+  const priorityOptions = [
+    { value: NONE_VALUE, label: t('bu.todo.priority.unset') },
+    ...['P0', 'P1', 'P2', 'P3'].map((p) => ({ value: p, label: t(`bu.todo.priority.${p}`) })),
+  ]
 
   const handleAction = (action: string) => {
     if (needsForm(action)) {
@@ -67,25 +93,30 @@ export function TodoDetail({ todo, changes, busy, onClose, onAct, onEdit, onDele
         <div>
           <p className="text-xs text-muted-foreground">{todoRef(todo)}</p>
           <h2 className="text-lg font-semibold">{todo.title}</h2>
-          <p className="text-sm text-muted-foreground">
-            {t(statusLabelKey(todo.status))} · {t(`bu.todo.role.${todo.role}`)}
-          </p>
+          <p className="text-sm text-muted-foreground">{t(`bu.todo.role.${todo.role}`)}</p>
         </div>
         <button type="button" onClick={onClose} className="rounded border border-border px-2 py-1 text-sm">
           {t('bu.todo.detail.close')}
         </button>
       </header>
 
-      <dl className="grid gap-2 sm:grid-cols-2">
-        <Field label={t('bu.todo.field.problem')} value={todo.problem} />
-        <Field label={t('bu.todo.field.type')} value={todo.type} />
-        <Field label={t('bu.todo.field.source')} value={todo.source} />
-        <Field label={t('bu.todo.field.assignee')} value={todo.assignee} />
-        <Field label={t('bu.todo.field.priority')} value={priorityLabel(t, todo.priority)} />
+      <div data-todo-statusbar="" className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+        <ShortField name="status" label={t('bu.todo.field.status')} value={t(statusLabelKey(todo.status))} />
+        <ShortField name="priority" label={t('bu.todo.field.priority')} value={todo.priority ? priorityLabel(t, todo.priority) : ''} />
+        <ShortField name="type" label={t('bu.todo.field.type')} value={todo.type} wide />
+        <ShortField name="source" label={t('bu.todo.field.source')} value={todo.source} wide />
+        <ShortField name="assignee" label={t('bu.todo.field.assignee')} value={todo.assignee} wide />
+        <ShortField name="created" label={t('bu.todo.field.created')} value={formatWhen(todo.created_at)} />
+        <ShortField name="updated" label={t('bu.todo.field.updated')} value={formatWhen(todo.updated_at)} />
+      </div>
+
+      <div className="flex flex-col gap-2">
+        <LongBlock field="problem" label={t('bu.todo.field.problem')} value={todo.problem} />
+        <LongBlock field="details" label={t('bu.todo.field.details')} value={todo.details} />
+      </div>
+
+      <dl className="grid gap-2">
         {todo.batch_id ? <Field label={t('bu.todo.field.batch')} value={batchLabel || todo.batch_id} /> : null}
-        <Field label={t('bu.todo.field.details')} value={todo.details} />
-        <Field label={t('bu.todo.field.created')} value={formatWhen(todo.created_at)} />
-        <Field label={t('bu.todo.field.updated')} value={formatWhen(todo.updated_at)} />
         {todo.deferral ? <Field label={t('bu.todo.field.deferReason')} value={todo.deferral.reason} /> : null}
         {todo.deferral ? <Field label={t('bu.todo.field.reviewCondition')} value={todo.deferral.review_condition} /> : null}
         {todo.decline ? <Field label={t('bu.todo.field.declineReason')} value={todo.decline.reason} /> : null}
@@ -220,16 +251,14 @@ export function TodoDetail({ todo, changes, busy, onClose, onAct, onEdit, onDele
           </label>
           <label className="block text-sm">
             <span className="mb-1 block">{t('bu.todo.field.priority')}</span>
-            <select
-              className="w-full rounded border border-border bg-background px-2 py-1.5"
-              value={priority}
-              onChange={(e) => setPriority(e.target.value)}
-            >
-              <option value="">{t('bu.todo.priority.unset')}</option>
-              {['P0', 'P1', 'P2', 'P3'].map((p) => (
-                <option key={p} value={p}>{t(`bu.todo.priority.${p}`)}</option>
-              ))}
-            </select>
+            <SelectField
+              ui={ui}
+              className="w-full"
+              ariaLabel={t('bu.todo.field.priority')}
+              value={priority ? priority : NONE_VALUE}
+              options={priorityOptions}
+              onChange={(value) => setPriority(value === NONE_VALUE ? '' : value)}
+            />
           </label>
           <label className="block text-sm">
             <span className="mb-1 block">{t('bu.todo.field.details')}</span>

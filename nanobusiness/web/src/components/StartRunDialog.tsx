@@ -3,6 +3,7 @@ import { buApi, BuApiError, type AssetBinding } from '../lib/buApi'
 import { buildParams, initialValues, type ParamInput } from '../lib/buParams'
 import { useBuResource } from '../hooks/useBuResource'
 import type { PanelContext } from '../contract'
+import { SelectField, NONE_VALUE } from './SelectField'
 
 /**
  * The one place an instance is started from the console.
@@ -150,15 +151,16 @@ export function StartRunDialog({
         {!buId && (
           <label className="flex flex-col gap-1 text-sm">
             <span className="text-xs text-muted-foreground">{ctx.t('bu.console.startUnit')}</span>
-            <select
+            <SelectField
+              ui={ui}
               data-start-unit=""
+              className="w-full"
+              ariaLabel={ctx.t('bu.console.startUnit')}
+              placeholder={ctx.t('bu.console.startPickUnit')}
               value={targetBU}
-              onChange={(e) => setTargetBU(e.target.value)}
-              className="h-9 rounded-md border bg-background px-2 text-sm"
-            >
-              <option value="">{ctx.t('bu.console.startPickUnit')}</option>
-              {activeUnits.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
-            </select>
+              options={activeUnits.map((u) => ({ value: u.id, label: u.name }))}
+              onChange={(value) => setTargetBU(value)}
+            />
           </label>
         )}
 
@@ -166,16 +168,15 @@ export function StartRunDialog({
           <div className="flex flex-col gap-3">
             <label className="flex flex-col gap-1 text-sm">
               <span className="text-xs text-muted-foreground">{ctx.t('bu.console.startWorkflow')}</span>
-              <select
+              <SelectField
+                ui={ui}
                 data-start-workflow=""
+                className="w-full"
+                ariaLabel={ctx.t('bu.console.startWorkflow')}
                 value={workflowId}
-                onChange={(e) => setWorkflowId(e.target.value)}
-                className="h-9 rounded-md border bg-background px-2 text-sm"
-              >
-                {published.map((w) => (
-                  <option key={w.id} value={w.id}>{w.name} · {w.tasks} 任务</option>
-                ))}
-              </select>
+                options={published.map((w) => ({ value: w.id, label: `${w.name} · ${w.tasks} 任务` }))}
+                onChange={(value) => setWorkflowId(value)}
+              />
             </label>
 
             {(options.data?.parameters ?? []).length > 0 && (
@@ -187,23 +188,31 @@ export function StartRunDialog({
                       {p.id}{p.required ? ' *' : ''}{p.description ? ` · ${p.description}` : ''}
                     </span>
                     {p.type === 'boolean' ? (
-                      <select
+                      <SelectField
+                        ui={ui}
+                        data-start-param={p.id}
+                        className="w-full"
+                        ariaLabel={p.id}
                         value={values[p.id] === true || values[p.id] === 'true' ? 'true' : 'false'}
-                        onChange={(e) => setValues((prev) => ({ ...prev, [p.id]: e.target.value }))}
-                        className="h-9 rounded-md border bg-background px-2 text-sm"
-                      >
-                        <option value="false">false</option>
-                        <option value="true">true</option>
-                      </select>
+                        options={[
+                          { value: 'false', label: 'false' },
+                          { value: 'true', label: 'true' },
+                        ]}
+                        onChange={(value) => setValues((prev) => ({ ...prev, [p.id]: value }))}
+                      />
                     ) : p.enum && p.enum.length > 0 ? (
-                      <select
-                        value={String(values[p.id] ?? '')}
-                        onChange={(e) => setValues((prev) => ({ ...prev, [p.id]: e.target.value }))}
-                        className="h-9 rounded-md border bg-background px-2 text-sm"
-                      >
-                        <option value="">—</option>
-                        {p.enum.map((v) => <option key={String(v)} value={String(v)}>{String(v)}</option>)}
-                      </select>
+                      <SelectField
+                        ui={ui}
+                        data-start-param={p.id}
+                        className="w-full"
+                        ariaLabel={p.id}
+                        value={String(values[p.id] ?? '') === '' ? NONE_VALUE : String(values[p.id])}
+                        options={[
+                          { value: NONE_VALUE, label: '—' },
+                          ...p.enum.map((v) => ({ value: String(v), label: String(v) })),
+                        ]}
+                        onChange={(value) => setValues((prev) => ({ ...prev, [p.id]: value === NONE_VALUE ? '' : value }))}
+                      />
                     ) : (
                       <input
                         type={p.type === 'number' ? 'number' : 'text'}
@@ -227,17 +236,20 @@ export function StartRunDialog({
                   return (
                     <div key={asset} data-start-input={asset} className="flex flex-wrap items-center gap-1 text-xs">
                       <span className="w-40 truncate font-mono">{asset}</span>
-                      <select
+                      <SelectField
+                        ui={ui}
                         data-start-input-type={asset}
+                        className="w-28"
+                        ariaLabel={asset}
                         value={d.type}
-                        onChange={(e) => patch({ type: e.target.value as RunInputDraft['type'] })}
-                        className="h-8 rounded-md border bg-background px-2 text-xs"
-                      >
-                        <option value="none">{ctx.t('bu.start.pickType')}</option>
-                        <option value="uri">uri</option>
-                        <option value="repo">repo</option>
-                        <option value="artifact">artifact</option>
-                      </select>
+                        options={[
+                          { value: 'none', label: ctx.t('bu.start.pickType') },
+                          { value: 'uri', label: 'uri' },
+                          { value: 'repo', label: 'repo' },
+                          { value: 'artifact', label: 'artifact' },
+                        ]}
+                        onChange={(value) => patch({ type: value as RunInputDraft['type'] })}
+                      />
                       {d.type === 'uri' && (
                         <>
                           <input data-start-input-uri={asset} value={d.uri} onChange={(e) => patch({ uri: e.target.value })}

@@ -15,7 +15,7 @@ const TABS: Partition[] = ['todo', 'run']
 export function PartitionTabs({ partition, todoCount, runCount, onSwitch, t }: Props) {
   const counts: Record<Partition, number> = { todo: todoCount, run: runCount }
   return (
-    <div role="tablist" aria-label={t('bu.panel.partition.label')} className="flex gap-1 border-b px-2">
+    <div role="tablist" aria-label={t('bu.panel.partition.label')} className="flex items-center gap-1">
       {TABS.map((item) => (
         <button
           key={item}
@@ -30,12 +30,12 @@ export function PartitionTabs({ partition, todoCount, runCount, onSwitch, t }: P
           onClick={() => onSwitch(item)}
           className={
             partition === item
-              ? 'border-b-2 border-primary px-3 py-1.5 text-sm font-medium'
-              : 'px-3 py-1.5 text-sm text-muted-foreground hover:text-foreground'
+              ? 'h-8 border-b-2 border-primary px-2 text-xs font-medium'
+              : 'h-8 px-2 text-xs text-muted-foreground hover:text-foreground'
           }
         >
           {t(`bu.panel.partition.${item}`)}
-          <span className="ml-1 text-xs text-muted-foreground">{counts[item]}</span>
+          <span className="ml-1 text-muted-foreground">{counts[item]}</span>
         </button>
       ))}
     </div>

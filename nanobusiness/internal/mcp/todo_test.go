@@ -135,3 +135,20 @@ func TestTodoList_StateReviewedAccepted(t *testing.T) {
 		}
 	}
 }
+
+// L-04: the todo_list description tells an agent the default view hides
+// finished rows and that a state reads them back.
+func TestTodoList_DescriptionNamesTheDefaultHiding(t *testing.T) {
+	for _, tool := range Tools() {
+		if tool.Name != "todo_list" {
+			continue
+		}
+		for _, want := range []string{"view=default", "done", "reviewed", "state=done"} {
+			if !strings.Contains(tool.Description, want) {
+				t.Fatalf("todo_list description lacks %q: %s", want, tool.Description)
+			}
+		}
+		return
+	}
+	t.Fatal("todo_list tool not found")
+}

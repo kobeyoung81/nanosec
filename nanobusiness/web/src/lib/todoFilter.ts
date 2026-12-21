@@ -68,3 +68,16 @@ export function statsFilter(): TodoFilter {
 export function toggleValue(list: string[], value: string): string[] {
   return list.includes(value) ? list.filter((v) => v !== value) : [...list, value]
 }
+
+// defaultHidesFinished mirrors the service's todo.DefaultHidesFinished: only
+// the default view with no explicit state and archived=exclude drops finished
+// rows. A keyword or priority does not lift it.
+export function defaultHidesFinished(view: string, status: string[], archived: ArchivedMode): boolean {
+  return view === 'default' && status.length === 0 && archived === 'exclude'
+}
+
+// listEmptyKey picks the sentence a 0-row list shows: the default view's own
+// hint when finished rows are hidden, the plain "no todos yet" otherwise.
+export function listEmptyKey(view: string, status: string[], archived: ArchivedMode): string {
+  return defaultHidesFinished(view, status, archived) ? 'bu.todo.emptyHidden' : 'bu.todo.empty'
+}

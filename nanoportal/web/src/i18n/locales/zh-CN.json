@@ -2523,6 +2523,7 @@
         "batched": "已入批"
       },
       "empty": "还没有待办。写下一个标题和问题就能开始。",
+      "emptyHidden": "默认不显示已完成和已回看的待办。可在状态筛选中勾选「已完成」或「已回看」查看。",
       "list": {
         "label": "待办列表"
       },
@@ -2600,6 +2601,7 @@
       },
       "stat": {
         "total": "待办总数（含归档）",
+        "defaultDiff": "默认列表不含已完成 {{done}}、已回看 {{reviewed}}、已归档 {{archived}}：{{total}} − {{done}} − {{reviewed}} − {{archived}} = {{default}}",
         "archived": "其中归档",
         "openList": "按同一条件打开列表",
         "dimension": "维度",
@@ -2650,6 +2652,7 @@
           "only": "只看归档"
         },
         "clear": "清空条件",
+        "fullNotice": "当前显示统计全量（含已归档、已完成、已回看）；清空条件后回到默认列表。",
         "priority": "优先级",
         "unset": "未定",
         "all": "全部"

@@ -58,3 +58,12 @@ describe('workbench partitions', () => {
     expect(visibleViews('agent')).toEqual(['default', 'transferred'])
   })
 })
+
+describe('workbench todo query state', () => {
+  it('todoQuery omits state by default and carries reviewed', () => {
+    const base = defaultWorkbenchState()
+    expect(todoQuery(base)).toEqual({ view: 'default' })
+    const reviewed = { ...base, todo: { ...base.todo, state: ['reviewed'] } }
+    expect(todoQuery(reviewed)).toEqual({ view: 'default', state: 'reviewed' })
+  })
+})

@@ -12,6 +12,14 @@ export const STATUSES: TodoStatus[] = [
   'merged', 'delivering', 'done', 'reviewed', 'archived',
 ]
 
+// The status buttons a list filter shows, in display order: the states a
+// person filters a backlog by, finished ones last. The management page and the
+// workbench partition share this list so the two cannot drift apart again.
+export const LIST_STATUS_FILTERS: TodoStatus[] = [
+  'triaged', 'schedulable', 'deferred', 'declined',
+  'merged', 'delivering', 'done', 'reviewed',
+]
+
 export function isTodoStatus(value: string): value is TodoStatus {
   return (STATUSES as string[]).includes(value)
 }

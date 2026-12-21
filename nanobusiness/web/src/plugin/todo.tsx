@@ -7,8 +7,9 @@ import {
   todoApi,
   type ApiBatch, type ApiChange, type ApiMember, type ApiStats, type ApiTodo, type ApiUnit,
 } from '../lib/todoApi'
-import { defaultFilter, filterToQuery, statsFilter, toggleValue, type TodoFilter } from '../lib/todoFilter'
+import { defaultFilter, filterToQuery, listEmptyKey, statsFilter, toggleValue, type TodoFilter } from '../lib/todoFilter'
 import { todoErrorMessage } from '../lib/todoData'
+import { LIST_STATUS_FILTERS } from '../lib/todoStatus'
 import { TodoShell, type TodoTab } from '../components/todo/TodoShell'
 import { TodoForm } from '../components/todo/TodoForm'
 import { TodoList } from '../components/todo/TodoList'
@@ -272,8 +273,11 @@ export function TodoPage({ ctx }: { ctx: PageContext }) {
               {t('bu.todo.filter.clear')}
             </button>
           </div>
+          {filter.archived === 'include' ? (
+            <p className="text-xs text-muted-foreground">{t('bu.todo.filter.fullNotice')}</p>
+          ) : null}
           <div className="flex flex-wrap gap-1">
-            {['triaged', 'schedulable', 'deferred', 'declined', 'merged', 'delivering', 'done'].map((status) => (
+            {LIST_STATUS_FILTERS.map((status) => (
               <button
                 key={status}
                 type="button"
@@ -347,6 +351,7 @@ export function TodoPage({ ctx }: { ctx: PageContext }) {
               limit={PAGE_SIZE}
               onOpen={openTodo}
               onPage={(delta) => setPage((current) => Math.max(1, current + delta))}
+              emptyKey={listEmptyKey('default', filter.status, filter.archived)}
               t={t}
             />
           )}

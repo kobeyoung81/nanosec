@@ -9,17 +9,19 @@ type Props = {
   limit: number
   onOpen: (todo: ApiTodo) => void
   onPage: (delta: number) => void
+  emptyKey?: string
   t: (key: string, options?: Record<string, unknown>) => string
 }
 
 // An empty list says so in words; AC-53 asks for a fixed sentence, not a blank
-// panel that looks like a failure.
-export function TodoList({ todos, total, page, limit, onOpen, onPage, t }: Props) {
+// panel that looks like a failure. A caller whose list hides finished rows
+// passes its own emptyKey so the sentence stays true.
+export function TodoList({ todos, total, page, limit, onOpen, onPage, emptyKey, t }: Props) {
   const info = pageInfo({ todos, total, page, limit, role: '' })
   return (
     <div>
       {todos.length === 0 ? (
-        <p className="px-3 py-6 text-sm text-muted-foreground">{t('bu.todo.empty')}</p>
+        <p className="px-3 py-6 text-sm text-muted-foreground">{t(emptyKey ?? 'bu.todo.empty')}</p>
       ) : (
         <ul aria-label={t('bu.todo.list.label')}>
           {todos.map((todo) => (

@@ -1,5 +1,5 @@
 import type { ApiStats } from '../../lib/todoApi'
-import { statsRows } from '../../lib/todoData'
+import { statsExclusions, statsRows } from '../../lib/todoData'
 import { statusLabelKey } from '../../lib/todoStatus'
 
 type Props = {
@@ -9,9 +9,11 @@ type Props = {
 }
 
 // The archive is a separate row on purpose: the total includes it, the state
-// buckets do not, and the link to the list says which filter it used.
+// buckets do not, and the link to the list says which filter it used. The
+// default-list line reconciles the two counts on screen.
 export function TodoStats({ stats, onOpenList, t }: Props) {
   const rows = statsRows(stats)
+  const exclusions = statsExclusions(stats)
   return (
     <section className="space-y-3">
       <div className="flex flex-wrap items-center gap-4">
@@ -21,6 +23,15 @@ export function TodoStats({ stats, onOpenList, t }: Props) {
           {t('bu.todo.stat.openList')}
         </button>
       </div>
+      <p className="text-sm text-muted-foreground">
+        {t('bu.todo.stat.defaultDiff', {
+          total: stats.total,
+          done: exclusions.done,
+          reviewed: exclusions.reviewed,
+          archived: exclusions.archived,
+          default: exclusions.defaultList,
+        })}
+      </p>
       <p className="text-sm">
         {t('bu.todo.stat.archived')}: <span className="font-medium">{stats.archived}</span>
       </p>

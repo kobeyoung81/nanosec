@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { clearFilter, defaultFilter, filterToQuery, isFilterEmpty, statsFilter, toggleValue } from './todoFilter'
+import {
+  clearFilter, defaultFilter, defaultHidesFinished, filterToQuery, isFilterEmpty, listEmptyKey,
+  statsFilter, toggleValue,
+} from './todoFilter'
 
 describe('todo filter', () => {
   it('builds the query the service parses', () => {
@@ -50,5 +53,22 @@ describe('priority and sort in the filter', () => {
 
   it('keeps the default order out of the query', () => {
     expect(filterToQuery(defaultFilter())).toEqual({ view: 'default' })
+  })
+})
+
+describe('default hide and empty state', () => {
+  it('defaultHidesFinished is true only for the default filter', () => {
+    expect(defaultHidesFinished('default', [], 'exclude')).toBe(true)
+    expect(defaultHidesFinished('default', ['done'], 'exclude')).toBe(false)
+    expect(defaultHidesFinished('default', [], 'include')).toBe(false)
+    expect(defaultHidesFinished('default', [], 'only')).toBe(false)
+    expect(defaultHidesFinished('triage', [], 'exclude')).toBe(false)
+  })
+
+  it('listEmptyKey switches to the default-hidden hint', () => {
+    expect(listEmptyKey('default', [], 'exclude')).toBe('bu.todo.emptyHidden')
+    expect(listEmptyKey('default', ['done'], 'exclude')).toBe('bu.todo.empty')
+    expect(listEmptyKey('default', [], 'include')).toBe('bu.todo.empty')
+    expect(listEmptyKey('triage', [], 'exclude')).toBe('bu.todo.empty')
   })
 })

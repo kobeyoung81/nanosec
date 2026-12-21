@@ -1,6 +1,8 @@
 import type { ApiTodo } from '../../lib/todoApi'
 import type { TodoConditions, TodoView } from '../../lib/workbenchFilters'
 import { visibleViews } from '../../lib/workbenchFilters'
+import { listEmptyKey } from '../../lib/todoFilter'
+import { LIST_STATUS_FILTERS } from '../../lib/todoStatus'
 import { TodoForm } from '../todo/TodoForm'
 import { TodoList } from '../todo/TodoList'
 
@@ -18,8 +20,6 @@ type Props = {
   onCreate: (input: { title: string; problem: string; type: string; source: string; assignee: string; details: string; priority: string }) => void
   t: (key: string, options?: Record<string, unknown>) => string
 }
-
-const STATUSES = ['triaged', 'schedulable', 'deferred', 'declined', 'merged', 'delivering', 'done']
 
 // The backlog partition: three views, its own status/priority/sort controls, a
 // quick add into the selected unit and the shared list. The keyword is the one
@@ -78,7 +78,7 @@ export function TodoPartition({
       </div>
 
       <div className="flex flex-wrap gap-1 border-b px-2 py-1">
-        {STATUSES.map((status) => (
+        {LIST_STATUS_FILTERS.map((status) => (
           <button
             key={status}
             type="button"
@@ -115,6 +115,7 @@ export function TodoPartition({
           limit={limit}
           onOpen={onOpen}
           onPage={onPage}
+          emptyKey={listEmptyKey(conditions.view, conditions.state, 'exclude')}
           t={t}
         />
       </div>

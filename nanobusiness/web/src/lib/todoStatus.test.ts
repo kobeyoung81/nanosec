@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { STATUSES, actionLabelKey, isDecision, isTodoStatus, statusLabelKey, statusTone } from './todoStatus'
+import { LIST_STATUS_FILTERS, STATUSES, actionLabelKey, isDecision, isTodoStatus, statusLabelKey, statusTone } from './todoStatus'
 
 describe('todo statuses', () => {
   it('has the ten states the service writes', () => {
@@ -22,5 +22,18 @@ describe('todo statuses', () => {
       expect(actionLabelKey(action)).toBe(`bu.todo.action.${action}`)
     }
     expect(isDecision('triage')).toBe(false)
+  })
+})
+
+describe('list status filters', () => {
+  it('lists the selectable statuses including reviewed', () => {
+    expect(LIST_STATUS_FILTERS).toEqual([
+      'triaged', 'schedulable', 'deferred', 'declined',
+      'merged', 'delivering', 'done', 'reviewed',
+    ])
+    expect(LIST_STATUS_FILTERS).toContain('done')
+    expect(LIST_STATUS_FILTERS).toContain('reviewed')
+    expect(LIST_STATUS_FILTERS).not.toContain('triage')
+    expect(LIST_STATUS_FILTERS).not.toContain('archived')
   })
 })

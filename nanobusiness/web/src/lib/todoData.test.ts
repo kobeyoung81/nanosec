@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   batchActions, batchName, batchStateLabelKey, deliverBlocked, formatWhen, hasNextPage,
-  pageInfo, priorityLabel, quickAddReady, statsRows, todoErrorMessage, todoRef, triageRows,
+  pageInfo, priorityLabel, quickAddReady, statsExclusions, statsRows, todoErrorMessage, todoRef, triageRows,
 } from './todoData'
 import type { ApiTodo } from './todoApi'
 
@@ -125,5 +125,23 @@ describe('field refusals read as concepts', () => {
     expect(text).toContain('bu.todo.error.notEditable.hint.unit')
     // The hint must not be the label again (review F7).
     expect(text).not.toMatch(/"hint":"bu.todo.field.unit"/)
+  })
+})
+
+describe('stats exclusions', () => {
+  it('statsExclusions reconciles the total with the default list', () => {
+    const stats = {
+      total: 11, archived: 1,
+      by_status: { done: 2, reviewed: 2, schedulable: 6, archived: 1 },
+      by_type: {}, by_source: {}, by_assignee: {},
+    }
+    expect(statsExclusions(stats)).toEqual({
+      done: 2, reviewed: 2, archived: 1, excluded: 5, defaultList: 6,
+    })
+  })
+
+  it('treats a missing bucket as zero and never goes negative', () => {
+    expect(statsExclusions({ total: 1, archived: 2, by_status: {}, by_type: {}, by_source: {}, by_assignee: {} }))
+      .toEqual({ done: 0, reviewed: 0, archived: 2, excluded: 2, defaultList: 0 })
   })
 })

@@ -70,6 +70,25 @@ export function hasNextPage(page: ApiPage): boolean {
   return page.page * page.limit < page.total
 }
 
+export type StatsExclusions = {
+  done: number
+  reviewed: number
+  archived: number
+  excluded: number
+  defaultList: number
+}
+
+// statsExclusions reconciles the statistics total with the default list: the
+// default view leaves done, reviewed and archived rows out, so the three
+// buckets and the total are enough to show the formula on screen.
+export function statsExclusions(stats: ApiStats): StatsExclusions {
+  const done = stats.by_status?.done ?? 0
+  const reviewed = stats.by_status?.reviewed ?? 0
+  const archived = stats.archived ?? 0
+  const excluded = done + reviewed + archived
+  return { done, reviewed, archived, excluded, defaultList: Math.max(0, stats.total - excluded) }
+}
+
 // triageRows is the triage view's promise: one row per request, whatever how
 // many times it was asked for.
 export function triageRows(todos: ApiTodo[]): ApiTodo[] {

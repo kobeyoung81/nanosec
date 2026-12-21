@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { ApiBatch, ApiChange, ApiTodo } from '../../lib/todoApi'
 import { statusLabelKey } from '../../lib/todoStatus'
-import { batchName, deliverBlocked, formatWhen, priorityLabel, todoRef } from '../../lib/todoData'
+import { batchName, deliverBlocked, formatWhen, formatWhenCompact, priorityLabel, todoRef } from '../../lib/todoData'
 import { TodoActionBar } from './TodoActionBar'
 import { TransferDialog, needsForm } from './TransferDialog'
 import { EvidenceList } from './EvidenceList'
@@ -37,12 +37,12 @@ function Field({ label, value }: { label: string; value?: string }) {
   )
 }
 
-function ShortField({ name, label, value, wide }: { name: string; label: string; value?: string; wide?: boolean }) {
+function ShortField({ name, label, value, wide, hint }: { name: string; label: string; value?: string; wide?: boolean; hint?: string }) {
   if (!value) return null
   return (
-    <span data-todo-short={name} className="inline-flex items-center gap-1 whitespace-nowrap">
-      <span className="text-muted-foreground">{label}</span>
-      <span className={wide ? 'max-w-[10rem] truncate' : undefined} title={wide ? value : undefined}>{value}</span>
+    <span data-todo-short={name} className="inline-flex flex-col gap-px whitespace-nowrap leading-none">
+      <span className="text-[10px] text-muted-foreground">{label}</span>
+      <span className={wide ? 'max-w-[16rem] truncate' : undefined} title={hint ?? (wide ? value : undefined)}>{value}</span>
     </span>
   )
 }
@@ -100,14 +100,14 @@ export function TodoDetail({ ui, todo, changes, busy, onClose, onAct, onEdit, on
         </button>
       </header>
 
-      <div data-todo-statusbar="" className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+      <div data-todo-statusbar="" className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
         <ShortField name="status" label={t('bu.todo.field.status')} value={t(statusLabelKey(todo.status))} />
         <ShortField name="priority" label={t('bu.todo.field.priority')} value={todo.priority ? priorityLabel(t, todo.priority) : ''} />
         <ShortField name="type" label={t('bu.todo.field.type')} value={todo.type} wide />
         <ShortField name="source" label={t('bu.todo.field.source')} value={todo.source} wide />
         <ShortField name="assignee" label={t('bu.todo.field.assignee')} value={todo.assignee} wide />
-        <ShortField name="created" label={t('bu.todo.field.created')} value={formatWhen(todo.created_at)} />
-        <ShortField name="updated" label={t('bu.todo.field.updated')} value={formatWhen(todo.updated_at)} />
+        <ShortField name="created" label={t('bu.todo.field.created')} value={formatWhenCompact(todo.created_at, new Date())} hint={formatWhen(todo.created_at)} />
+        <ShortField name="updated" label={t('bu.todo.field.updated')} value={formatWhenCompact(todo.updated_at, new Date())} hint={formatWhen(todo.updated_at)} />
       </div>
 
       <div className="flex flex-col gap-2">

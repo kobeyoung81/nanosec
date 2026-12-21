@@ -30,6 +30,12 @@ describe('todo detail layout', () => {
     }
     expect(source.indexOf('data-todo-statusbar=""')).toBeLessThan(source.indexOf('<LongBlock field="problem"'))
     expect(source).not.toContain('sm:grid-cols-2')
+    expect(source).toContain('inline-flex flex-col gap-px')
+    expect(source).toContain('text-[10px]')
+    expect(source).toContain('max-w-[16rem] truncate')
+    expect(source).not.toContain('max-w-[10rem]')
+    expect(source).toContain('formatWhenCompact(todo.created_at, new Date())')
+    expect(source).toContain('formatWhenCompact(todo.updated_at, new Date())')
   })
 
   it('problem and details are full-width stacked blocks', () => {

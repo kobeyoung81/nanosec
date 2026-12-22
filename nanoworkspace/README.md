@@ -29,24 +29,31 @@ forwards the request through the container's tunnel.
 
 | | |
 |---|---|
-| Collections | `workspace_conv_channels`, `workspace_conv_members`, `workspace_conv_threads`, `workspace_conv_messages`, `workspace_goals` |
+| Collections | `workspace_conv_channels`, `workspace_conv_members`, `workspace_conv_threads`, `workspace_conv_messages`, `workspace_cron_tasks` |
 | Port | `8080` in the network, reached through the console's nginx at `/api/user/v1/*` and `/api/v1/workspace/*` |
 | Upstream | the browser, through the console |
 | Downstream | `nanoprovisioner` — tunnels terminate there; `nanobus` is the fallback while a container still dials it |
 | Reads from | `nanoportal` (who owns this agent), `nanoauth` (the caller's token) |
 
-## The task a topic belongs to
+## Scheduled tasks
 
-A topic may claim exactly one goal. The claim lives on the topic (`task_ref`), so
-it survives the session key it was created from:
+Scheduled tasks are platform objects in `workspace_cron_tasks`, not files in the
+agent container. The service's 1s dispatcher finds enabled tasks whose
+`state.next_run_at_ms` is due, advances the trigger point with a conditional
+update (only the winner of that advance posts, so a trigger point fires once even
+with several replicas) and posts one inbound message (`source: cron`) to the task's
+own conversation (`channel:chat_id`).
 
-- The first goal created from a session in the topic claims it; a second goal on
-  the same topic is refused with `409 this topic already has a task`.
-- A goal that reaches `achieved`, `failed` or `cancelled` appends one system row
-  to the topic (`任务「…」已完成：…`), so the channel reads the ending without
-  opening the task panel.
-- Deleting a finished goal releases the topic. A rollback releases it only if the
-  same goal still holds it.
+- Browser routes `/api/v1/workspace/cron/tasks` (alias `/api/user/v1/cron/tasks`)
+  serve the account's tasks; `/internal/v1/cron/tasks` is the self-scope agent
+  surface (`cron` capability) and `/internal/v1/cron/admin/tasks` the account-wide
+  `cron_admin` surface; the internal routes reject anything that is not an internal
+  token context.
+- `nanoworkspace cron import --backup-dir <dir> [--dry-run] [--user <id>]` migrates
+  the old per-agent `agent/cron.json` files (idempotent, deterministic ids) and
+  leaves the old files untouched.
+- `nanoworkspace goals purge --backup <dir> [--dry-run]` backs up and clears the
+  retired `workspace_goals` rows and the topics' `task_ref`.
 
 ## Reading a channel
 

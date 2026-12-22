@@ -216,6 +216,7 @@ func TestCronImportDryRunAndUserFilter(t *testing.T) {
 		{{ID: "agent-b", UserID: "u2"}},
 	}
 	raw := legacyFile(t, threeJobs()...)
+	var dryOut bytes.Buffer
 	deps := cronImportDeps{
 		listAgents: pageLister(pages),
 		readFile: func(_ context.Context, agentID, _, _ string) (string, bool, error) {
@@ -223,11 +224,18 @@ func TestCronImportDryRunAndUserFilter(t *testing.T) {
 		},
 		repo: repo,
 		now:  func() time.Time { return time.Date(2026, 12, 22, 10, 0, 0, 0, time.UTC) },
+		out:  &dryOut,
 	}
 	dir := t.TempDir()
 	res, err := runCronImport(ctx, deps, cronImportOptions{BackupDir: dir, DryRun: true})
 	if err != nil {
 		t.Fatalf("dry run: %v", err)
+	}
+	// §7.3 step 2: the dry run prints per-agent counts and the total.
+	for _, want := range []string{"agent=agent-a jobs=3", "agent=agent-b jobs=3", "agents_total=2"} {
+		if !strings.Contains(dryOut.String(), want) {
+			t.Errorf("dry-run output missing %q: %q", want, dryOut.String())
+		}
 	}
 	if res.AgentsScanned != 2 || res.JobsImported != 6 || res.JobsSkipped != 0 {
 		t.Fatalf("dry run result = %+v", res)

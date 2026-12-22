@@ -4,6 +4,7 @@ import {
   cronApi,
   cronErrorMessage,
   formatRun,
+  mergeServerEnabled,
   normalizeAgents,
   parseAtInput,
   scheduleLabel,
@@ -77,6 +78,14 @@ describe('cronApi formatting helpers', () => {
     expect(cronErrorMessage(new CronApiError('cron_name_required', 400, 'name is required'), t)).toBe('name is required')
     expect(cronErrorMessage(new Error('network down'), t)).toBe('network down')
     expect(cronErrorMessage(new CronApiError('cron_at_past', 400, ''), t)).toBe('bu.cron.err.atPast')
+  })
+
+  it('mergeServerEnabled syncs only the checkbox and keeps the other inputs', () => {
+    const draft = { name: 'typed', enabled: true }
+    expect(mergeServerEnabled(draft, { enabled: false })).toEqual({ name: 'typed', enabled: false })
+    // Nothing changed: the same object comes back.
+    expect(mergeServerEnabled(draft, { enabled: true })).toBe(draft)
+    expect(mergeServerEnabled(draft, null)).toBe(draft)
   })
 })
 

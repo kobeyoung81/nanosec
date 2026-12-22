@@ -248,6 +248,23 @@ func decodeCronBody(w http.ResponseWriter, r *http.Request, dst any) bool {
 	return true
 }
 
+// scheduleEqual reports whether an update actually changes the trigger rule.
+// A six-field save sends the current schedule back unchanged; that must not be
+// mistaken for a schedule edit (a fired one-shot stays editable, B1).
+func scheduleEqual(a, b cron.Schedule) bool {
+	if a.Kind != b.Kind || a.Expr != b.Expr || !int64PtrEqual(a.EveryMS, b.EveryMS) {
+		return false
+	}
+	return int64PtrEqual(a.AtMS, b.AtMS)
+}
+
+func int64PtrEqual(a, b *int64) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return *a == *b
+}
+
 func (s *Server) handleCronList(w http.ResponseWriter, r *http.Request, caller cronCaller) {
 	if !s.cronReady(w) {
 		return
@@ -422,12 +439,19 @@ func (s *Server) handleCronUpdate(w http.ResponseWriter, r *http.Request, caller
 		task.Mode = *body.Mode
 	}
 	if body.Schedule != nil {
-		task.Schedule = *body.Schedule
-		touchedTiming = true
+		if !scheduleEqual(task.Schedule, *body.Schedule) {
+			task.Schedule = *body.Schedule
+			touchedTiming = true
+		}
 	}
 	if body.Enabled != nil {
+		// Only an actual toggle re-checks the clock-dependent rules: a six-field
+		// save of a fired one-shot task sends enabled:false unchanged, and it
+		// must stay editable (C-05, AC-18).
+		if *body.Enabled != wasEnabled {
+			touchedTiming = true
+		}
 		task.Enabled = *body.Enabled
-		touchedTiming = true
 	}
 	if body.AgentID != nil {
 		if caller.agentID != "" {

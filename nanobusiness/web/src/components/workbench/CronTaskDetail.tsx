@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { ApiAgentRef, CronTask, CronWrite } from '../../lib/cronApi'
-import { agentLabel, parseAtInput, toAtInput } from '../../lib/cronApi'
+import { agentLabel, mergeServerEnabled, parseAtInput, toAtInput } from '../../lib/cronApi'
 import { SelectField, type UiKit } from '../SelectField'
 
 type Props = {
@@ -62,6 +62,14 @@ export function CronTaskDetail({ ui, task, creating, agents, busy, error, onSave
     // Reset only when the selection changes; typing must survive parent renders.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [taskId, creating])
+
+  // The top enable/disable button changes task.enabled without changing the
+  // selection. Sync only the checkbox so the next save sends the server's
+  // current value and never silently re-enables (or disables) the task (B2).
+  useEffect(() => {
+    setDraft((current) => mergeServerEnabled(current, task))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [task?.enabled, taskId])
 
   if (!task && !creating) {
     return <p data-cron-select="" className="p-4 text-xs text-muted-foreground">{t('bu.cron.select')}</p>

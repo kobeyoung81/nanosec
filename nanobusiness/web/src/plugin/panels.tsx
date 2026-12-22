@@ -243,7 +243,9 @@ export function TasksPanel({ ctx }: { ctx: PanelContext }) {
       })
       .catch((err) => {
         setCronError(cronErrorMessage(err, t))
-        setCronLoaded(true)
+        // Leave the list unloaded and clear the guard so entering the tab again
+        // retries instead of sticking on a failed first load (N2).
+        cronStarted.current = false
       })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.partition])

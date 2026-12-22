@@ -192,6 +192,14 @@ func runCronImport(ctx context.Context, deps cronImportDeps, opts cronImportOpti
 	importAt := deps.now().UTC()
 	report := cronImportReport{ImportedAt: importAt.Format(time.RFC3339)}
 
+	// §7.3 step 2: a dry run prints each agent's job count and the total so the
+	// operator can compare it with what the real run will report.
+	printAgent := func(agentReport cronImportAgentReport) {
+		if opts.DryRun {
+			fmt.Fprintf(deps.out, "agent=%s jobs=%d\n", agentReport.AgentID, len(agentReport.Jobs))
+		}
+	}
+
 	cursor := ""
 	seen := map[string]bool{}
 	for {
@@ -213,17 +221,20 @@ func runCronImport(ctx context.Context, deps cronImportDeps, opts cronImportOpti
 			if err != nil {
 				agentReport.Error = err.Error()
 				report.Agents = append(report.Agents, agentReport)
+				printAgent(agentReport)
 				continue
 			}
 			if !found {
 				// An agent that never scheduled anything has no file.
 				report.Agents = append(report.Agents, agentReport)
+				printAgent(agentReport)
 				continue
 			}
 			var persisted legacyCronFile
 			if err := json.Unmarshal([]byte(raw), &persisted); err != nil {
 				agentReport.Error = "parse " + legacyCronPath + ": " + err.Error()
 				report.Agents = append(report.Agents, agentReport)
+				printAgent(agentReport)
 				continue
 			}
 			for _, job := range persisted.Jobs {
@@ -247,6 +258,7 @@ func runCronImport(ctx context.Context, deps cronImportDeps, opts cronImportOpti
 				res.JobsImported++
 			}
 			report.Agents = append(report.Agents, agentReport)
+			printAgent(agentReport)
 		}
 		if next == "" || next == cursor {
 			break
@@ -254,6 +266,9 @@ func runCronImport(ctx context.Context, deps cronImportDeps, opts cronImportOpti
 		cursor = next
 	}
 
+	if opts.DryRun {
+		fmt.Fprintf(deps.out, "agents_total=%d\n", res.AgentsScanned)
+	}
 	if !opts.DryRun {
 		report.Counts = res
 		if err := os.MkdirAll(opts.BackupDir, 0o755); err != nil {

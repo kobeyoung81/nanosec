@@ -54,11 +54,11 @@ or restarted on its own. Three rules hold the split together:
 | `nanobus` | `nanobus` | Message transport: HTTP RPC (`POST /api/v1/rpc`), REST, SSE; per-user inbound/outbound queues; agent tunnel (files, git, terminals); runner registry; WeChat KF cursors. It forwards the console's writes to the module that owns the collection instead of performing them. | **yes** — `bus_*`, `sys_*` (reads `provisioner_*` for the console) |
 | `nanogateway` | `nanogateway` | Channel adapters (CLI, WeCom, Feishu, web chat, WeChat KF); identity resolution; one SSE subscription per channel for outbound delivery. | no |
 | `nanoportal` | `nanoportal` (Go server + nginx + React) | The user console and the user-facing data: agents, agent groups, binding preferences, the conversation projection, the console's operational views (users, containers, overview, conversations, runtime, runners). nginx sends the catalogue/config/audit pages straight to the admin module, identity straight to nanoauth and files/git to the workspace module; the portal server keeps only the surfaces whose data it holds, plus the terminal bridge (the tunnel belongs to the provisioner). | **yes** — `portal_*` |
-| `nanoagent` | `nanosec` (one container per user) | The user's runtime. Inside the container a **hypervisor** supervises one child process per agent; each child runs the ReAct loop, tools, skills, memory, cron and its own JSONL sessions. | no (files live in the container volume) |
+| `nanoagent` | `nanosec` (one container per user) | The user's runtime. Inside the container a **hypervisor** supervises one child process per agent; each child runs the ReAct loop, tools, skills, memory and its own JSONL sessions. | no (files live in the container volume) |
 | `nanoprovisioner` | `nanoprovisioner` | Consumes the provisioning queue; creates, restarts and disposes agent containers through docker / swarm / k8s; applies per-tier quotas. | **yes** — `provisioner_*` |
 | `nanoauth` | `nanoauth` | Accounts, channel links, OAuth links, refresh tickets, git shortcuts, per-user secrets; login, RS256 tokens and JWKS; corporate-directory login. | **yes** — `auth_*` |
 | `nanoadmin` | `nanoadmin` | The platform catalogue and configuration: config items, agent types and overrides, prompts, models/providers, capabilities (built-in tools, skills, MCP), permission keys, alert rules, the audit log. | **yes** — `admin_*` |
-| `nanoworkspace` | `nanoworkspace` | The agent workspace surface: file listing, previews, uploads, the git panel and long-running goals. Files and conversations are forwarded through the container's tunnel; the goal rows (`workspace_goals`: lifecycle, rounds, budgets) are the one thing it stores itself, because a goal must survive a restart of both this service and the container. | **yes** — `workspace_goals` (the `sys_*` migration bookkeeping is shared) |
+| `nanoworkspace` | `nanoworkspace` | The agent workspace surface: file listing, previews, uploads, the git panel, the conversation ledger and the platform scheduled tasks. Files and conversations are forwarded through the container's tunnel; the conversation tables (`workspace_conv_*`) and scheduled tasks (`workspace_cron_tasks`) are what it stores itself, because both must survive a restart of this service and the container. | **yes** — `workspace_conv_*`, `workspace_cron_tasks` (the `sys_*` migration bookkeeping is shared) |
 | `nanoartifacts` | `nanoartifacts` | The work library: spaces, nodes, artifacts, GridFS bodies, the MCP endpoint agents publish through, and its own front end. | **yes** — `artifacts_*` |
 | `nanoui` | `nanoui-backend` | WeChat Mini Program BFF: login forward, account, subscriptions, preferences. | no (talks to nanoauth) |
 
@@ -689,10 +689,14 @@ task. Besides the conversational loop, the runtime runs small utility calls with
 own prompts (summarise, title, memory flush), so a compaction can move durable facts
 into the agent's memory file before the summary replaces the turns.
 
-Scheduled tasks live in `agent/cron.json`. Firing a task posts an inbound message
-with `source: cron`, so it starts a real turn in a conversation of its own; because no
+Scheduled tasks live in the platform's `workspace_cron_tasks` collection (owned by
+`nanoworkspace`); the container no longer runs a cron loop. The workspace dispatcher
+claims each due trigger point atomically and posts an inbound message with
+`source: cron`, so it starts a real turn in a conversation of its own; because no
 user is present, the `question` tool refuses instead of blocking, and the run's mode
-comes from the task, then the agent, then the platform default (`build`).
+comes from the task, then the agent's setting, then the platform default (`build`).
+The `cron` tool manages the caller's own tasks; `cron_admin` (off by default, granted
+through the normal capability plane) manages every task of the account.
 
 **Conversation commands** (sent as an ordinary message in a conversation):
 

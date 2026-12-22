@@ -197,6 +197,8 @@ describe('workbench cron partition wiring', () => {
     expect(source).toContain('cronApi.agents()')
     expect(source).toContain('cronLoaded ? cronTasks.length : undefined')
     expect(source).not.toContain('Promise.all([cronApi.list(), cronApi.agents(), todoApi')
+    // A failed first load clears the guard so the next entry retries (N2).
+    expect(source).toContain('cronStarted.current = false')
   })
 
   it('the unit selector is disabled on the cron partition', () => {

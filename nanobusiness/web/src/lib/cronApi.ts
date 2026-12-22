@@ -170,6 +170,18 @@ export function toAtInput(ms: number | undefined | null): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
+/** mergeServerEnabled syncs the form's enable checkbox with the latest server
+ *  value after the top enable/disable button. It never touches the other
+ *  fields, so unsaved text survives; the draft object is returned unchanged
+ *  when the values already agree. */
+export function mergeServerEnabled<T extends { enabled: boolean }>(
+  draft: T,
+  task: { enabled: boolean } | null,
+): T {
+  if (!task || draft.enabled === task.enabled) return draft
+  return { ...draft, enabled: task.enabled }
+}
+
 export function cronErrorMessage(
   err: unknown,
   t: (key: string, options?: Record<string, unknown>) => string,

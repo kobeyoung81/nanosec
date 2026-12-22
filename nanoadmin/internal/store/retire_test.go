@@ -169,3 +169,33 @@ func TestRetireAgentTypesDeletesSeeded(t *testing.T) {
 		t.Fatalf("count: %v", err)
 	}
 }
+
+// AC-36 (sync half): cron_admin is an ordinary builtin-tool catalog row, written
+// by SyncBuiltinTools with its declared default (false), so the capability
+// plane can carry a per-agent override for it.
+func TestSyncBuiltinTools_CronAdminDefaultOff(t *testing.T) {
+	s := testStore(t)
+	if err := s.SyncBuiltinTools([]nanoprotocol.BuiltinToolDef{
+		{ID: "cron", Description: "Schedule jobs", DefaultEnabled: true},
+		{ID: "cron_admin", Description: "Manage every scheduled task of this account", DefaultEnabled: false},
+	}); err != nil {
+		t.Fatalf("SyncBuiltinTools: %v", err)
+	}
+	tools, err := s.ListBuiltinTools()
+	if err != nil {
+		t.Fatalf("ListBuiltinTools: %v", err)
+	}
+	found := false
+	for _, tool := range tools {
+		if tool.ID != "cron_admin" {
+			continue
+		}
+		found = true
+		if tool.DefaultEnabled {
+			t.Fatal("cron_admin default_enabled = true, want false")
+		}
+	}
+	if !found {
+		t.Fatal("cron_admin is not in admin_builtin_tools after a sync that announced it")
+	}
+}

@@ -489,3 +489,44 @@ func TestCronInternalRequiresCapabilityAndAgentHeader(t *testing.T) {
 		t.Fatalf("missing agent header = %d %v", resp.StatusCode, out)
 	}
 }
+
+// B1 regression: a one-shot task that already fired is disabled and keeps its
+// past at_ms (T-12). The detail form saves the six writable fields back — the
+// unchanged enabled:false and schedule must not re-check the clock rule, or
+// the task could never be edited again.
+func TestCronUpdateFiredAt(t *testing.T) {
+	env := newCronTestEnv(t, stubCaps{})
+	now := time.Now().UTC()
+	past := now.Add(-time.Hour).UnixMilli()
+	at := &cron.Task{
+		ID: "cron-at", UserID: "u1", AgentID: "agent-a", Name: "fired one-shot",
+		Message: "do it", Channel: "web", ChatID: "task-at", Mode: "",
+		Enabled: false, Schedule: cron.Schedule{Kind: cron.KindAt, AtMS: &past},
+		CreatedAt: now, UpdatedAt: now,
+	}
+	if err := env.repo.Create(context.Background(), at); err != nil {
+		t.Fatalf("seed fired at task: %v", err)
+	}
+	body := fmt.Sprintf(
+		`{"name":"renamed","message":"do it","agent_id":"agent-a","schedule":{"kind":"at","at_ms":%d},"mode":"","enabled":false}`,
+		past)
+	resp, out := env.browser(t, http.MethodPut, "/api/v1/workspace/cron/tasks/cron-at", body)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("six-field save on a fired at task = %d: %v", resp.StatusCode, out)
+	}
+	task := out["task"].(map[string]any)
+	if task["name"] != "renamed" || task["enabled"] != false {
+		t.Fatalf("task = %v, want renamed and still disabled", task)
+	}
+	if _, hasNext := task["state"].(map[string]any)["next_run_at_ms"]; hasNext {
+		t.Fatalf("fired at task gained a next run: %v", task["state"])
+	}
+	// Re-enabling the same past one-shot is still refused.
+	enableBody := fmt.Sprintf(
+		`{"name":"renamed","message":"do it","agent_id":"agent-a","schedule":{"kind":"at","at_ms":%d},"mode":"","enabled":true}`,
+		past)
+	resp, out = env.browser(t, http.MethodPut, "/api/v1/workspace/cron/tasks/cron-at", enableBody)
+	if resp.StatusCode != http.StatusBadRequest || out["code"] != cron.CodeAtPast {
+		t.Fatalf("re-enabling a past one-shot = %d %v, want 400 %s", resp.StatusCode, out, cron.CodeAtPast)
+	}
+}

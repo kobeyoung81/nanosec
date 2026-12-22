@@ -42,4 +42,10 @@ describe('workbench cron detail', () => {
   it('new-task mode maps follow onto the empty API value', () => {
     expect(source).toContain("mode: draft.mode === 'follow' ? '' : draft.mode")
   })
+
+  it('the checkbox follows the server value after the top toggle button (B2)', () => {
+    expect(source).toContain('mergeServerEnabled')
+    expect(source).toContain('setDraft((current) => mergeServerEnabled(current, task))')
+    expect(source).toContain('[task?.enabled, taskId]')
+  })
 })

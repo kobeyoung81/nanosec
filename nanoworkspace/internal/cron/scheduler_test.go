@@ -304,3 +304,47 @@ func TestDeliveryFailureRecordsError(t *testing.T) {
 		t.Fatalf("state = %+v", got.State)
 	}
 }
+
+// staleDueRepo hands the same due snapshot to every Tick, like two replicas
+// that read the due list before either advanced it: the claim is the only thing
+// that decides who posts.
+type staleDueRepo struct {
+	*MemoryRepo
+	snapshot []*Task
+}
+
+func (r *staleDueRepo) Due(_ context.Context, _ int64, _ int) ([]*Task, error) {
+	out := make([]*Task, 0, len(r.snapshot))
+	for _, task := range r.snapshot {
+		out = append(out, cloneTask(task))
+	}
+	return out, nil
+}
+
+func TestLostClaimDoesNotPost(t *testing.T) {
+	now := time.Date(2026, 12, 22, 10, 0, 0, 0, time.UTC)
+	ctx := context.Background()
+	mem := NewMemoryRepo()
+	task := everyTask("cron-claim", "u1", "agent-a", now.Add(-time.Second), 60_000)
+	if err := mem.Create(ctx, task); err != nil {
+		t.Fatal(err)
+	}
+	snap, err := mem.Due(ctx, now.UnixMilli(), 10)
+	if err != nil || len(snap) != 1 {
+		t.Fatalf("snapshot = %d, %v", len(snap), err)
+	}
+	repo := &staleDueRepo{MemoryRepo: mem, snapshot: snap}
+	post := &recordPoster{}
+	s := newTestScheduler(repo, post, stubModes{mode: "build"}, now)
+	if n, err := s.Tick(ctx); err != nil || n != 1 {
+		t.Fatalf("first tick = %d, %v, want 1", n, err)
+	}
+	// The second tick sees the same stale due row; its claim loses, so it must
+	// not post.
+	if n, err := s.Tick(ctx); err != nil || n != 0 {
+		t.Fatalf("second tick = %d, %v, want 0", n, err)
+	}
+	if post.count() != 1 {
+		t.Fatalf("posted %d messages for one trigger point, want 1", post.count())
+	}
+}

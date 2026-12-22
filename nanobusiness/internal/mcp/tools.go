@@ -119,13 +119,20 @@ func Tools() []Tool {
 			InputSchema: obj(map[string]any{"task_id": str}, "task_id")},
 		{Name: "task_ack", Description: "Acknowledge a task this seat was assigned: it enters progress and the long lease starts. Only the assignee may call it",
 			InputSchema: obj(map[string]any{"task_id": str}, "task_id")},
-		{Name: "asset_put", Description: "Record an asset revision: inline text, a workspace file (text_file), or a locator for bytes the platform does not hold. Prefer text_file for anything longer than a few paragraphs: the runtime uploads the file, so the document never travels through the tool arguments.",
+		{Name: "asset_put", Description: "Record an asset revision. Three submission forms, pass exactly one: text (short inline body), text_file (a workspace file the runtime uploads and types from its extension), or locator (an external address: repo and artifact are writable, uri is read-only). Prefer text_file for anything longer than a few paragraphs so the document never travels through the tool arguments.",
 			InputSchema: obj(map[string]any{
-				"task_id": str, "asset": str, "text": str, "media_type": str,
+				"task_id": str, "asset": str,
+				"text": map[string]any{
+					"type":        "string",
+					"description": "Inline body for short text. Mutually exclusive with text_file and locator.",
+				},
+				"media_type": map[string]any{
+					"type":        "string",
+					"description": "MIME type of the delivery, e.g. text/markdown, text/plain, application/json. Optional: for text_file it defaults to the type inferred from the file extension; if given and it differs from the uploaded file's type the call is refused.",
+				},
 				"text_file": map[string]any{
 					"type":        "string",
-					"format":      "uri",
-					"description": "Path to the file inside your workspace, e.g. work/architecture.md. Pass the path; the runtime uploads it for you.",
+					"description": "Path to a file inside your workspace, e.g. work/architecture.md. Pass a workspace-relative path, not a URI (no scheme prefix such as work: or file:). The runtime uploads the file and infers its media type from the extension. Accepts text/markdown, text/plain, application/json.",
 					"x-mcp-file": map[string]any{
 						"transferModes":  []string{"upload"},
 						"uploadEndpoint": "/mcp/blobs",
@@ -133,7 +140,10 @@ func Tools() []Tool {
 						"maxSize":        256 << 10,
 					},
 				},
-				"locator": map[string]any{"type": "object"},
+				"locator": map[string]any{
+					"type":        "object",
+					"description": "External address object: {type: repo|artifact|uri, ...}. repo and artifact are writable; uri is read-only. Mutually exclusive with text and text_file.",
+				},
 			}, "task_id", "asset")},
 		{Name: "asset_get", Description: "Read one asset of this task: content, URL or repository, plus the revision",
 			InputSchema: obj(map[string]any{"task_id": str, "asset": str}, "task_id", "asset")},

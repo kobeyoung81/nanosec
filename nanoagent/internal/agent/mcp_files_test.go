@@ -14,9 +14,9 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/kobeyoung81/nanosec/nanoprotocol"
 	"github.com/kobeyoung81/nanosec/nanoagent/internal/mcp"
 	"github.com/kobeyoung81/nanosec/nanoagent/internal/tool"
+	"github.com/kobeyoung81/nanosec/nanoprotocol"
 )
 
 // fakeFileServer is a minimal MCP server that also speaks the byte side
@@ -27,6 +27,7 @@ type fakeFileServer struct {
 	mu         sync.Mutex
 	arguments  map[string]any
 	uploaded   []byte
+	uploadType string
 	uploadHits int
 	rawBody    []byte
 	rawHash    string
@@ -55,6 +56,7 @@ func (f *fakeFileServer) handler() http.Handler {
 		}
 		f.mu.Lock()
 		f.uploaded = body
+		f.uploadType = r.Header.Get("Content-Type")
 		f.uploadHits++
 		f.mu.Unlock()
 		_ = json.NewEncoder(w).Encode(map[string]any{
@@ -108,6 +110,7 @@ func (f *fakeFileServer) handler() http.Handler {
 								"x-mcp-file": map[string]any{
 									"transferModes":  []string{"upload"},
 									"uploadEndpoint": "/mcp/blobs",
+									"accept":         []string{"text/html"},
 									"maxSize":        f.maxUploadSize(),
 								},
 							},
@@ -195,6 +198,9 @@ func TestFileArgumentIsUploadedAndReplaced(t *testing.T) {
 	if _, has := htmlFile["x-mcp-file"]; has {
 		t.Fatalf("x-mcp-file leaked into the provider schema: %v", htmlFile)
 	}
+	if _, has := htmlFile["format"]; has {
+		t.Fatalf("format leaked into the provider schema: %v", htmlFile)
+	}
 
 	if _, err := publish.Execute(context.Background(), map[string]any{
 		"html_file": "page.html",
@@ -207,6 +213,9 @@ func TestFileArgumentIsUploadedAndReplaced(t *testing.T) {
 	defer fake.mu.Unlock()
 	if string(fake.uploaded) != page {
 		t.Fatalf("uploaded %q, want the file's bytes", fake.uploaded)
+	}
+	if fake.uploadType != "text/html" {
+		t.Fatalf("upload Content-Type = %q, want text/html", fake.uploadType)
 	}
 	if got, _ := fake.arguments["html_file"].(string); got != "nanoartifacts://upload/abc" {
 		t.Fatalf("tool argument html_file = %q, want the handle", got)
@@ -370,5 +379,80 @@ func TestFileArgumentNeedsABlobTransport(t *testing.T) {
 		map[string]any{"html_file": "page.html"})
 	if err == nil || !strings.Contains(err.Error(), "cannot upload file arguments") {
 		t.Fatalf("error = %v", err)
+	}
+}
+
+func TestStripFileParams_RemovesFormatAndDeclaration(t *testing.T) {
+	in := json.RawMessage(`{"type":"object","properties":{"text_file":{"type":"string","format":"uri","description":"path","x-mcp-file":{"transferModes":["upload"]}}}}`)
+	var doc map[string]any
+	if err := json.Unmarshal(stripFileParams(in), &doc); err != nil {
+		t.Fatalf("decode stripped schema: %v", err)
+	}
+	prop, _ := doc["properties"].(map[string]any)["text_file"].(map[string]any)
+	if _, has := prop["format"]; has {
+		t.Fatalf("format leaked into the provider schema: %v", prop)
+	}
+	if _, has := prop["x-mcp-file"]; has {
+		t.Fatalf("x-mcp-file leaked into the provider schema: %v", prop)
+	}
+	if prop["description"] != "path" {
+		t.Fatalf("description changed: %v", prop)
+	}
+}
+
+func TestMediaTypeForFile(t *testing.T) {
+	cases := map[string]string{
+		"a/b/report.md":    "text/markdown",
+		"report.MD":        "text/markdown",
+		"gate-report.json": "application/json",
+		"notes.txt":        "text/plain",
+		"page.html":        "text/html",
+		"page.htm":         "text/html",
+		"image.png":        "image/png",
+		"blob.unknownext":  "application/octet-stream",
+		"noext":            "application/octet-stream",
+	}
+	for path, want := range cases {
+		if got := mediaTypeForFile(path); got != want {
+			t.Fatalf("mediaTypeForFile(%q) = %q, want %q", path, got, want)
+		}
+	}
+}
+
+func TestFileArgumentTypeMustBeAccepted(t *testing.T) {
+	workspace := t.TempDir()
+	if err := os.WriteFile(filepath.Join(workspace, "page.md"), []byte("# notes"), 0o644); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	_, fake, tools := newFakeBridge(t, workspace)
+	_, err := toolByName(tools, "artifact_publish").Execute(context.Background(), map[string]any{
+		"html_file": "page.md",
+	})
+	if err == nil || !strings.Contains(err.Error(), "text/markdown") || !strings.Contains(err.Error(), "text/html") {
+		t.Fatalf("error = %v", err)
+	}
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	if fake.uploadHits != 0 {
+		t.Fatalf("the server saw %d uploads", fake.uploadHits)
+	}
+}
+
+func TestFileArgumentURIValueIsRefused(t *testing.T) {
+	workspace := t.TempDir()
+	if err := os.WriteFile(filepath.Join(workspace, "page.html"), []byte("<html></html>"), 0o644); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	_, fake, tools := newFakeBridge(t, workspace)
+	_, err := toolByName(tools, "artifact_publish").Execute(context.Background(), map[string]any{
+		"html_file": "work:/page.html",
+	})
+	if err == nil || !strings.Contains(err.Error(), "workspace path") {
+		t.Fatalf("error = %v", err)
+	}
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	if fake.uploadHits != 0 {
+		t.Fatalf("the server saw %d uploads", fake.uploadHits)
 	}
 }

@@ -18,8 +18,7 @@ func toolDefinitions() []map[string]any {
 				"properties": map[string]any{
 					"html_file": map[string]any{
 						"type":        "string",
-						"format":      "uri",
-						"description": "Path to the HTML file inside your workspace, e.g. artifacts/report.html. Pass the path itself; the runtime uploads it for you.",
+						"description": "Path to the HTML file inside your workspace, e.g. artifacts/report.html. Pass a workspace-relative path, not a URI (no scheme prefix such as work: or file:); the runtime uploads it for you.",
 						"x-mcp-file": map[string]any{
 							"transferModes":  []string{"upload"},
 							"uploadEndpoint": "/mcp/blobs",
@@ -82,8 +81,7 @@ func toolDefinitions() []map[string]any {
 					"seq":         map[string]any{"type": "integer", "description": "Version to read; defaults to the current one."},
 					"download_to": map[string]any{
 						"type":        "string",
-						"format":      "uri",
-						"description": "Workspace path to save the body to, e.g. artifacts/report.html. The runtime downloads the bytes.",
+						"description": "Workspace-relative path to save the body to, e.g. artifacts/report.html (not a URI). The runtime downloads the bytes.",
 						"x-mcp-file": map[string]any{
 							"transferModes": []string{"download"},
 							"maxSize":       16 << 20,

@@ -1080,7 +1080,7 @@ func (s *Service) PutAsset(ctx context.Context, orgID, taskID, asset, text strin
 		media = normalized
 		loc.MediaType = media
 	}
-	if err := loc.Validate(); err != nil {
+	if err := loc.ValidateWrite(); err != nil {
 		return nil, fmt.Errorf("%w: %s", ErrBadBody, err)
 	}
 	if text != "" {
@@ -1738,16 +1738,36 @@ func (s *Service) nextRevision(ctx context.Context, orgID string, wf *store.Work
 	sum := sha256.Sum256([]byte(source))
 	contentHash := "sha256:" + hex.EncodeToString(sum[:])
 
-	var existing struct {
-		Revision int `bson:"revision"`
-	}
-	if err := s.DB.Collection("bu_asset_revisions").FindOne(ctx,
-		bson.M{"workflow_id": wf.ID, "asset_id": asset, "produced_by_task": t.ID, "content_hash": contentHash}).Decode(&existing); err == nil {
-		// The same bytes again is not a new write, so there is no new verdict to
-		// record.
-		return existing.Revision, nil, nil
-	} else if !errors.Is(err, mongo.ErrNoDocuments) {
+	// The same bytes with the same type again is not a new write, so there is no
+	// new verdict to record. The same bytes with a different type is a correction
+	// and gets its own revision rather than silently keeping the wrong one.
+	cursor, err := s.DB.Collection("bu_asset_revisions").Find(ctx,
+		bson.M{"workflow_id": wf.ID, "asset_id": asset, "produced_by_task": t.ID, "content_hash": contentHash})
+	if err != nil {
 		return 0, nil, err
+	}
+	var existing struct {
+		Revision int    `bson:"revision"`
+		Media    string `bson:"media_type"`
+	}
+	sameType := false
+	for cursor.Next(ctx) {
+		if derr := cursor.Decode(&existing); derr != nil {
+			_ = cursor.Close(ctx)
+			return 0, nil, derr
+		}
+		if strings.EqualFold(strings.TrimSpace(existing.Media), strings.TrimSpace(d.Media)) {
+			sameType = true
+			break
+		}
+	}
+	if cerr := cursor.Err(); cerr != nil {
+		_ = cursor.Close(ctx)
+		return 0, nil, cerr
+	}
+	_ = cursor.Close(ctx)
+	if sameType {
+		return existing.Revision, nil, nil
 	}
 
 	var last struct {

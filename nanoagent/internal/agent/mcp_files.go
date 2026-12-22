@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"mime"
 	"os"
 	"path/filepath"
 	"strings"
@@ -36,6 +37,7 @@ type fileParam struct {
 	Mode     string // "upload" or "download"
 	Endpoint string // server-relative, uploads only
 	MaxSize  int64
+	Accept   []string // media types the server accepts for an upload
 }
 
 // fileParams reads the declarations out of a tool's input schema. Anything
@@ -50,6 +52,7 @@ func fileParams(schema json.RawMessage) map[string]fileParam {
 				TransferModes  []string `json:"transferModes"`
 				UploadEndpoint string   `json:"uploadEndpoint"`
 				MaxSize        int64    `json:"maxSize"`
+				Accept         []string `json:"accept"`
 			} `json:"x-mcp-file"`
 		} `json:"properties"`
 	}
@@ -75,7 +78,7 @@ func fileParams(schema json.RawMessage) map[string]fileParam {
 		if mode == "" {
 			continue
 		}
-		out[name] = fileParam{Mode: mode, Endpoint: prop.File.UploadEndpoint, MaxSize: prop.File.MaxSize}
+		out[name] = fileParam{Mode: mode, Endpoint: prop.File.UploadEndpoint, MaxSize: prop.File.MaxSize, Accept: prop.File.Accept}
 	}
 	return out
 }
@@ -104,6 +107,7 @@ func stripFileParams(schema json.RawMessage) json.RawMessage {
 		}
 		if _, has := prop["x-mcp-file"]; has {
 			delete(prop, "x-mcp-file")
+			delete(prop, "format")
 			changed = true
 		}
 	}
@@ -115,6 +119,80 @@ func stripFileParams(schema json.RawMessage) json.RawMessage {
 		return schema
 	}
 	return stripped
+}
+
+// fileMediaTypes maps the extensions agents actually write to the media type
+// the upload carries. The explicit table wins over the host mime database so
+// the result is the same on every machine.
+var fileMediaTypes = map[string]string{
+	".md": "text/markdown", ".markdown": "text/markdown",
+	".txt":  "text/plain",
+	".json": "application/json",
+	".html": "text/html", ".htm": "text/html",
+	".csv":  "text/csv",
+	".yaml": "application/yaml", ".yml": "application/yaml",
+	".svg": "image/svg+xml",
+	".pdf": "application/pdf",
+	".png": "image/png",
+	".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+	".mp4": "video/mp4",
+	".mp3": "audio/mpeg",
+}
+
+// mediaTypeForFile names the type the upload carries from the extension the
+// model wrote. The server stores that header as the blob's type, so a caller
+// that omits media_type still records the right one.
+func mediaTypeForFile(path string) string {
+	ext := strings.ToLower(filepath.Ext(path))
+	if media, ok := fileMediaTypes[ext]; ok {
+		return media
+	}
+	if media := mime.TypeByExtension(ext); media != "" {
+		if i := strings.IndexByte(media, ';'); i >= 0 {
+			media = media[:i]
+		}
+		if media = strings.TrimSpace(media); media != "" {
+			return media
+		}
+	}
+	return "application/octet-stream"
+}
+
+// looksLikeURI reports whether a file-argument value starts with a URI scheme.
+// A workspace path is relative (or absolute on this host) and has no scheme; a
+// value like work:/a.md is the model reading a uri-typed schema and the stat
+// error would only tell it the file is missing.
+func looksLikeURI(v string) bool {
+	for i := 0; i < len(v); i++ {
+		c := v[i]
+		if c == ':' {
+			return i > 0
+		}
+		if i == 0 {
+			if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) {
+				return false
+			}
+			continue
+		}
+		if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '+' || c == '-' || c == '.') {
+			return false
+		}
+	}
+	return false
+}
+
+// acceptsMedia reports whether a declared accept list allows an upload type. An
+// unknown type is left for the server to decide; a known one must be listed.
+func acceptsMedia(accept []string, media string) bool {
+	if len(accept) == 0 || media == "" || media == "application/octet-stream" {
+		return true
+	}
+	for _, a := range accept {
+		if strings.EqualFold(strings.TrimSpace(a), media) {
+			return true
+		}
+	}
+	return false
 }
 
 // materializeUploads replaces each upload-declared path with the handle the
@@ -136,6 +214,9 @@ func (b *McpBridge) materializeUploads(ctx context.Context, client mcp.Client, p
 		// client that did its own upload): leave it to the server.
 		if strings.Contains(value, "://") {
 			continue
+		}
+		if looksLikeURI(value) {
+			return fmt.Errorf("%s: expects a workspace path like work/architecture.md, not a URI (%q)", name, value)
 		}
 
 		path, err := tool.ResolveWorkspacePath(b.workspace, b.shared, value)
@@ -159,6 +240,10 @@ func (b *McpBridge) materializeUploads(ctx context.Context, client mcp.Client, p
 		if info.Size() == 0 {
 			return fmt.Errorf("%s: %s is empty", name, value)
 		}
+		contentType := mediaTypeForFile(path)
+		if !acceptsMedia(p.Accept, contentType) {
+			return fmt.Errorf("%s: %s is %s, not one of %s", name, value, contentType, strings.Join(p.Accept, ", "))
+		}
 
 		uploader, ok := client.(mcp.BlobUploader)
 		if !ok {
@@ -172,7 +257,7 @@ func (b *McpBridge) materializeUploads(ctx context.Context, client mcp.Client, p
 		if endpoint == "" {
 			endpoint = defaultUploadEndpoint
 		}
-		ref, uploadErr := uploader.UploadBlob(ctx, file, info.Size(), endpoint)
+		ref, uploadErr := uploader.UploadBlob(ctx, file, info.Size(), contentType, endpoint)
 		_ = file.Close()
 		if uploadErr != nil {
 			return fmt.Errorf("%s: upload %s: %w", name, value, uploadErr)
@@ -196,6 +281,9 @@ func (b *McpBridge) materializeDownload(ctx context.Context, client mcp.Client, 
 		target, ok := raw.(string)
 		if !ok || strings.TrimSpace(target) == "" {
 			continue
+		}
+		if looksLikeURI(target) {
+			return fmt.Errorf("%s: expects a workspace path, not a URI (%q)", name, target)
 		}
 
 		var payload map[string]any

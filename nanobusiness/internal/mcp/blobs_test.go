@@ -40,6 +40,15 @@ func TestTools_AssetPutDeclaresAFileArgument(t *testing.T) {
 		if !ok {
 			t.Fatal("asset_put has no text_file argument")
 		}
+		if _, has := file["format"]; has {
+			t.Fatalf("text_file still declares a format: %v", file)
+		}
+		if desc, _ := file["description"].(string); !strings.Contains(desc, "workspace") || !strings.Contains(desc, "not a URI") {
+			t.Fatalf("text_file description must name a workspace path and forbid URIs: %q", desc)
+		}
+		if desc, _ := props["media_type"].(map[string]any)["description"].(string); desc == "" {
+			t.Fatal("media_type has no description")
+		}
 		spec, ok := file["x-mcp-file"].(map[string]any)
 		if !ok {
 			t.Fatal("text_file does not declare x-mcp-file")

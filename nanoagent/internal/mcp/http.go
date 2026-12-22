@@ -250,7 +250,7 @@ func (c *httpClient) CallTool(ctx context.Context, toolName string, arguments js
 // never becomes a JSON value. The server headers (authorization, and the agent
 // identity the bridge adds) go along unchanged, so the byte path is authorized
 // exactly like the call that follows it.
-func (c *httpClient) UploadBlob(ctx context.Context, body io.Reader, size int64, endpoint string) (*BlobRef, error) {
+func (c *httpClient) UploadBlob(ctx context.Context, body io.Reader, size int64, contentType, endpoint string) (*BlobRef, error) {
 	if err := c.ensure(ctx); err != nil {
 		c.setState(StateFailed, err)
 		return nil, err
@@ -263,7 +263,10 @@ func (c *httpClient) UploadBlob(ctx context.Context, body io.Reader, size int64,
 		return nil, fmt.Errorf("mcp %s: upload request: %w", c.server.ID, err)
 	}
 	req.ContentLength = size
-	req.Header.Set("Content-Type", "text/html")
+	if strings.TrimSpace(contentType) == "" {
+		contentType = "application/octet-stream"
+	}
+	req.Header.Set("Content-Type", contentType)
 	for k, v := range c.server.Headers {
 		req.Header.Set(k, v)
 	}

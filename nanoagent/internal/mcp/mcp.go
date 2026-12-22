@@ -64,8 +64,9 @@ type BlobRef struct {
 // sending a path the server cannot read.
 type BlobUploader interface {
 	// UploadBlob sends the bytes to endpoint (server-relative, e.g. /mcp/blobs)
-	// and returns the handle the tool argument should carry.
-	UploadBlob(ctx context.Context, body io.Reader, size int64, endpoint string) (*BlobRef, error)
+	// with contentType in the request header and returns the handle the tool
+	// argument should carry.
+	UploadBlob(ctx context.Context, body io.Reader, size int64, contentType, endpoint string) (*BlobRef, error)
 	// OpenBlob streams a server-relative path, which is what a download
 	// descriptor's raw_path names. The caller closes it.
 	OpenBlob(ctx context.Context, path string) (io.ReadCloser, int64, error)

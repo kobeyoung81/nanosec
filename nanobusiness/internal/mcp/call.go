@@ -189,8 +189,18 @@ func (s *rpcServer) callExecution(ctx context.Context, agent, org string, raw js
 			Locator   *spec.Locator `json:"locator"`
 		}
 		_ = json.Unmarshal(call.Arguments, &args)
-		if args.TextFile != "" && args.Text != "" {
-			return toolError("bad arguments: pass text or text_file, not both")
+		forms := 0
+		if args.Text != "" {
+			forms++
+		}
+		if args.TextFile != "" {
+			forms++
+		}
+		if args.Locator != nil {
+			forms++
+		}
+		if forms > 1 {
+			return toolError("bad arguments: pass only one of text, text_file, locator")
 		}
 		var (
 			res map[string]any

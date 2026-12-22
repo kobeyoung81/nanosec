@@ -6,11 +6,14 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
+
+	"github.com/kobeyoung81/nanosec/nanobusiness/internal/spec"
 )
 
 // BlobTTL is how long an uploaded body stays readable. Long enough that a
@@ -70,8 +73,38 @@ func (s *Service) PutAssetBlob(ctx context.Context, orgID, taskID, asset, blobID
 	if err != nil {
 		return nil, err
 	}
+	blobMedia = normalizeUploadType(blobMedia)
+	if media != "" {
+		normalized, merr := spec.NormalizeMediaType(media)
+		if merr != nil {
+			return nil, fmt.Errorf("%w: %s", ErrBadBody, merr)
+		}
+		media = normalized
+	}
 	if media == "" {
 		media = blobMedia
+	} else if blobMedia != "" && blobMedia != media {
+		return nil, fmt.Errorf("%w: media_type %q does not match the uploaded file type %q", ErrBadBody, media, blobMedia)
 	}
 	return s.PutAsset(ctx, orgID, taskID, asset, string(content), nil, media, actor)
+}
+
+// normalizeUploadType cleans the Content-Type an upload carried. An unknown or
+// generic type is "no type" so an explicit media_type can still name it.
+func normalizeUploadType(v string) string {
+	v = strings.TrimSpace(v)
+	if i := strings.IndexByte(v, ';'); i >= 0 {
+		v = strings.TrimSpace(v[:i])
+	}
+	if v == "" {
+		return ""
+	}
+	normalized, err := spec.NormalizeMediaType(v)
+	if err != nil {
+		return ""
+	}
+	if normalized == "application/octet-stream" {
+		return ""
+	}
+	return normalized
 }

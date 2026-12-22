@@ -142,8 +142,9 @@ var mediaAliases = map[string]string{
 	"mp4": "video/mp4", "mp3": "audio/mpeg",
 }
 
-// NormalizeMediaType turns an alias into a MIME type. It is deliberately
-// permissive: the caller decides whether a mismatch matters.
+// NormalizeMediaType turns an alias into a MIME type and checks that a literal
+// value has the type/subtype shape. The caller decides whether a mismatch
+// between two valid types matters.
 func NormalizeMediaType(v string) (string, error) {
 	s := strings.ToLower(strings.TrimSpace(v))
 	if s == "" {
@@ -152,8 +153,9 @@ func NormalizeMediaType(v string) (string, error) {
 	if alias, ok := mediaAliases[s]; ok {
 		return alias, nil
 	}
-	if !strings.Contains(s, "/") {
-		return s, nil
+	parts := strings.Split(s, "/")
+	if len(parts) != 2 || parts[0] == "" || parts[1] == "" || strings.ContainsAny(s, " \t\r\n") {
+		return "", fmt.Errorf("media_type %q must be a MIME type like text/markdown", v)
 	}
 	return s, nil
 }

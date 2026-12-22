@@ -230,3 +230,17 @@ func (s *Store) CountConfigItems(componentType, keyPrefix, keySuffix, value stri
 	}
 	return int(count), nil
 }
+
+// DeleteConfigItem removes one configuration row and reports whether a row was
+// there. The seeder calls it for retired items (L-12): seeding never deletes by
+// itself, and a removed key must not keep answering reads forever.
+func (s *Store) DeleteConfigItem(componentType, key string) (bool, error) {
+	ctx, cancel := opCtx()
+	defer cancel()
+
+	res, err := s.db.Collection(configItemsCollection).DeleteOne(ctx, configItemKey(componentType, key))
+	if err != nil {
+		return false, fmt.Errorf("delete config item: %w", err)
+	}
+	return res.DeletedCount > 0, nil
+}

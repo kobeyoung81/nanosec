@@ -295,13 +295,6 @@ func (s *Server) handleConvThreadGet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	payload := map[string]any{"thread": th, "messages": rows, "latest_seq": th.NextSeq, "pending": pending}
-	// The topic's goal travels with the open read: the header chip used to be a
-	// second request. A poll does not need it (the chip does not change per row).
-	if afterSeq < 0 && th.TaskRef != "" && s.goals != nil {
-		if task, gErr := s.goals.Get(r.Context(), userID, th.TaskRef); gErr == nil {
-			payload["task"] = task
-		}
-	}
 	// A poll (after_seq) asks for what is new; only an open pays for the roster.
 	if afterSeq < 0 && ch != nil {
 		members, mErr := s.conv.ListMembers(r.Context(), ch.ID)

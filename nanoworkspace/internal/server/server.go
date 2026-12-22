@@ -4,8 +4,8 @@
 package server
 
 import (
-	"context"
 	"crypto/rand"
+	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"io"
@@ -17,10 +17,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kobeyoung81/nanosec/nanoprotocol"
 	"github.com/kobeyoung81/nanosec/nanoworkspace/internal/admincfg"
 	"github.com/kobeyoung81/nanosec/nanoworkspace/internal/agents"
 	"github.com/kobeyoung81/nanosec/nanoworkspace/internal/auth"
+	"github.com/kobeyoung81/nanosec/nanoworkspace/internal/cron"
 	"github.com/kobeyoung81/nanosec/nanoworkspace/internal/metrics"
 	"github.com/kobeyoung81/nanosec/nanoworkspace/internal/store"
 	"github.com/kobeyoung81/nanosec/nanoworkspace/internal/tunnel"
@@ -65,10 +65,7 @@ type Server struct {
 	// MaxFileBytes is the upload cap; the caller may lower or raise it.
 	MaxFileBytes int64
 
-	// goals is the long-running-goal store. nil until SetGoals is called: the
-	// file and git surface works (and is tested) without a database.
-	goals *store.Store
-	// internalToken is what an agent container presents when it reports a round.
+	// internalToken is what an agent container presents on the internal surface.
 	internalToken string
 	// conv is the conversation domain (channels/threads/messages); convBus is the
 	// pipe it delivers through. Both are nil until SetConv runs, so the file and
@@ -77,21 +74,14 @@ type Server struct {
 	convBus ConvPublisher
 	// sweepSource reads the process-row cap from the platform configuration.
 	sweepSource admincfg.Source
-	// goalVerify enables the verification round.
-	goalVerify bool
-	// stops posts the /stop message that interrupts a goal's in-flight turn.
-	// nil means "cannot stop" (the sweeper still finishes the cancellation).
-	stops Publisher
+	// cron is the scheduled-task repository; cronModes and cronCaps are the
+	// two cross-module reads the agent-facing routes need. All three are nil
+	// until SetCron runs (the file/git and conversation surfaces work without
+	// them).
+	cron      cron.Repo
+	cronModes CronModeResolver
+	cronCaps  CronCapabilityReader
 }
-
-// Publisher is the one bus call the goal surface needs: enqueue an inbound
-// message. It matches engine.Publisher, so the scheduler's client serves both.
-type Publisher interface {
-	PostInbound(ctx context.Context, msg nanoprotocol.InboundMessage) error
-}
-
-// SetStops installs the bus client used to interrupt a goal's turn.
-func (s *Server) SetStops(p Publisher) { s.stops = p }
 
 // New builds the server. uiDir optionally carries this module's front end (see
 // plugin_files.go); an empty directory just means "no page from this module".
@@ -110,10 +100,11 @@ func New(addr string, jwt *auth.Validator, ag *agents.Client, tn *tunnel.Client,
 	// prefix stays as an alias until no caller uses it.
 	for _, prefix := range browserPrefixes {
 		s.registerFileRoutes(mux, prefix)
-		s.registerGoalRoutes(mux, prefix)
 		s.registerConvRoutes(mux, prefix)
+		s.registerCronRoutes(mux, prefix)
 	}
 	s.registerConvInternalRoutes(mux)
+	s.registerCronInternalRoutes(mux)
 	s.srv = &http.Server{Addr: addr, Handler: metrics.Middleware(s.authenticate(mux)), ReadHeaderTimeout: 10 * time.Second}
 	return s
 }
@@ -378,6 +369,14 @@ func writeJSON(w http.ResponseWriter, status int, body any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(body)
+}
+
+// internalTokenMatches compares the presented token in constant time.
+func internalTokenMatches(presented, want string) bool {
+	if want == "" || presented == "" {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(presented), []byte(want)) == 1
 }
 
 // newRequestID gives each forwarded request its correlation id.

@@ -20,7 +20,6 @@ import { Loader2, Send } from 'lucide-react'
 import { Button } from '../ui/button'
 import { useWorkbench } from '../../workbench/context'
 import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso'
-import type { Goal } from '../../lib/goalApi'
 import { groupMessages, MessageGroup, visibleMessages, type ChannelAuthor } from '../chat/MessageList'
 import { ComposerFrame } from '../chat/ComposerFrame'
 import { ChannelHeader } from './ChannelHeader'
@@ -60,7 +59,7 @@ function mergeMessages(current: ThreadMessage[], incoming: ThreadMessage[]): Thr
 
 export function ChannelView({ threadId, agentNames }: { threadId: string; agentNames: Map<string, string> }) {
   const { t } = useTranslation()
-  const { agents: workspaceAgents, ops } = useWorkbench()
+  const { agents: workspaceAgents } = useWorkbench()
   const [thread, setThread] = useState<Thread | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [draft, setDraft] = useState('')
@@ -73,9 +72,6 @@ export function ChannelView({ threadId, agentNames }: { threadId: string; agentN
   const [privateAnchor, setPrivateAnchor] = useState<string | null>(null)
   const [privateRows, setPrivateRows] = useState<Array<{ agentID: string; rows: ThreadMessage[] }>>([])
   const [privateBusy, setPrivateBusy] = useState(false)
-  // The goal this topic claimed (task_ref). It arrives with the open read, so a
-  // topic without one costs nothing.
-  const task: Goal | null = thread?.task ?? null
   const draftRef = useRef<HTMLTextAreaElement | null>(null)
   const aliveRef = useRef(true)
   // A channel polls only while it is on screen (its dock tab visible and the page
@@ -477,9 +473,7 @@ export function ChannelView({ threadId, agentNames }: { threadId: string; agentN
         onTogglePause={(agentID, paused) => void togglePause(agentID, paused)}
         channelID={thread.channelID}
         currentTopicID={thread.id}
-        task={task}
         hasProcess={Boolean(round.messageID)}
-        onOpenTask={() => ops.openPanel('tasks')}
         onOpenProcess={() => {
           if (round.messageID) {
             void openPrivate(round.messageID)

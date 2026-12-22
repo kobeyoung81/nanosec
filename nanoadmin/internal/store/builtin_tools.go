@@ -109,8 +109,24 @@ func (s *Store) SyncBuiltinTools(tools []nanoprotocol.BuiltinToolDef) error {
 	ctx, cancel := opCtx()
 	defer cancel()
 
+	retired := map[string]bool{}
+	for _, id := range agenttypes.RetiredBuiltinTools() {
+		retired[id] = true
+	}
+	if len(retired) > 0 {
+		// A retired tool is never written back, even when a pre-upgrade agent
+		// announces it during a rolling deploy (C-20): delete the row and skip
+		// the upsert.
+		if _, err := s.db.Collection(builtinToolsCollection).DeleteMany(ctx,
+			bson.D{{Key: "_id", Value: bson.D{{Key: "$in", Value: agenttypes.RetiredBuiltinTools()}}}}); err != nil {
+			return fmt.Errorf("delete retired builtin tools: %w", err)
+		}
+	}
 	ids := make([]string, 0, len(tools))
 	for _, t := range tools {
+		if retired[t.ID] {
+			continue
+		}
 		params, _ := json.Marshal(t.Parameters)
 		update := bson.D{
 			{Key: "$set", Value: bson.D{

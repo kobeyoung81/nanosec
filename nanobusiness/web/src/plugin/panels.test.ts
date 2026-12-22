@@ -176,6 +176,48 @@ describe('workbench todo and run controls', () => {
   })
 })
 
+describe('workbench cron partition wiring', () => {
+  it('mounts the cron list pane and detail pane unconditionally', () => {
+    for (const marker of ['data-partition-pane="cron"', 'data-partition-detail="cron"']) {
+      expect(source).toContain(marker)
+    }
+    const start = source.indexOf('data-partition-detail="cron"')
+    const openEnd = source.indexOf('>', source.indexOf('className', start))
+    const close = source.indexOf('</div>', openEnd)
+    expect(source.slice(openEnd + 1, close).trim()).toBe('{cronDetail}')
+    const paneStart = source.indexOf('data-partition-pane="cron"')
+    const paneOpenEnd = source.indexOf('>', source.indexOf('className', paneStart))
+    expect(source.slice(paneOpenEnd + 1, paneOpenEnd + 40)).toContain('<CronPartition')
+  })
+
+  it('the cron list is fetched on first entry only and never depends on the unit', () => {
+    expect(source).toContain("if (state.partition !== 'cron' || cronStarted.current) return")
+    expect(source).toContain('cronStarted.current = true')
+    expect(source).toContain('cronApi.list()')
+    expect(source).toContain('cronApi.agents()')
+    expect(source).toContain('cronLoaded ? cronTasks.length : undefined')
+    expect(source).not.toContain('Promise.all([cronApi.list(), cronApi.agents(), todoApi')
+  })
+
+  it('the unit selector is disabled on the cron partition', () => {
+    expect(source).toContain("disabled={state.partition === 'cron'}")
+    const unit = read('../components/workbench/UnitSelect.tsx')
+    expect(unit).toContain('disabled?: boolean')
+    expect(unit).toContain('disabled={disabled}')
+    expect(unit).toContain('selected && !disabled')
+  })
+
+  it('create/update/delete/toggle go through the cron client and keep the server error message', () => {
+    expect(source).toContain('cronApi.create(input)')
+    expect(source).toContain('cronApi.update(cronSelected, input)')
+    expect(source).toContain('cronApi.remove(cronSelected)')
+    expect(source).toContain('cronApi.enable(cronSelected)')
+    expect(source).toContain('cronApi.disable(cronSelected)')
+    expect(source).toContain('setCronError(cronErrorMessage(err, t))')
+    expect(source).toContain("t('bu.cron.deleteConfirm')")
+  })
+})
+
 describe('stalled badge and last activity wiring', () => {
   it('labels stalled task chips/rows with the stalled state key and shows last activity when present', () => {
     expect(source).toContain('taskStateLabel(task.state, task.stalled)')

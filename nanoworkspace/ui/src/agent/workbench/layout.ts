@@ -11,7 +11,7 @@ export const DEFAULT_SIZES = { leftPct: 18, rightPct: 26, bottomPct: 34 }
 // Two panels were folded into the business task panel and two no longer exist
 // (the library and the check summary). The surviving ids are aliased in
 // pluginIds; here we only drop the dead ones.
-const REMOVED_PANELS = new Set(['bu-library', 'bu-checks'])
+const REMOVED_PANELS = new Set(['bu-library', 'bu-checks', 'tasks'])
 
 /** migratePanelID maps a stored id; null means the panel no longer exists. */
 export function migratePanelID(id: string): string | null {

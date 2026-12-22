@@ -34,11 +34,6 @@ export type SessionMetaSnapshot = {
   planExecuted?: string
 }
 
-/** hasUnusedPlan reports whether the conversation has a plan no goal consumed. */
-export function hasUnusedPlan(meta: Pick<SessionMetaSnapshot, 'planPath' | 'planExecuted'>): boolean {
-  return !!meta.planPath && meta.planPath !== meta.planExecuted
-}
-
 /** Parses the `meta` blob; each field is ignored when it is malformed. */
 export function parseSessionMeta(meta?: string): Omit<SessionMetaSnapshot, 'turnRunning'> {
   const parsed: Omit<SessionMetaSnapshot, 'turnRunning'> = {

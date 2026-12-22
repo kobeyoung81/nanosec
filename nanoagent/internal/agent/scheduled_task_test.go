@@ -5,11 +5,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/kobeyoung81/nanosec/nanoprotocol"
 	"github.com/kobeyoung81/nanosec/nanoagent/internal/provider"
 	"github.com/kobeyoung81/nanosec/nanoagent/internal/question"
 	"github.com/kobeyoung81/nanosec/nanoagent/internal/session"
 	"github.com/kobeyoung81/nanosec/nanoagent/internal/tool"
+	"github.com/kobeyoung81/nanosec/nanoprotocol"
 )
 
 // scheduledMessage mirrors what the scheduler injects (cron.InboundFor): the
@@ -204,12 +204,12 @@ func TestIsScheduledTurn_OnlySchedulerMessages(t *testing.T) {
 	if !isScheduledTurn(scheduledMessage("web:task-1", "go")) {
 		t.Error("a scheduler message must be treated as unattended")
 	}
-	// The goal loop is the second unattended producer: it runs a round with no
-	// user present, so a blocking tool must refuse there too.
+	// The long-running goal loop is gone, so "goal" is no longer an unattended
+	// source; an unknown source keeps its block-on-the-user behaviour.
 	goalMsg := scheduledMessage("web:task-1", "round 3")
 	goalMsg.Metadata["source"] = "goal"
-	if !isScheduledTurn(goalMsg) {
-		t.Error("a goal round must be treated as unattended")
+	if isScheduledTurn(goalMsg) {
+		t.Error("a retired goal source must not be treated as unattended")
 	}
 	// An unknown source keeps its block-on-the-user behaviour; the whitelist is
 	// what makes that the safe default.

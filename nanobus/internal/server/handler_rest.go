@@ -180,13 +180,6 @@ func (s *Server) restPostInbound(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// A goal round's brief was not typed by the reader, so the open conversation
-	// has no local copy of it: put it on the conversation stream the way the
-	// agent's own output travels, or it only appears after a reload. The
-	// scheduler posts through this REST endpoint (nanoworkspace/internal/bus);
-	// handlePostInbound carries the WebSocket callers.
-	s.emitInboundEvent(context.WithoutCancel(r.Context()), msg)
-
 	writeJSON(w, http.StatusAccepted, map[string]string{"status": "accepted"})
 }
 

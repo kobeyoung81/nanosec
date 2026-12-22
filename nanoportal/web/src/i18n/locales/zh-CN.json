@@ -262,7 +262,6 @@
     "showDeleted": "显示已删除",
     "hideDeleted": "隐藏已删除",
     "sessionDeleted": "会话已删除",
-    "deleteSessionGoalActive": "该会话还有未结束的长目标，请先叫停后再删除",
     "deleteSessionFailed": "删除会话失败",
     "restartRequested": "已请求重启智能体",
     "restartFailed": "重启智能体失败",
@@ -1109,8 +1108,7 @@
     "refresh": "刷新",
     "instructions": {
       "title": "指令",
-      "compact": "压缩上下文",
-      "goal": "设定长程目标"
+      "compact": "压缩上下文"
     },
     "shortcut": {
       "label": "听写快捷键",
@@ -1656,213 +1654,10 @@
     "filePanel": "文件浏览由 workspace 模块提供，等它加载完成后再试一次。",
     "taskProcess": "过程记录由 workspace 模块提供，等它加载完成后再试一次。"
   },
-  "goal": {
-    "menu": {
-      "item": "设定长程目标"
-    },
-    "untitled": "未命名目标",
-    "draft": {
-      "banner": "◎ 长程目标 · 待描述",
-      "placeholder": "描述你要达成什么。能写清怎么算做完和怎么看出来最好。",
-      "progress": "目标补全 {{done}}/6",
-      "missingLine": "还差：{{list}}",
-      "remaining": "还差 {{n}} 项",
-      "expand": "展开其余 3 项（怎么走 / 不许动 / 需要你开）",
-      "collapse": "收起",
-      "cardTitle": "◎ 长程目标 · 待确认",
-      "conditionHint": "全部满足才算完成；写成可以被证据证明的样子",
-      "proofHint": "每行一条命令或检查，判定员按它核对证据",
-      "constraintsHint": "每行一条约束，例如：不改已有测试",
-      "budgetHint": "例如 40 轮 / 180 分钟",
-      "permissionsOk": "写文件、执行命令（当前均允许）",
-      "riskLabel": "风险",
-      "missing": "还差：",
-      "ready": "六项齐全，可以开始",
-      "start": "开始",
-      "continue": "继续",
-      "enterHint": "回车进入追问；Esc 退出，已输入的文字保留",
-      "loading": "正在打开目标草稿…"
-    },
-    "split": {
-      "title": "基于当前计划创建？",
-      "hint": "这个对话里有一份还没被用掉的计划。",
-      "hintSteps": "这个对话里有一份 {{n}} 步的计划，还没有对应的目标。",
-      "usePlan": "是，用计划",
-      "restart": "重新描述"
-    },
-    "plan": {
-      "card": "计划已写好 · {{n}} 步",
-      "more": "还有 {{n}} 步……",
-      "expand": "展开计划",
-      "collapse": "收起计划",
-      "create": "生成长程目标",
-      "used": "已使用"
-    },
-    "card": {
-      "blockers": "有 {{n}} 项阻止开始：{{reason}}"
-    },
-    "check": {
-      "condition": "完成条件",
-      "proof": "怎么证明",
-      "approach": "怎么走",
-      "constraints": "不许动",
-      "budget": "预算",
-      "permissions": "需要你开"
-    },
-    "bar": {
-      "running": "◎ 目标进行中 · 第 {{round}}/{{max}} 轮 · {{minutes}} 分钟",
-      "waiting": "⏸ 等你回答 · 第 {{round}}/{{max}} 轮",
-      "paused": "⏸ 已暂停 · {{reason}}",
-      "cancelling": "正在停止…",
-      "achieved": "✓ 已达成 · {{round}} 轮 · {{minutes}} 分钟",
-      "failed": "✕ 做不到 · {{reason}}",
-      "cancelled": "⊘ 已叫停 · 完成 {{round}} 轮"
-    },
-    "verdict": {
-      "met": "已达成",
-      "not_yet": "未达成",
-      "impossible": "做不到",
-      "interrupted": "被中断",
-      "verify_met": "复验通过",
-      "verify_not_yet": "复验未通过"
-    },
-    "mode": {
-      "draft": "长程目标",
-      "running": "目标执行中"
-    },
-    "capsule": {
-      "plan": "计划 · 待办 {{done}}/{{total}}",
-      "goal": "第 {{round}}/{{max}} 轮 · 待办 {{done}}/{{total}}",
-      "waiting": "等你回答 · 第 {{round}}/{{max}} 轮",
-      "create": "生成长程目标",
-      "todos": "待办"
-    },
-    "stop": {
-      "hover": "停止本轮，目标将暂停",
-      "confirm": "叫停后不能恢复，已经完成的工作会保留。要继续请重新创建目标。"
-    },
-    "pause": {
-      "confirm": "暂停后当前这一轮会做完，之后不再开始新一轮。随时可以继续。"
-    },
-    "rounds": {
-      "more": "查看全部 {{n}} 轮"
-    },
-    "round": {
-      "files": "改了 {{n}} 个文件",
-      "interrupted": "被中断",
-      "verify": "复验",
-      "noEvidence": "这一轮的证据在更早的片段里"
-    },
-    "status": {
-      "title": "◎ 长程目标",
-      "rounds": "第 {{round}}/{{max}} 轮",
-      "verdict": "未达成：{{reason}}",
-      "plan": "计划",
-      "planReady": "状态：就绪",
-      "planRunning": "状态：执行中",
-      "create": "生成长程目标",
-      "minutes": "第 {{round}}/{{max}} 轮 · {{minutes}} 分钟",
-      "openTasks": "打开任务面板",
-      "planRef": "计划 · {{n}} 步（参考）",
-      "planSteps": "计划 · {{n}} 步",
-      "lastStep": "上一步：{{step}}",
-      "expand": "展开计划",
-      "collapse": "收起计划",
-      "planTitle": "计划 · {{n}} 步",
-      "moreSteps": "…还有 {{n}} 步"
-    },
-    "statusLabel": {
-      "draft": "草稿",
-      "validating": "校验中",
-      "ready": "待开始",
-      "running": "第 {{round}} 轮",
-      "verifying": "复验中",
-      "paused": "已暂停",
-      "cancelling": "正在停止",
-      "achieved": "已达成",
-      "failed": "未达成",
-      "cancelled": "已叫停"
-    },
-    "end": {
-      "achieved": "✓ 目标达成 · {{round}} 轮 / {{minutes}} 分钟",
-      "impossible": "✕ 做不到：{{reason}}",
-      "stuck": "⏸ 卡住了：连续 {{n}} 轮没有实质进展",
-      "budget": "⏸ 已到 {{limit}} 轮上限",
-      "cancelled": "⊘ 已叫停 · 完成 {{round}} 轮",
-      "viewChanges": "看最终改动",
-      "another": "再做一个",
-      "changeCondition": "改条件",
-      "viewLog": "看日志",
-      "retry": "继续尝试",
-      "lastRounds": "看最后两轮",
-      "addBudget": "加预算继续",
-      "finish": "结束",
-      "recreate": "重新创建",
-      "keepChatting": "把这段当普通对话继续",
-      "confirmDone": "确认完结"
-    },
-    "banner": {
-      "pause": "暂停",
-      "resume": "继续",
-      "cancel": "叫停",
-      "noRounds": "还没有轮次",
-      "answer": "去回答"
-    },
-    "tasks": {
-      "open": "打开对话"
-    },
-    "firstRun": "关掉页面它也会继续跑，回来还在。任何时候都能叫停。",
-    "delete": {
-      "confirm": "删除后目标和它的轮次记录都不会保留。要继续请重新创建目标。",
-      "action": "删除"
-    },
-    "intake": {
-      "message": "补齐这个长程目标（还差：{{missing}}）"
-    },
-    "create": {
-      "needSession": "先发一句话，会话才有标识，然后就能设定目标",
-      "needSessionShort": "先发一句话"
-    },
-    "speaker": {
-      "you": "你",
-      "agent": "智能体",
-      "system": "系统",
-      "judge": "判定员"
-    },
-    "system": {
-      "round": "系统 · 目标第 {{n}} 轮",
-      "verify": "系统 · 复验轮"
-    },
-    "judge": {
-      "round": "判定员 · 第 {{n}} 轮",
-      "roundVerify": "判定员 · 第 {{n}} 轮（复验）"
-    }
-  },
   "panel": {
-    "goals": {
-      "title": "目标",
-      "section": {
-        "tasks": "定时任务",
-        "goals": "目标"
-      },
-      "filter": {
-        "running": "运行中",
-        "queued": "排队",
-        "attention": "需要我",
-        "finished": "已结束"
-      },
-      "empty": "还没有定时任务和目标。在对话里点「指令 → 设定长程目标」开始。",
-      "disconnected": "已断开",
-      "cronEmpty": "这个智能体还没有定时任务",
-      "cronReadOnly": "启停在对话里用 cron 工具完成，面板只读",
-      "resizeHandle": "调整目标与定时任务的高度"
-    },
     "title": {
       "tasks": "任务"
     }
-  },
-  "statusbar": {
-    "goals": "{{running}} 个目标运行中 · {{queued}} 个排队"
   },
   "bu": {
     "panel": {
@@ -1907,7 +1702,8 @@
         "todo": "待办",
         "run": "流程",
         "label": "工作区分区",
-        "entry": "{{name}}（{{count}}）"
+        "entry": "{{name}}（{{count}}）",
+        "cron": "定时任务"
       },
       "unit": {
         "label": "业务单元",
@@ -2714,6 +2510,58 @@
           "pending": "待接收期间不可编辑",
           "accepted": "已移交出去，来源单元侧只读"
         }
+      }
+    },
+    "cron": {
+      "empty": "还没有定时任务",
+      "new": "新建定时任务",
+      "select": "选择一个定时任务查看详情",
+      "col": {
+        "name": "名称",
+        "agent": "目标智能体",
+        "schedule": "触发规则",
+        "enabled": "启停状态",
+        "last": "上次执行",
+        "next": "下次执行"
+      },
+      "field": {
+        "name": "名称",
+        "message": "内容 / 指令",
+        "schedule": "触发规则",
+        "mode": "运行模式",
+        "agent": "目标智能体",
+        "enabled": "启用状态",
+        "everySeconds": "间隔（秒）",
+        "cronExpr": "Cron 表达式（5 段）",
+        "at": "执行时间"
+      },
+      "mode": {
+        "follow": "跟随智能体设置",
+        "build": "构建（build）",
+        "plan": "规划（plan）"
+      },
+      "schedule": {
+        "every": "固定间隔",
+        "cron": "Cron 表达式",
+        "at": "一次性"
+      },
+      "save": "保存",
+      "delete": "删除",
+      "deleteConfirm": "确认删除这个定时任务？",
+      "enable": "启用",
+      "disable": "停用",
+      "never": "从未执行",
+      "unitDisabled": "定时任务不随业务单元切换",
+      "err": {
+        "name": "请填写名称",
+        "message": "请填写内容 / 指令",
+        "agent": "请选择目标智能体",
+        "agentInvalid": "目标智能体不可用",
+        "schedule": "触发规则无效",
+        "atPast": "一次性任务的时间必须晚于现在",
+        "mode": "运行模式无效",
+        "load": "加载失败：{{message}}",
+        "save": "保存失败：{{message}}"
       }
     }
   }

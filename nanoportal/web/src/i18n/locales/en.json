@@ -262,7 +262,6 @@
     "showDeleted": "Show deleted",
     "hideDeleted": "Hide deleted",
     "sessionDeleted": "Session deleted",
-    "deleteSessionGoalActive": "This conversation still has an unfinished long-running goal. Stop it before deleting.",
     "deleteSessionFailed": "Failed to delete session",
     "restartRequested": "Agent restart requested",
     "restartFailed": "Failed to restart agent",
@@ -1109,8 +1108,7 @@
     "refresh": "Refresh",
     "instructions": {
       "title": "Instructions",
-      "compact": "Compaction",
-      "goal": "Set a long-run goal"
+      "compact": "Compaction"
     },
     "shortcut": {
       "label": "Dictation shortcut",
@@ -1656,213 +1654,10 @@
     "filePanel": "The file browser is provided by the workspace module. Try again once it has loaded.",
     "taskProcess": "The process log is provided by the workspace module. Try again once it has loaded."
   },
-  "goal": {
-    "menu": {
-      "item": "Set a long-run goal"
-    },
-    "untitled": "Untitled goal",
-    "draft": {
-      "banner": "◎ Long-run goal · describe it",
-      "placeholder": "Describe what you want to reach. Say how done is measured if you can.",
-      "progress": "Goal {{done}}/6",
-      "missingLine": "Missing: {{list}}",
-      "remaining": "{{n}} left",
-      "expand": "Show 3 more (approach / constraints / permissions)",
-      "collapse": "Collapse",
-      "cardTitle": "◎ Long-run goal · confirm",
-      "conditionHint": "The state that means done; write it so evidence can show it",
-      "proofHint": "One command or check per line; the judge compares the evidence with it",
-      "constraintsHint": "One constraint per line, e.g. do not change existing tests",
-      "budgetHint": "e.g. 40 rounds / 180 minutes",
-      "permissionsOk": "write files, run commands (both allowed now)",
-      "riskLabel": "Risks",
-      "missing": "Missing: ",
-      "ready": "All six are set; ready to start",
-      "start": "Start",
-      "continue": "Continue",
-      "enterHint": "Enter to start the questions; Esc leaves it, keeping what you typed",
-      "loading": "Opening the goal draft…"
-    },
-    "split": {
-      "title": "Create from the current plan?",
-      "hint": "This conversation has a plan that no goal uses yet.",
-      "hintSteps": "This conversation has a {{n}}-step plan with no goal yet.",
-      "usePlan": "Yes, use the plan",
-      "restart": "Describe it again"
-    },
-    "plan": {
-      "card": "Plan ready · {{n}} steps",
-      "more": "{{n}} more steps…",
-      "expand": "Show the plan",
-      "collapse": "Hide the plan",
-      "create": "Create a long-running goal",
-      "used": "Used"
-    },
-    "card": {
-      "blockers": "{{n}} thing(s) block the start: {{reason}}"
-    },
-    "check": {
-      "condition": "Done when",
-      "proof": "Proof",
-      "approach": "Approach",
-      "constraints": "Constraints",
-      "budget": "Budget",
-      "permissions": "Permissions"
-    },
-    "bar": {
-      "running": "◎ Goal running · round {{round}}/{{max}} · {{minutes}} min",
-      "waiting": "⏸ Waiting for you · round {{round}}/{{max}}",
-      "paused": "⏸ Paused · {{reason}}",
-      "cancelling": "Stopping…",
-      "achieved": "✓ Achieved · {{round}} rounds · {{minutes}} min",
-      "failed": "✕ Impossible · {{reason}}",
-      "cancelled": "⊘ Stopped · {{round}} rounds done"
-    },
-    "verdict": {
-      "met": "Achieved",
-      "not_yet": "Not met",
-      "impossible": "Impossible",
-      "interrupted": "Interrupted",
-      "verify_met": "Verified",
-      "verify_not_yet": "Verification failed"
-    },
-    "mode": {
-      "draft": "Long-run goal",
-      "running": "Goal running"
-    },
-    "capsule": {
-      "plan": "Plan · {{done}}/{{total}} tasks",
-      "goal": "Round {{round}}/{{max}} · {{done}}/{{total}} tasks",
-      "waiting": "Waiting · round {{round}}/{{max}}",
-      "create": "Create a long-running goal",
-      "todos": "Tasks"
-    },
-    "stop": {
-      "hover": "Stop this round; the goal will pause",
-      "confirm": "Stopping cannot be undone; finished work is kept. To continue, create the goal again."
-    },
-    "pause": {
-      "confirm": "The current round finishes, then no new round starts. You can continue at any time."
-    },
-    "rounds": {
-      "more": "Show all {{n}} rounds"
-    },
-    "round": {
-      "files": "{{n}} files changed",
-      "interrupted": "interrupted",
-      "verify": "verify",
-      "noEvidence": "This round's evidence is in an earlier segment"
-    },
-    "status": {
-      "title": "◎ Long-run goal",
-      "rounds": "round {{round}}/{{max}}",
-      "verdict": "Not met: {{reason}}",
-      "plan": "Plan",
-      "planReady": "state: ready",
-      "planRunning": "state: running",
-      "create": "Create a goal",
-      "minutes": "Round {{round}}/{{max}} · {{minutes}} min",
-      "openTasks": "Open the tasks panel",
-      "planRef": "Plan · {{n}} steps (for reference)",
-      "planSteps": "Plan · {{n}} steps",
-      "lastStep": "Last step: {{step}}",
-      "expand": "Show the plan",
-      "collapse": "Hide the plan",
-      "planTitle": "Plan · {{n}} steps",
-      "moreSteps": "…and {{n}} more"
-    },
-    "statusLabel": {
-      "draft": "Draft",
-      "validating": "Checking",
-      "ready": "Ready",
-      "running": "Round {{round}}",
-      "verifying": "Verifying",
-      "paused": "Paused",
-      "cancelling": "Stopping",
-      "achieved": "Achieved",
-      "failed": "Not met",
-      "cancelled": "Stopped"
-    },
-    "end": {
-      "achieved": "✓ Goal achieved · {{round}} rounds / {{minutes}} min",
-      "impossible": "✕ Impossible: {{reason}}",
-      "stuck": "⏸ Stuck: {{n}} rounds without real progress",
-      "budget": "⏸ Hit the {{limit}}-round limit",
-      "cancelled": "⊘ Stopped · {{round}} rounds done",
-      "viewChanges": "See final changes",
-      "another": "Do another",
-      "changeCondition": "Change the condition",
-      "viewLog": "See the log",
-      "retry": "Try again",
-      "lastRounds": "See the last two rounds",
-      "addBudget": "Raise the budget",
-      "finish": "Finish",
-      "recreate": "Create it again",
-      "keepChatting": "Keep chatting in this conversation",
-      "confirmDone": "Confirm and close"
-    },
-    "banner": {
-      "pause": "Pause",
-      "resume": "Resume",
-      "cancel": "Stop",
-      "noRounds": "No rounds yet",
-      "answer": "Answer"
-    },
-    "tasks": {
-      "open": "Open the conversation"
-    },
-    "firstRun": "It keeps running when you close the page, and it is here when you come back. You can stop it at any time.",
-    "delete": {
-      "confirm": "The goal and its round records will be deleted. To continue, create it again.",
-      "action": "Delete"
-    },
-    "intake": {
-      "message": "Fill in this long-running goal (still missing: {{missing}})"
-    },
-    "create": {
-      "needSession": "Send one message first — a conversation needs an identifier before it can carry a goal",
-      "needSessionShort": "Send a message first"
-    },
-    "speaker": {
-      "you": "You",
-      "agent": "Agent",
-      "system": "System",
-      "judge": "Judge"
-    },
-    "system": {
-      "round": "System · goal round {{n}}",
-      "verify": "System · verification round"
-    },
-    "judge": {
-      "round": "Judge · round {{n}}",
-      "roundVerify": "Judge · round {{n}} (verification)"
-    }
-  },
   "panel": {
-    "goals": {
-      "title": "Goals",
-      "section": {
-        "tasks": "Scheduled tasks",
-        "goals": "Goals"
-      },
-      "filter": {
-        "running": "Running",
-        "queued": "Queued",
-        "attention": "Needs me",
-        "finished": "Finished"
-      },
-      "empty": "No scheduled tasks or goals yet. Start one from 指令 → 设定长程目标 in a conversation.",
-      "disconnected": "disconnected",
-      "cronEmpty": "This agent has no scheduled tasks",
-      "cronReadOnly": "Start or stop them with the cron tool in the conversation; the panel is read-only",
-      "resizeHandle": "Resize the goals and scheduled tasks"
-    },
     "title": {
       "tasks": "Tasks"
     }
-  },
-  "statusbar": {
-    "goals": "{{running}} goals running · {{queued}} queued"
   },
   "bu": {
     "panel": {
@@ -1907,7 +1702,8 @@
         "todo": "Backlog",
         "run": "Runs",
         "label": "Workbench partitions",
-        "entry": "{{name}} ({{count}})"
+        "entry": "{{name}} ({{count}})",
+        "cron": "Scheduled"
       },
       "unit": {
         "label": "Business unit",
@@ -2714,6 +2510,58 @@
           "pending": "Not editable while the hand-over is pending",
           "accepted": "Handed over; the source side is read-only"
         }
+      }
+    },
+    "cron": {
+      "empty": "No scheduled tasks yet",
+      "new": "New scheduled task",
+      "select": "Select a scheduled task to see its details",
+      "col": {
+        "name": "Name",
+        "agent": "Agent",
+        "schedule": "Trigger",
+        "enabled": "State",
+        "last": "Last run",
+        "next": "Next run"
+      },
+      "field": {
+        "name": "Name",
+        "message": "Content / instruction",
+        "schedule": "Trigger",
+        "mode": "Run mode",
+        "agent": "Agent",
+        "enabled": "Enabled",
+        "everySeconds": "Interval (seconds)",
+        "cronExpr": "Cron expression (5 fields)",
+        "at": "Run at"
+      },
+      "mode": {
+        "follow": "Follow agent setting",
+        "build": "Build",
+        "plan": "Plan"
+      },
+      "schedule": {
+        "every": "Fixed interval",
+        "cron": "Cron expression",
+        "at": "One-shot"
+      },
+      "save": "Save",
+      "delete": "Delete",
+      "deleteConfirm": "Delete this scheduled task?",
+      "enable": "Enable",
+      "disable": "Disable",
+      "never": "Never",
+      "unitDisabled": "Scheduled tasks do not follow the unit selector",
+      "err": {
+        "name": "Name is required",
+        "message": "Content / instruction is required",
+        "agent": "Choose a target agent",
+        "agentInvalid": "Target agent is unavailable",
+        "schedule": "Trigger rule is invalid",
+        "atPast": "A one-shot time must be in the future",
+        "mode": "Run mode is invalid",
+        "load": "Load failed: {{message}}",
+        "save": "Save failed: {{message}}"
       }
     }
   }

@@ -2,66 +2,76 @@ package agenttypes
 
 import (
 	"testing"
-
-	"github.com/kobeyoung81/nanosec/nanoprotocol"
 )
 
-// TestGoalJudgeIsAOneShotWithNoTools pins the shape the judge's safety rests on:
-// it is a one-shot utility with no context and no tools, and its temperature is
-// pinned to 0. A judge that could search or run would be able to manufacture the
-// evidence it is supposed to weigh.
-func TestGoalJudgeIsAOneShotWithNoTools(t *testing.T) {
-	var def nanoprotocol.AgentTypeDef
-	found := false
+// TestNoGoalJudge pins the retirement of the long-running goal judge: the
+// built-in catalog no longer ships the type or its belt, and the retired list
+// names it so the seeder deletes rows in an existing database.
+func TestNoGoalJudge(t *testing.T) {
 	for _, d := range Definitions() {
 		if d.ID == "role_goal_judge" {
-			def, found = d, true
-			break
+			t.Fatal("Definitions() still ships role_goal_judge")
 		}
 	}
-	if !found {
-		t.Fatal("role_goal_judge is not in the catalog")
+	for _, belt := range CompleteBelts() {
+		if belt.TypeID == "role_goal_judge" {
+			t.Fatal("CompleteBelts() still has role_goal_judge")
+		}
 	}
-	if def.Strategy != nanoprotocol.StrategyOneshot {
-		t.Errorf("strategy = %q, want oneshot", def.Strategy)
-	}
-	if def.Context != nanoprotocol.ContextNone {
-		t.Errorf("context = %q, want none: the judge sees only what the tool hands it", def.Context)
-	}
-	if def.Output != nanoprotocol.OutputCaller {
-		t.Errorf("output = %q, want caller", def.Output)
-	}
-	if def.SessionBinding != nanoprotocol.SessionBindingScratch {
-		t.Errorf("binding = %q, want scratch", def.SessionBinding)
-	}
-	if got := def.Settings["judge_temperature"]; got != "0" {
-		t.Errorf("judge_temperature = %q, want \"0\"", got)
-	}
-	if len(def.Capabilities) != 0 {
-		t.Errorf("the judge declares %d capabilities; its belt is the empty list in CompleteBelts", len(def.Capabilities))
+	if !contains(RetiredTypes(), "role_goal_judge") {
+		t.Fatalf("RetiredTypes() = %v, want role_goal_judge", RetiredTypes())
 	}
 }
 
-// TestGoalJudgeHasAnEmptyBelt keeps "no tools" true at the belt level too.
-// Absent means the catalog default, and the catalog default is on, so a role
-// that wants nothing has to say so explicitly.
-func TestGoalJudgeHasAnEmptyBelt(t *testing.T) {
-	found := false
-	for _, belt := range CompleteBelts() {
-		if belt.TypeID != "role_goal_judge" {
-			continue
-		}
-		found = true
-		if len(belt.BuiltinTools) != 0 {
-			t.Errorf("builtin tools = %v, want none", belt.BuiltinTools)
-		}
-		if belt.McpEnabled {
-			t.Error("the judge must not reach an MCP server")
+// TestRetiredBuiltinTools pins the two goal tools in the retired list (C-20).
+func TestRetiredBuiltinTools(t *testing.T) {
+	retired := RetiredBuiltinTools()
+	for _, want := range []string{"goal_report", "goal_intake_answer"} {
+		if !contains(retired, want) {
+			t.Fatalf("RetiredBuiltinTools() = %v, want %s", retired, want)
 		}
 	}
-	if !found {
-		t.Fatal("role_goal_judge has no belt entry: it would inherit every tool")
+}
+
+// TestPlanBeltHasCronAdminOff pins the plan belt: scheduled-task administration
+// is a write, so plan names cron_admin explicitly off (C-34); build does not
+// enable it either (it inherits the catalog default, which is off).
+func TestPlanBeltHasCronAdminOff(t *testing.T) {
+	for _, d := range Definitions() {
+		switch d.ID {
+		case "plan":
+			found := false
+			for _, c := range d.Capabilities {
+				if c.Kind == "builtin_tool" && c.Ref == "cron_admin" {
+					found = true
+					if c.DefaultEnabled {
+						t.Fatal("plan enables cron_admin")
+					}
+				}
+				if c.Kind == "builtin_tool" && c.Ref == "cron" && c.DefaultEnabled {
+					t.Fatal("plan enables cron")
+				}
+			}
+			if !found {
+				t.Fatal("plan belt does not name cron_admin explicitly off")
+			}
+		case "build":
+			for _, c := range d.Capabilities {
+				if c.Kind == "builtin_tool" && c.Ref == "cron_admin" && c.DefaultEnabled {
+					t.Fatal("build enables cron_admin by default")
+				}
+			}
+		}
 	}
+}
+
+func contains(list []string, want string) bool {
+	for _, item := range list {
+		if item == want {
+			return true
+		}
+	}
+	return false
 }
 
 // TestBeltsScopeAgentTools pins the scope of the six account-management tools:

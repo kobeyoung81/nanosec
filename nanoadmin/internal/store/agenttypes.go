@@ -826,3 +826,72 @@ func defaultStr(v, def string) string {
 	}
 	return v
 }
+
+// RetireAgentTypes deletes built-in types this binary no longer ships (L-11),
+// including seeded ones — the ordinary DeleteAgentType refuses those by design,
+// and a retired type must not survive a deploy. Agents pointing at a retired
+// type are cleared through the same hook DeleteAgentType uses, and any
+// per-agent override row for the type is removed with it.
+func (s *Store) RetireAgentTypes(ids []string) (int, error) {
+	if len(ids) == 0 {
+		return 0, nil
+	}
+	ctx, cancel := opCtx()
+	defer cancel()
+	deleted := 0
+	for _, id := range ids {
+		existing, err := s.GetAgentType(id)
+		if err != nil {
+			return deleted, err
+		}
+		if existing == nil {
+			continue
+		}
+		if s.clearTypeRefs != nil {
+			if err := s.clearTypeRefs(id); err != nil {
+				return deleted, fmt.Errorf("clear agents of type %q: %w", id, err)
+			}
+		}
+		if _, err := s.db.Collection(agentTypeOverridesCollection).DeleteMany(ctx,
+			bson.D{{Key: "type_id", Value: id}}); err != nil {
+			return deleted, fmt.Errorf("delete overrides of retired type %q: %w", id, err)
+		}
+		res, err := s.db.Collection(agentTypesCollection).DeleteOne(ctx, bson.D{{Key: "_id", Value: id}})
+		if err != nil {
+			return deleted, fmt.Errorf("retire agent type %q: %w", id, err)
+		}
+		deleted += int(res.DeletedCount)
+	}
+	return deleted, nil
+}
+
+// RetireBuiltinTools removes retired catalogue rows and strips every binding
+// that names them (C-20): the definition-plane row, the per-agent overrides'
+// capability attachments, and the type belts' capability entries. It returns
+// how many catalogue rows were deleted.
+func (s *Store) RetireBuiltinTools(ids []string) (int, error) {
+	if len(ids) == 0 {
+		return 0, nil
+	}
+	ctx, cancel := opCtx()
+	defer cancel()
+
+	res, err := s.db.Collection(builtinToolsCollection).DeleteMany(ctx,
+		bson.D{{Key: "_id", Value: bson.D{{Key: "$in", Value: ids}}}})
+	if err != nil {
+		return 0, fmt.Errorf("retire builtin tools: %w", err)
+	}
+	// Capability attachments live on the two planes the capability resolver
+	// reads: per-agent overrides and the type belts.
+	pull := bson.D{{Key: "$pull", Value: bson.D{{Key: "capabilities", Value: bson.D{
+		{Key: "kind", Value: "builtin_tool"},
+		{Key: "ref", Value: bson.D{{Key: "$in", Value: ids}}},
+	}}}}}
+	if _, err := s.db.Collection(agentTypeOverridesCollection).UpdateMany(ctx, bson.D{}, pull); err != nil {
+		return int(res.DeletedCount), fmt.Errorf("strip retired tools from agent overrides: %w", err)
+	}
+	if _, err := s.db.Collection(agentTypesCollection).UpdateMany(ctx, bson.D{}, pull); err != nil {
+		return int(res.DeletedCount), fmt.Errorf("strip retired tools from type belts: %w", err)
+	}
+	return int(res.DeletedCount), nil
+}

@@ -18,7 +18,6 @@ import (
 	"github.com/kobeyoung81/nanosec/nanoagent/internal/agentadmin"
 	"github.com/kobeyoung81/nanosec/nanoagent/internal/capability"
 	"github.com/kobeyoung81/nanosec/nanoagent/internal/config"
-	"github.com/kobeyoung81/nanosec/nanoagent/internal/cron"
 	"github.com/kobeyoung81/nanosec/nanoagent/internal/gitsvc"
 	"github.com/kobeyoung81/nanosec/nanoagent/internal/hypervisor"
 	nanoseclog "github.com/kobeyoung81/nanosec/nanoagent/internal/log"
@@ -401,14 +400,6 @@ func runAgent(userID string, bindingID int64, agentID, busURL string, readyFD in
 
 	shellTimeout := time.Duration(merged.Tools.Shell.Timeout)
 
-	// A scheduled task runs unattended, so its mode is resolved from the task
-	// itself, then the agent's own setting, then the platform default — never
-	// from the conversation-oriented default agent (an agent whose default is
-	// plan would otherwise be unable to run a task at all).
-	cronSvc := cron.New(paths.CronFile, cron.Injector(client, userID, record.ID, func(job *cron.Job) string {
-		return cron.TaskMode(job, record.Settings["scheduled_task_mode"], merged.Agent.ScheduledTaskMode)
-	}))
-
 	subCfg := agent.SubagentConfig{
 		Model:              subModel,
 		MaxIterations:      merged.Agent.MaxIterations,
@@ -555,26 +546,8 @@ func runAgent(userID string, bindingID int64, agentID, busURL string, readyFD in
 		if keep("plan_execute") {
 			registry.Register(tool.NewPlanExecuteTool(ws, sh))
 		}
-		// The intake turn writes answers into one goal draft. One writer is shared
-		// by the two tools that can write: the question tool (answers to
-		// questions that name a check) and goal_intake_answer (the rest). The
-		// draft itself travels with the turn (see tool/turn.go).
-		intakeWriter := tool.NewDraftWriter(config.WorkspaceURL(), userID, config.InternalToken())
 		if keep("question") {
-			registry.Register(tool.NewQuestionToolWithIntake(qBroker, intakeWriter))
-		}
-		// The report that ends a long-running goal's round. Registered like any
-		// other tool so the model sees one surface; it refuses outside a goal
-		// round, which is every turn until the scheduler ships.
-		if keep("goal_report") {
-			// The intake turn (a normal conversation turn) writes answers back
-			// into the draft it is filling. It ships with the report tool: both
-			// belong to the same feature switch.
-			registry.Register(tool.NewGoalIntakeTool(intakeWriter))
-			registry.Register(tool.NewGoalReportTool(tool.GoalReportOptions{
-				WorkspaceURL: config.WorkspaceURL(),
-				Token:        config.InternalToken(),
-			}))
+			registry.Register(tool.NewQuestionTool(qBroker))
 		}
 		if keep("download_media") && cfg.Media.CorpID != "" && cfg.Media.CorpSecret != "" {
 			registry.Register(tool.NewMediaDownloadTool(
@@ -595,8 +568,17 @@ func runAgent(userID string, bindingID int64, agentID, busURL string, readyFD in
 				userID,
 			))
 		}
+		// Scheduled tasks live on the platform now: the cron tool is a client of
+		// the workspace's internal routes, not of a container-local scheduler.
 		if keep("cron") {
-			registry.Register(tool.NewCronTool(cronSvc))
+			registry.Register(tool.NewCronTool(tool.NewCronPlatformClient(config.WorkspaceURL(), config.InternalToken(), record.ID)))
+		}
+		// cron_admin sees every task of the account; off by default, switched on
+		// only through the existing capability/tool grant.
+		if keep("cron_admin") {
+			adminClient := tool.NewCronPlatformClient(config.WorkspaceURL(), config.InternalToken(), record.ID)
+			adminClient.Admin = true
+			registry.Register(tool.NewCronAdminTool(adminClient))
 		}
 		if keep("task") && subMgr != nil {
 			registry.Register(tool.NewTaskTool(subMgr))
@@ -715,7 +697,6 @@ func runAgent(userID string, bindingID int64, agentID, busURL string, readyFD in
 		SessionDir:                  paths.SessionDir,
 		WorkspaceDir:                agentHome,
 		SharedWorkspaceDir:          sharedWS,
-		WorkspaceURL:                config.WorkspaceURL(),
 		ContextWindow:               merged.Agent.ContextWindow,
 		MaxOutputTokens:             merged.Agent.MaxOutputTokens,
 		ThinkingEffort:              merged.Agent.ThinkingEffort,
@@ -933,11 +914,6 @@ func runAgent(userID string, bindingID int64, agentID, busURL string, readyFD in
 		slog.Info("shutting down", "signal", sig)
 		cancel()
 	}()
-
-	if err := cronSvc.Start(ctx); err != nil {
-		return fmt.Errorf("start cron service: %w", err)
-	}
-	defer cronSvc.Stop()
 
 	signalReady(readyFD)
 	slog.Info("agent process running", "user", userID, "agent", agentID, "home", agentHome)

@@ -13,13 +13,13 @@ import (
 	"sync"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/kobeyoung81/nanosec/nanogateway/internal/auth"
 	"github.com/kobeyoung81/nanosec/nanogateway/internal/channel"
 	"github.com/kobeyoung81/nanosec/nanogateway/internal/config"
 	"github.com/kobeyoung81/nanosec/nanogateway/internal/metrics"
 	"github.com/kobeyoung81/nanosec/nanogateway/internal/portalclient"
 	"github.com/kobeyoung81/nanosec/nanoprotocol"
-	"github.com/google/uuid"
 )
 
 // Gateway manages platform adapters and routes messages to/from the bus.
@@ -294,7 +294,7 @@ func (g *Gateway) deliverEvent(ctx context.Context, ch channel.Channel, agg *chu
 
 // RawEventSender is implemented by a channel that can carry a platform event the
 // browser already understands. The web socket is the one that matters here: a
-// goal round's brief reaches the open conversation through it.
+// message a platform component posts reaches the open conversation through it.
 type RawEventSender interface {
 	SendRawEvent(ctx context.Context, eventType, data string) error
 }
@@ -304,7 +304,7 @@ func (g *Gateway) dispatchEvent(ctx context.Context, ch channel.Channel, agg *ch
 	metrics.OutboundEvents.WithLabelValues(ch.Name(), eventType).Inc()
 	switch eventType {
 	case "inbound":
-		// A message the reader did not type (a goal round's brief): forward it as
+		// A message the reader did not type (posted by the platform): forward it as
 		// it is. Channels that cannot carry it (batch platforms) simply ignore it.
 		if sender, ok := ch.(RawEventSender); ok {
 			if err := sender.SendRawEvent(ctx, eventType, data); err != nil {

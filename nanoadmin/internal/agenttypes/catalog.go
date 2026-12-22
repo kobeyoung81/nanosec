@@ -77,13 +77,6 @@ func CompleteBelts() []CompleteBelt {
 			TypeID: "role_title",
 		},
 		{
-			// The goal judge reads one round report and answers one JSON object.
-			// It has no tools at all, for the same reason as the title
-			// generator: a judge that can search, run or edit is a judge that can
-			// manufacture the evidence it was asked to weigh.
-			TypeID: "role_goal_judge",
-		},
-		{
 			TypeID: "role_general",
 			BuiltinTools: []string{
 				"read", "grep", "glob", "list", "webfetch", "load_skill", "bash", "edit", "write",
@@ -106,7 +99,6 @@ func Definitions() []nanoprotocol.AgentTypeDef {
 	react, oneshot := nanoprotocol.StrategyReact, nanoprotocol.StrategyOneshot
 	windowed, recent, incremental := nanoprotocol.ContextWindowed, nanoprotocol.ContextRecent, nanoprotocol.ContextIncremental
 	task, conversation := nanoprotocol.ContextTask, nanoprotocol.ContextConversation
-	none := nanoprotocol.ContextNone
 	stream, caller, summary, sessionMeta := nanoprotocol.OutputStream, nanoprotocol.OutputCaller, nanoprotocol.OutputSummary, nanoprotocol.OutputSessionMeta
 	shared, scratch, isolated := nanoprotocol.SessionBindingShared, nanoprotocol.SessionBindingScratch, nanoprotocol.SessionBindingIsolated
 	allow, deny := nanoprotocol.PermissionAllow, nanoprotocol.PermissionDeny
@@ -176,6 +168,7 @@ func Definitions() []nanoprotocol.AgentTypeDef {
 			{Kind: "builtin_tool", Ref: "append_note", DefaultEnabled: false},
 			{Kind: "builtin_tool", Ref: "manage_skill", DefaultEnabled: false},
 			{Kind: "builtin_tool", Ref: "cron", DefaultEnabled: false},
+			{Kind: "builtin_tool", Ref: "cron_admin", DefaultEnabled: false},
 			{Kind: "builtin_tool", Ref: "task", DefaultEnabled: false},
 			{Kind: "builtin_tool", Ref: "download_media", DefaultEnabled: false},
 			{Kind: "builtin_tool", Ref: "upload_media", DefaultEnabled: false},
@@ -204,20 +197,6 @@ func Definitions() []nanoprotocol.AgentTypeDef {
 		Strategy: oneshot, Context: incremental, Output: summary, SessionBinding: scratch,
 		Seeded: true,
 	}
-	// The judge runs inside the container on the goal_report tool's call: it is
-	// a utility like the title generator, with no context, no tools and an
-	// output the caller reads. Its temperature is pinned in Settings — 0 means
-	// deterministic decoding and is sent explicitly, because "omitted" would let
-	// the provider use its default.
-	goalJudge := nanoprotocol.AgentTypeDef{
-		ID: "role_goal_judge", Role: "goal_judge", Name: "Goal judge",
-		Description: "Judges one round of a long-running goal against its condition",
-		MaxRounds:   1,
-		Strategy:    oneshot, Context: none, Output: caller, SessionBinding: scratch,
-		Settings: map[string]string{"judge_temperature": "0"},
-		Seeded:   true,
-	}
-
 	// Note what is deliberately not here: role_background and role_subagent.
 	// Migration 063 (2026-09-20) retired both — the background task type died
 	// with the task tool's `tasks`/`background` parameters, and the generic
@@ -299,6 +278,19 @@ func Definitions() []nanoprotocol.AgentTypeDef {
 		subagent("role_explore", "explore", "Subagent: explore", "Read-only exploration", 12, readOnlyBelt),
 		subagent("role_scout", "scout", "Subagent: scout", "Web research subagent", 12, scoutBelt),
 		memoryFlush,
-		goalJudge,
 	}
+}
+
+// RetiredTypes are built-in type ids this binary no longer ships. The seeder
+// deletes any row still carrying them (with its agent references cleared), so
+// a database created before the retirement converges without a manual edit.
+func RetiredTypes() []string {
+	return []string{"role_goal_judge"}
+}
+
+// RetiredBuiltinTools are catalogue ids whose tools no longer exist. The
+// builtin-tool sync refuses to resurrect them and deletes existing rows; the
+// agent-types seed strips their per-agent and per-type bindings (C-20).
+func RetiredBuiltinTools() []string {
+	return []string{"goal_report", "goal_intake_answer"}
 }

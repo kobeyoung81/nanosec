@@ -1,9 +1,10 @@
 // Package store owns nanoworkspace's MongoDB database: one collection,
-// workspace_goals, holding the long-running goals and their round summaries.
+// workspace_conv_* (channels, threads, messages) and workspace_cron_tasks
+// (scheduled tasks), the two domains this service owns.
 //
 // Nothing else opens this database. The conversation, the evidence and the
 // files stay where they already live (the portal's session rows and the agent
-// container's volume); this service writes only the goal state it must survive
+// container's volume); this service writes only the state it must survive
 // a restart with. The bus and the admin module own their own databases and are
 // joined to this one by HTTP, never by a shared connection.
 package store
@@ -52,7 +53,7 @@ func Open(ctx context.Context, uri string) (*Store, error) {
 // Close releases the connection pool.
 func (s *Store) Close(ctx context.Context) error { return s.client.Disconnect(ctx) }
 
-// DB exposes the database for the migration runner and the goal repository.
+// DB exposes the database for the migration runner and the repositories.
 func (s *Store) DB() *mongo.Database { return s.db }
 
 // databaseFromURI reads the path component of a mongodb:// URI.

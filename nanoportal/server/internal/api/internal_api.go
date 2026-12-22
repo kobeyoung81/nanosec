@@ -51,6 +51,11 @@ func (server *Server) newInternalMux() http.Handler {
 	// The rows are this service's, so it answers instead of letting the bus read
 	// the collection.
 	mux.HandleFunc("GET /internal/v1/agents-fleet", server.internalAgentFleet)
+	// Scheduled-task reads for the workspace module: which mode a task runs in
+	// when it follows the agent's setting, and the cursor-paginated agent
+	// enumeration the agent/cron.json migration walks (C-08, C-18).
+	mux.HandleFunc("GET /internal/v1/agents/{agentID}/scheduled-task-mode", server.internalScheduledTaskMode)
+	mux.HandleFunc("GET /internal/v1/cron/agents", server.internalCronAgents)
 	mux.HandleFunc("GET /internal/v1/sessions/{sessionID}", server.internalGetSession)
 	mux.HandleFunc("GET /internal/v1/bindings/{bindingID}/agent", server.internalGetBindingAgent)
 	mux.HandleFunc("PUT /internal/v1/bindings/{bindingID}/agent", server.internalSetBindingAgent)

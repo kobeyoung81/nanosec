@@ -29,9 +29,6 @@ func TestPathsResolve_Defaults(t *testing.T) {
 	if resolved.DataRoot == "" || resolved.SessionDir == "" || resolved.WorkspaceDir == "" {
 		t.Fatal("expected resolved defaults to be populated")
 	}
-	if got, want := resolved.CronFile, filepath.Join(resolved.DataRoot, "cron.json"); got != want {
-		t.Errorf("CronFile = %q, want %q", got, want)
-	}
 	if got, want := resolved.MemoryDir, filepath.Join(resolved.WorkspaceDir, "memory"); got != want {
 		t.Errorf("MemoryDir = %q, want %q", got, want)
 	}
@@ -41,7 +38,6 @@ func TestPathsResolve_Overrides(t *testing.T) {
 	cfg := PathsConfig{
 		DataRoot:     "/data/nanosec",
 		SessionDir:   "/state/sessions",
-		CronFile:     "/state/cron/jobs.json",
 		MediaBaseDir: "/var/lib/nanosec/media",
 		WorkspaceDir: "/workspace/custom",
 		IdentityFile: "/workspace/custom/AGENT.md",
@@ -77,7 +73,6 @@ func TestResolveAgentPaths_DerivesHomeLayout(t *testing.T) {
 		"MemoryDir":    filepath.Join(home, "agent", "memory"),
 		"SkillsDir":    filepath.Join(home, "agent", "skills"),
 		"SessionDir":   filepath.Join(home, "agent", "sessions"),
-		"CronFile":     filepath.Join(home, "agent", "cron.json"),
 		"MediaBaseDir": filepath.Join(home, "agent", "media"),
 		"WorkspaceDir": filepath.Join(home, "workspace"),
 	}
@@ -87,7 +82,6 @@ func TestResolveAgentPaths_DerivesHomeLayout(t *testing.T) {
 		"MemoryDir":    resolved.MemoryDir,
 		"SkillsDir":    resolved.SkillsDir,
 		"SessionDir":   resolved.SessionDir,
-		"CronFile":     resolved.CronFile,
 		"MediaBaseDir": resolved.MediaBaseDir,
 		"WorkspaceDir": resolved.WorkspaceDir,
 	}
@@ -111,7 +105,6 @@ func TestResolveAgentPaths_LegacyDefaultsIgnored(t *testing.T) {
 		MemoryDir:    legacy.MemoryDir,
 		SkillsDir:    legacy.SkillsDir,
 		SessionDir:   legacy.SessionDir,
-		CronFile:     legacy.CronFile,
 		MediaBaseDir: legacy.MediaBaseDir,
 	})
 	if err != nil {

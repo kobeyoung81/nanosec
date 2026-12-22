@@ -178,13 +178,6 @@ func reactLoop(ctx context.Context, req reactRequest, hooks reactHooks) (string,
 				}
 				result, execErr := hooks.executeTool(ctx, messageID, tc)
 				if execErr != nil {
-					// The goal this round belongs to is gone (cancelled, deleted
-					// or already advanced). No amount of further work can be
-					// reported, so end the round now instead of letting the
-					// failed report drive another iteration.
-					if errors.Is(execErr, errGoalGone) {
-						return "", messageID, resp, errGoalGone
-					}
 					if result == "" {
 						result = fmt.Sprintf("Error: %v", execErr)
 					}

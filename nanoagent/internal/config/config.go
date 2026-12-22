@@ -58,7 +58,7 @@ type AgentCoreConfig struct {
 	// Temperature/TopP are optional per-model sampling parameters. nil means
 	// "not set" (the provider's own default is used); a pointer to 0 is an
 	// explicit request for deterministic decoding and is sent as
-	// "temperature":0. The distinction matters: the goal judge pins 0.
+	// "temperature":0. The distinction matters: a utility may pin 0.
 	Temperature               *float32 `json:"temperature" mapstructure:"temperature"`
 	TopP                      float32  `json:"topP" mapstructure:"topP"`
 	MaxToolResultChars        int      `json:"maxToolResultChars"        mapstructure:"maxToolResultChars"`

@@ -689,6 +689,58 @@ func (s *Store) ListAgentFleet(limit int) ([]AgentFleetEntry, error) {
 	return out, cur.Err()
 }
 
+// AgentRef is one row of the migration enumeration: an agent id and its owner.
+type AgentRef struct {
+	ID     string
+	UserID string
+}
+
+// ListAgentsCursor enumerates every non-deleted agent across accounts, ordered
+// by id ascending. cursor is the last id of the previous page (exclusive; empty
+// for the first page); next is empty on the last page.
+func (s *Store) ListAgentsCursor(cursor string, limit int) ([]AgentRef, string, error) {
+	if limit <= 0 {
+		limit = 100
+	}
+	if limit > 200 {
+		limit = 200
+	}
+	ctx, cancel := opCtx()
+	defer cancel()
+
+	filter := bson.D{{Key: "status", Value: bson.D{{Key: "$ne", Value: "deleted"}}}}
+	if cursor != "" {
+		filter = append(filter, bson.E{Key: "_id", Value: bson.D{{Key: "$gt", Value: cursor}}})
+	}
+	cur, err := s.db.Collection(agentsCollection).Find(ctx, filter,
+		options.Find().
+			SetProjection(bson.D{{Key: "user_id", Value: 1}}).
+			SetSort(bson.D{{Key: "_id", Value: 1}}).
+			SetLimit(int64(limit+1)))
+	if err != nil {
+		return nil, "", fmt.Errorf("list agents cursor: %w", err)
+	}
+	defer func() { _ = cur.Close(ctx) }()
+
+	out := []AgentRef{}
+	for cur.Next(ctx) {
+		var doc storedAgent
+		if err := cur.Decode(&doc); err != nil {
+			return nil, "", fmt.Errorf("scan agent: %w", err)
+		}
+		out = append(out, AgentRef{ID: doc.ID, UserID: doc.UserID})
+	}
+	if err := cur.Err(); err != nil {
+		return nil, "", err
+	}
+	next := ""
+	if len(out) > limit {
+		out = out[:limit]
+		next = out[limit-1].ID
+	}
+	return out, next, nil
+}
+
 // ListAgentsFiltered lists a user's agents; when includeDeleted is false
 // (default), deleted tombstones are hidden.
 func (s *Store) ListAgentsFiltered(userID string, includeDeleted bool) ([]AgentRecord, error) {

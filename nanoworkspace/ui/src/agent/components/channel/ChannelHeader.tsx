@@ -7,11 +7,10 @@
 // is the chat's own rendering.
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ListTree, Loader2, Target, Users } from 'lucide-react'
+import { ListTree, Loader2, Users } from 'lucide-react'
 
 import { Button } from '../ui/button'
 import type { Thread } from '../../lib/threads'
-import { goalStatusLabel, type Goal } from '../../lib/goalApi'
 import { ChannelMembersList } from './ChannelMembers'
 import { TopicSwitcher } from './TopicSwitcher'
 
@@ -25,9 +24,7 @@ export function ChannelHeader({
   onTogglePause,
   channelID,
   currentTopicID,
-  task,
   hasProcess,
-  onOpenTask,
   onOpenProcess,
 }: {
   thread: Thread
@@ -45,11 +42,8 @@ export function ChannelHeader({
   /** The channel this topic belongs to; the topic drawer needs it. */
   channelID?: string
   currentTopicID: string
-  /** The goal this topic belongs to, if it claimed one (the doc's task_ref). */
-  task?: Goal | null
   /** The current round has a human message, so its private threads exist. */
   hasProcess?: boolean
-  onOpenTask?: () => void
   onOpenProcess?: () => void
 }) {
   const { t } = useTranslation()
@@ -126,20 +120,6 @@ export function ChannelHeader({
       ) : null}
       <div className="ml-auto flex items-center gap-1">
         <TopicSwitcher channelID={channelID} current={currentTopicID} />
-        {/* The topic's task, one value on the topic itself (task_ref). The chip
-            is the reader's door into the task panel. */}
-        {task ? (
-          <button
-            type="button"
-            data-task-chip=""
-            onClick={onOpenTask}
-            title={task.title}
-            className="flex items-center gap-1 rounded-full border border-primary/30 bg-primary/5 px-2 py-0.5 text-[11px] text-foreground hover:bg-primary/10"
-          >
-            <Target className="h-3 w-3" />
-            {t('channel.task', { defaultValue: '任务' })} · {goalStatusLabel(task, t)}
-          </button>
-        ) : null}
         {hasProcess ? (
           <Button
             variant="ghost"

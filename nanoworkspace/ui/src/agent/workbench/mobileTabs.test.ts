@@ -22,6 +22,8 @@ describe('defaultMobileTabs', () => {
     // roster is a drawer under the group header, never a tab.
     expect(defaultMobileTabs(ALL).slice(0, 4)).toEqual(['agents', 'chat', 'channel', 'files'])
     expect(defaultMobileTabs(ALL)).not.toContain('channel-members')
+    // The retired goal panel is not a default tab on a phone either.
+    expect(MOBILE_DEFAULT_TABS).not.toContain('tasks')
   })
 
   it('drops a default the manifest does not ship, and falls back to its first panel', () => {

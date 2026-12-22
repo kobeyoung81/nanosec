@@ -1,6 +1,6 @@
 // Package config reads nanoworkspace's settings from the environment.
 //
-// The service owns one database: workspace_goals, the long-running goal rows.
+// The service owns one database: workspace_conv_* and workspace_cron_tasks.
 // Everything else it answers is either a fact it asks another module (who owns
 // this agent) or a request it puts on a container's tunnel — the conversation,
 // the evidence and the files stay where they already live.
@@ -33,8 +33,8 @@ type Config struct {
 	// InternalToken authenticates this service to the portal, the provisioner
 	// and the bus. Empty means every call fails rather than travelling unauthenticated.
 	InternalToken string
-	// AdminURL is the admin module's base URL (NANOSEC_ADMIN_URL). The goal
-	// switch is read from its agent component; configuration belongs there.
+	// AdminURL is the admin module's base URL (NANOSEC_ADMIN_URL); the
+	// conversation sweeper reads its windows from the workspace component.
 	AdminURL string
 	// MongoURI names the database this module owns (NANOSEC_WORKSPACE_MONGO_URI).
 	// The database name is part of the URI; a deployment that omits it fails at

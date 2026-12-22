@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"github.com/kobeyoung81/nanosec/nanoworkspace/internal/auth"
-	"github.com/kobeyoung81/nanosec/nanoworkspace/internal/goal"
 	"github.com/kobeyoung81/nanosec/nanoworkspace/internal/store"
 )
 
@@ -275,40 +274,5 @@ func TestTopicLifecycleEndpoints(t *testing.T) {
 	}
 	if len(list) != 0 {
 		t.Fatalf("archived channel still listed: %+v", list)
-	}
-}
-
-// A topic that claimed a goal sends the goal with the open read: the header chip
-// used to be a second request.
-func TestThreadReadCarriesTheTask(t *testing.T) {
-	srv := convTestServer(t, &recordedInbound{})
-	ctx := context.Background()
-	ch := &store.Channel{OwnerID: "u1", Kind: "group", Name: "team"}
-	if err := srv.conv.CreateChannel(ctx, ch); err != nil {
-		t.Fatalf("channel: %v", err)
-	}
-	topic := &store.Thread{ChannelID: ch.ID, Title: "t", State: "open"}
-	if err := srv.conv.CreateThread(ctx, topic); err != nil {
-		t.Fatalf("topic: %v", err)
-	}
-	if set, err := srv.conv.SetTaskRef(ctx, topic.ID, "g_payload"); err != nil || !set {
-		t.Fatalf("claim: %v %v", set, err)
-	}
-	goal := &store.Goal{ID: "g_payload", UserID: "u1", AgentID: "agent-a", SessionKey: "conv:" + topic.ID + ":agent-a", Channel: "conv", ChatID: topic.ID, Title: "发布", Condition: "x", Status: goal.Running}
-	if err := srv.goals.Create(ctx, goal); err != nil {
-		t.Fatalf("goal: %v", err)
-	}
-	code, body := threadRead(t, srv, topic.ID, "")
-	if code != http.StatusOK {
-		t.Fatalf("status = %d", code)
-	}
-	task, _ := body["task"].(map[string]any)
-	if task["id"] != "g_payload" {
-		t.Fatalf("task = %v, want the goal document", body["task"])
-	}
-	// A poll does not carry it (the chip does not change with every row).
-	code, polled := threadRead(t, srv, topic.ID, "?after_seq=0")
-	if code != http.StatusOK || polled["task"] != nil {
-		t.Fatalf("poll = %d, task = %v, want none", code, polled["task"])
 	}
 }

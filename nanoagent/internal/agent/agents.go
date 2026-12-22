@@ -6,8 +6,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/kobeyoung81/nanosec/nanoprotocol"
 	"github.com/kobeyoung81/nanosec/nanoagent/internal/provider"
+	"github.com/kobeyoung81/nanosec/nanoprotocol"
 )
 
 // ResolvedAgent is a fully-resolved agent definition the runtime can execute.
@@ -332,9 +332,9 @@ func effectiveTemp(spec ResolvedAgent, fallback *float32) *float32 {
 }
 
 // utilityTemperature is the temperature a one-shot utility call uses. A
-// definition may pin one in its settings ("judge_temperature"), which is how the
-// goal judge locks itself to deterministic output; otherwise the model entry's
-// own params apply.
+// definition may pin one in its settings (for example a judge's temperature),
+// which locks the call to deterministic output; otherwise the model entry's own
+// params apply.
 func utilityTemperature(spec ResolvedAgent) *float32 {
 	raw := spec.setting("judge_temperature", "")
 	if raw == "" {

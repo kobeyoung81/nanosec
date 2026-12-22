@@ -16,20 +16,6 @@
         "module": "workspace/panels",
         "export": "GitPanel"
       }
-    },
-    {
-      "id": "tasks",
-      "title": {
-        "zh-CN": "目标",
-        "en": "Goals"
-      },
-      "icon": "boxes",
-      "slot": "left",
-      "mount": {
-        "kind": "module",
-        "module": "workspace/panels",
-        "export": "TasksPanelContribution"
-      }
     }
   ],
   "pages": [

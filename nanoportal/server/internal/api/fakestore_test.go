@@ -89,6 +89,36 @@ func (f *fakeStore) ListAgentsFiltered(userID string, includeDeleted bool) ([]st
 	return out, nil
 }
 
+func (f *fakeStore) ListAgentsCursor(cursor string, limit int) ([]store.AgentRef, string, error) {
+	if limit <= 0 {
+		limit = 100
+	}
+	if limit > 200 {
+		limit = 200
+	}
+	ids := make([]string, 0, len(f.agents))
+	for id, a := range f.agents {
+		if a.Status == "deleted" {
+			continue
+		}
+		if cursor != "" && id <= cursor {
+			continue
+		}
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	out := []store.AgentRef{}
+	next := ""
+	for _, id := range ids {
+		if len(out) == limit {
+			next = out[len(out)-1].ID
+			break
+		}
+		out = append(out, store.AgentRef{ID: id, UserID: f.agents[id].UserID})
+	}
+	return out, next, nil
+}
+
 func (f *fakeStore) UpdateAgent(a store.AgentRecord) error {
 	if _, ok := f.agents[a.ID]; !ok {
 		return store.ErrAgentNotFound

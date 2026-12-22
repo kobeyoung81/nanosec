@@ -83,11 +83,7 @@ type Thread struct {
 	OwnerID string `bson:"owner_id,omitempty" json:"owner_id,omitempty"`
 	State   string `bson:"state" json:"state"` // open | closed | archived
 	// NextSeq is the thread's sequence counter; messages take the next value.
-	NextSeq int64 `bson:"next_seq" json:"next_seq"`
-	// TaskRef is the one goal this topic belongs to (the doc's topic-level,
-	// single-valued weak reference). Empty means "no task yet"; the first goal
-	// created from a session in this topic claims it.
-	TaskRef      string     `bson:"task_ref,omitempty" json:"task_ref,omitempty"`
+	NextSeq      int64      `bson:"next_seq" json:"next_seq"`
 	CreatedAt    time.Time  `bson:"created_at" json:"created_at"`
 	ClosedAt     *time.Time `bson:"closed_at,omitempty" json:"closed_at,omitempty"`
 	MigratedFrom string     `bson:"migrated_from,omitempty" json:"migrated_from,omitempty"`
@@ -145,8 +141,8 @@ func ParseConvSession(sessionID string) (threadID, agentID string, ok bool) {
 	return parts[1], parts[2], true
 }
 
-// TopicFromSessionKey reads the topic out of a conversation session key. Goals
-// keep the base key, a dispatch may carry the version suffix, so both
+// TopicFromSessionKey reads the topic out of a conversation session key. A
+// conversation keeps the base key, a dispatch may carry the version suffix, so both
 // "conv:<topic>:<agent>" and "conv:<topic>:<agent>:vN" name the same topic.
 func TopicFromSessionKey(key string) (string, bool) {
 	parts := strings.Split(strings.TrimSpace(key), ":")
@@ -430,54 +426,6 @@ func (s *Store) GetThread(ctx context.Context, threadID string) (*Thread, error)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("get thread: %w", err)
-	}
-	return &th, nil
-}
-
-// SetTaskRef claims the topic for one goal. It only writes when no goal has
-// claimed it yet, so two callers racing for the same topic cannot both win; the
-// loser gets false and can read the winner's id back.
-func (s *Store) SetTaskRef(ctx context.Context, topicID, goalID string) (bool, error) {
-	if topicID == "" || goalID == "" {
-		return false, fmt.Errorf("a task ref needs a topic and a goal")
-	}
-	res, err := s.threads().UpdateOne(ctx,
-		bson.D{{Key: "_id", Value: topicID}, {Key: "$or", Value: bson.A{
-			bson.D{{Key: "task_ref", Value: bson.D{{Key: "$exists", Value: false}}}},
-			bson.D{{Key: "task_ref", Value: ""}},
-		}}},
-		bson.D{{Key: "$set", Value: bson.D{{Key: "task_ref", Value: goalID}}}})
-	if err != nil {
-		return false, fmt.Errorf("set task ref: %w", err)
-	}
-	return res.ModifiedCount > 0, nil
-}
-
-// ClearTaskRef releases the topic, but only if this goal still holds it: a
-// rollback must not free a topic some later goal has already claimed.
-func (s *Store) ClearTaskRef(ctx context.Context, topicID, goalID string) error {
-	if topicID == "" || goalID == "" {
-		return nil
-	}
-	_, err := s.threads().UpdateOne(ctx,
-		bson.D{{Key: "_id", Value: topicID}, {Key: "task_ref", Value: goalID}},
-		bson.D{{Key: "$unset", Value: bson.D{{Key: "task_ref", Value: ""}}}})
-	if err != nil {
-		return fmt.Errorf("clear task ref: %w", err)
-	}
-	return nil
-}
-
-// FindTopicByTaskRef is the write-back half: a goal that reaches a terminal
-// state finds the topic it belongs to.
-func (s *Store) FindTopicByTaskRef(ctx context.Context, goalID string) (*Thread, error) {
-	var th Thread
-	err := s.threads().FindOne(ctx, bson.D{{Key: "task_ref", Value: goalID}}).Decode(&th)
-	if errors.Is(err, mongo.ErrNoDocuments) {
-		return nil, ErrThreadNotFound
-	}
-	if err != nil {
-		return nil, fmt.Errorf("find topic by task ref: %w", err)
 	}
 	return &th, nil
 }

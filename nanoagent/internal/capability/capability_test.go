@@ -163,3 +163,31 @@ func TestEnabledBuiltinTools_GlobalDefault(t *testing.T) {
 		t.Error("empty catalog should return nil (no gating)")
 	}
 }
+
+// The scheduled-task tool split (AC-33): build gets `cron` by default and never
+// `cron_admin`; plan's belt names both off, so it gets neither.
+func TestEnabledBuiltinTools_CronSplit(t *testing.T) {
+	catalog := []nanoprotocol.BuiltinToolDef{
+		{ID: "cron", DefaultEnabled: true},
+		{ID: "cron_admin", DefaultEnabled: false},
+	}
+	build := &nanoprotocol.AgentTypeDef{ID: "build", Capabilities: []nanoprotocol.TypeCapabilityBinding{
+		{Kind: nanoprotocol.CapabilityKindBuiltinTool, Ref: "cron", DefaultEnabled: true},
+	}}
+	gotBuild := EnabledBuiltinTools(build, catalog)
+	if !gotBuild["cron"] {
+		t.Error("build: cron off; want on")
+	}
+	if gotBuild["cron_admin"] {
+		t.Error("build: cron_admin on; want off")
+	}
+
+	plan := &nanoprotocol.AgentTypeDef{ID: "plan", Capabilities: []nanoprotocol.TypeCapabilityBinding{
+		{Kind: nanoprotocol.CapabilityKindBuiltinTool, Ref: "cron", DefaultEnabled: false},
+		{Kind: nanoprotocol.CapabilityKindBuiltinTool, Ref: "cron_admin", DefaultEnabled: false},
+	}}
+	gotPlan := EnabledBuiltinTools(plan, catalog)
+	if gotPlan["cron"] || gotPlan["cron_admin"] {
+		t.Errorf("plan: %v; want neither cron nor cron_admin", gotPlan)
+	}
+}

@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react'
-import { AlertTriangle, ArrowDown, Bot, Brain, Brush, Command, Cpu, FolderOpen, FolderPlus, GitBranch, Hash, HelpCircle, Inbox as ImagePlus, Lightbulb, Loader2, MessageSquare, MessageSquarePlus, MessagesSquare, Mic, Minimize2, Paperclip, Plus, RefreshCw, Send, Settings, Sparkles, Square, SquareTerminal, Target, X, XCircle, Zap } from 'lucide-react'
+import { AlertTriangle, ArrowDown, Bot, Brain, Brush, Command, Cpu, FolderOpen, FolderPlus, GitBranch, Hash, HelpCircle, Inbox as ImagePlus, Lightbulb, Loader2, MessageSquare, MessageSquarePlus, MessagesSquare, Mic, Minimize2, Paperclip, Plus, RefreshCw, Send, Settings, Sparkles, Square, SquareTerminal, X, XCircle, Zap } from 'lucide-react'
 import { Navigate, useNavigate, useSearchParams } from '../router'
 import { toast } from '../lib/toast'
 import { useTranslation } from 'react-i18next'
@@ -116,26 +116,16 @@ import {
   listAgentSessions,
   provisionAgent,
   readAgentSession,
-  readTextFile,
   restartAgent as restartAgentApi,
   uploadFile,
 } from '../lib/api'
 import { compactThresholdPct } from '../lib/contextRing'
-import { GoalDraft } from '../components/goal/GoalDraft'
-import { GoalSplitCard } from '../components/goal/GoalCreate'
-import { PlanCard } from '../components/goal/PlanCard'
-import { parsePlanCard, planPathOfResult, planSummary } from '../lib/planCard'
-import { createDraft, getDraft, goalIsActive, listGoals, pauseGoal, retryGoal, type DraftView, type Goal } from '../lib/goalApi'
-import { GoalBanner } from '../components/goal/GoalBanner'
-import { GoalStatusControl } from '../components/goal/GoalStatusControl'
-import { describeProgress, getIntakeDraft, onIntakeDraftChange, setIntakeDraft } from '../lib/goalIntake'
-import { TasksPanel } from '../components/tasks/TasksPanel'
 import { conversationModeOf, defaultModeOf, resolveAgentMode } from '../lib/agentMode'
 import { getAgentMode, setAgentMode } from '../lib/capabilities'
 import { listMyModels } from '../lib/models'
 import type { TypeModelBinding } from '../lib/agentTypes'
 import { FOLLOW_DEFAULT_VALUE, modelSelectLabel, modelSelectOptions } from '../lib/modelOptions'
-import { useAgent, type AgentMessage, type AgentMode, type ChatMediaItem, type LoadedSegment, type PendingApproval, type PendingQuestion, type PermissionDecision, type TaskProgress, type TodoItem } from '../hooks/useAgent'
+import { useAgent, type AgentMessage, type AgentMode, type ChatMediaItem, type LoadedSegment, type PendingApproval, type PendingQuestion, type PermissionDecision, type TaskProgress } from '../hooks/useAgent'
 import { cn } from '../lib/utils'
 import {
   BOTTOM_POSITION,
@@ -194,7 +184,7 @@ import {
 } from '../lib/clientState'
 import { messagesFromProvider, parseProviderMessages } from '../lib/historyMessages'
 import { composeAnswer } from '../lib/questionAnswer'
-import { hasUnusedPlan, isStoredSessionID, parseSessionMeta, loadSessionMeta, storedSessionID } from '../lib/sessionMeta'
+import { parseSessionMeta, loadSessionMeta } from '../lib/sessionMeta'
 
 // Below this width the workbench switches to its mobile layout; the chat area
 // then shows a single conversation and no tab strip.
@@ -1290,15 +1280,8 @@ function SignedInAgent({ userId }: { userId: string }) {
           loadSessionList(agentId, { force: true })
         }
       } catch (err) {
-        // A conversation that still owns an unfinished goal is refused by the
-        // portal with the machine code goal_active; show the promise, not the
-        // code, and say what to do first.
         const message = err instanceof Error ? err.message : ''
-        toast.error(
-          message === 'goal_active'
-            ? t('agent.deleteSessionGoalActive')
-            : message || t('agent.deleteSessionFailed'),
-        )
+        toast.error(message || t('agent.deleteSessionFailed'))
       } finally {
         setDeleteSessionBusy(null)
       }
@@ -1312,8 +1295,8 @@ function SignedInAgent({ userId }: { userId: string }) {
   // newest segment of a conversation while a tab may still be parked on an older
   // one, and those must still highlight as the same row.
   const activeTab = conversationsState.tabs.find((tab) => tab.id === conversationsState.activeId)
-  // The key a conversation is known by, which is what the goal surfaces ask
-  // with. A conversation started in this tab has no session id yet, but the
+  // The key a conversation is known by. A conversation started in this tab has
+  // no session id yet, but the
   // gateway has named its chat — and that name is the key the first stored
   // segment will have, so nothing is guessed.
   const activeConversationKey =
@@ -2545,7 +2528,7 @@ function ChannelHost() {
 // workbench; this body is deliberately chrome-free.
 function ChatPanel() {
   const { selectedAgent, agents, loading, agentsError, reloadAgents, createFirstAgent } = useWorkbench()
-  const { active, messages, connected, reconnecting, busy, serverRunning, statusEvent, taskProgress, hasMoreHistory, loadingOlder, loadOlder, send, todos, pendingQuestion, pendingApproval, queuedMessages, answerQuestion, answerApproval, agentMode, onModeChange, fresh } = useChatWorkbench()
+  const { active, messages, connected, reconnecting, busy, serverRunning, statusEvent, taskProgress, hasMoreHistory, loadingOlder, loadOlder, send, pendingQuestion, pendingApproval, queuedMessages, answerQuestion, answerApproval, agentMode, onModeChange, fresh } = useChatWorkbench()
   const { t } = useTranslation()
 
   return loading ? (
@@ -2598,7 +2581,6 @@ function ChatPanel() {
       loadingOlder={loadingOlder}
       onLoadOlder={loadOlder}
       onSend={send}
-      todos={todos}
       pendingQuestion={pendingQuestion}
       queuedMessages={queuedMessages}
       onAnswerQuestion={answerQuestion}
@@ -2695,13 +2677,10 @@ function GitPanel() {
 
 // PANEL_ORDER is the order the manifest shipped them in: the layout a browser
 // stored before the move (same panel ids, same keys) opens exactly as it was.
-const PANEL_ORDER = ['agents', 'tasks', 'chat', 'channel', 'files', 'terminal', 'user-config', 'git']
+const PANEL_ORDER = ['agents', 'chat', 'channel', 'files', 'terminal', 'user-config', 'git']
 
 const PANEL_MODULES: Record<string, WorkbenchPlugin> = {
   agents: { id: 'agents', icon: Bot, titleKey: 'agent.agents', defaultSlot: 'left', Component: memo(AgentsPanel) },
-  // The cross-agent view of what is running. It sits beside the conversation
-  // rather than on a page of its own (user's call, 2026-11-21).
-  tasks: { id: 'tasks', icon: Target, titleKey: 'panel.goals.title', defaultSlot: 'left', Component: memo(TasksPanel) },
   // Channels are their own kind of object: not an agent, not a conversation. The
   // panel is the console's only way in (the pane still opens from ?thread=).
   chat: { id: 'chat', icon: MessageSquare, titleKey: 'workbench.panel.chat', defaultSlot: 'center', Component: memo(ConversationHost), HeaderActions: ChatHeaderActions, StatusBar: ChatStatusBar, StatusBarRight: ChatStatusBarRight },
@@ -2767,7 +2746,6 @@ function AgentWindow({
   fresh,
   onLoadOlder,
   onSend,
-  todos,
   pendingQuestion,
   queuedMessages,
   onAnswerQuestion,
@@ -2792,7 +2770,6 @@ function AgentWindow({
   fresh?: boolean
   onLoadOlder?: () => void
   onSend: (content: string, mode?: AgentMode, media?: ChatMediaItem[], extra?: Record<string, unknown>) => void
-  todos: TodoItem[]
   pendingQuestion: PendingQuestion | null
   queuedMessages?: number
   onAnswerQuestion: (answers: string[]) => void
@@ -2801,7 +2778,6 @@ function AgentWindow({
   mode: AgentMode
   onModeChange: (mode: AgentMode) => void
 }) {
-  const { t } = useTranslation()
   const paneRef = useRef<HTMLDivElement | null>(null)
   // The list is only mounted while the pane has a box. A virtual list measures
   // itself as it renders, and a pane in the workbench's vault has no box at all
@@ -2811,21 +2787,6 @@ function AgentWindow({
   const listRef = useRef<VirtuosoHandle | null>(null)
   const applySuggestionRef = useRef<((value: string) => void) | null>(null)
   const [showJump, setShowJump] = useState(false)
-  // The conversation's plan: 'unused' means the card under the last message (and
-  // the instruction menu) may offer to turn it into a goal (design §14).
-  const [planState, setPlanState] = useState<'none' | 'unused' | 'used'>('none')
-  // The plan the message stream's card offers: the same two meta keys the
-  // instruction menu reads (design §14), so the two entries cannot disagree.
-  const [planPath, setPlanPath] = useState('')
-  // A turn that just ended is the one moment the plan can have changed: the
-  // meta read below is keyed on the conversation, so without this the card for a
-  // plan written a minute ago would wait for a reload.
-  const [metaNonce, setMetaNonce] = useState(0)
-  const wasWorking = useRef(working)
-  useEffect(() => {
-    if (wasWorking.current && !working) setMetaNonce((n) => n + 1)
-    wasWorking.current = working
-  }, [working])
   // Whether the viewport sits on the newest row. The list owns that answer: older
   // history lands above the reader as it is read, so "how far from the bottom" is
   // not a question scroll arithmetic can answer on its own.
@@ -3068,129 +3029,7 @@ function AgentWindow({
     [indexState.first, keys, groupByKey],
   )
 
-  // The conversation's goals: the banner asks by base key, so a compaction does
-  // not detach the banner from its goal.
-  const { activeConversationKey, ops } = useWorkbench()
-  // Whether the status control is showing a goal; while it is, the todo counter
-  // steps aside (one position, one subject).
-  const [goalActive, setGoalActive] = useState(false)
-  // The goal itself, not just a flag: a manual message must address the current
-  // round and the error card must retry it.
-  const [activeGoal, setActiveGoal] = useState<Goal | null>(null)
-  const activeConv = useActiveConversation()
-  const { fresh: chatFresh } = useChatWorkbench()
-  useEffect(() => {
-    let cancelled = false
-    const sessionID = storedSessionID(activeConv)
-    // Only a stored, non-fresh segment can have meta; anything else would answer
-    // 404 and leave a red line in the console for a page that works.
-    // A stored segment is one the server knows (`channel:chat`, with or without
-    // a `:vN`): the first turn of a conversation stores `web:<chat>` with no
-    // version. `fresh` (no segment on the tab) is therefore not a reason to
-    // skip — that is exactly the conversation whose plan just got written.
-    if (!sessionID || !isStoredSessionID(sessionID)) {
-      setPlanState('none')
-      setPlanPath('')
-      return
-    }
-    void loadSessionMeta(sessionID)
-      .then((meta) => {
-        if (cancelled) return
-        const path = meta.planPath ?? ''
-        if (!path) {
-          setPlanState('none')
-          setPlanPath('')
-          return
-        }
-        // A used plan keeps its card (greyed out) instead of vanishing: the
-        // message it belongs to is still in the transcript.
-        setPlanState(meta.planExecuted === path ? 'used' : 'unused')
-        setPlanPath(path)
-      })
-      .catch(() => {
-        if (cancelled) return
-        setPlanState('none')
-        setPlanPath('')
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [activeConv.sessionId, activeConv.chatId, metaNonce])
 
-  // The plan's text is read once: the card renders it and the status control
-  // counts its steps.
-  const [planText, setPlanText] = useState<string | null>(null)
-  useEffect(() => {
-    if (!planPath || !agentId) {
-      setPlanText(null)
-      return
-    }
-    let cancelled = false
-    readTextFile(agentId, planPath)
-      .then((md: string | null) => {
-        if (!cancelled) setPlanText(md ?? null)
-      })
-      .catch(() => {
-        // A plan that cannot be read still offers the button: the workspace reads
-        // the file again when the draft is created.
-        if (!cancelled) setPlanText(null)
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [agentId, planPath])
-  const planCard = useMemo(() => (planText ? parsePlanCard(planText) : null), [planText])
-  const planSteps = planCard?.steps.length ?? 0
-  // The status row's summary panel: the first five steps, the total, the rest.
-  const planPreview = useMemo(() => (planCard ? planSummary(planCard, 5) : null), [planCard])
-
-  // The plan-completion card, attached to the message that wrote the plan
-  // (product §5.3: it follows that message, it is not pinned to the list's end).
-  const planCardNode = useMemo(() => {
-    if (planState === 'none' || !planPath || !agentId) return null
-    return (
-      <PlanCard
-        agentId={agentId}
-        planPath={planPath}
-        used={planState === 'used'}
-        text={planText}
-        onCreate={(path) =>
-          window.dispatchEvent(new CustomEvent('goal:create', { detail: { planRef: path } }))
-        }
-      />
-    )
-  }, [agentId, planPath, planState, planText])
-
-  const planCardGroupKey = useMemo(() => {
-    if (!planCardNode) return ''
-    const writeGroups = groups.filter((group) =>
-      (group.run ?? (group.message ? [group.message] : [])).some(
-        (message) =>
-          message.role === 'assistant' &&
-          message.kind === 'tool_group' &&
-          message.tools.some((tool) => tool.name === 'plan_write'),
-      ),
-    )
-    const matching = writeGroups.find((group) =>
-      (group.run ?? (group.message ? [group.message] : [])).some(
-        (message) =>
-          message.role === 'assistant' &&
-          message.kind === 'tool_group' &&
-          message.tools.some(
-            (tool) => tool.name === 'plan_write' && planPathOfResult(tool.result) === planPath,
-          ),
-      ),
-    )
-    // The plan may have been written in a segment this pane has not loaded: fall
-    // back to the last assistant row, which is the closest thing to "where the
-    // plan belongs" without guessing.
-    if (matching) return matching.key
-    if (writeGroups.length > 0) return writeGroups[writeGroups.length - 1].key
-    const assistant = [...groups].reverse().find((group) =>
-      (group.run ?? (group.message ? [group.message] : [])).some((m) => m.role === 'assistant'),
-    )
-    return assistant?.key ?? ''
-  }, [groups, planCardNode, planPath])
 
   const handleAtBottom = useCallback((atBottom: boolean) => {
     atBottomRef.current = atBottom
@@ -3222,53 +3061,23 @@ function AgentWindow({
   const handleSend = useCallback(
     (content: string, mode?: AgentMode, media?: ChatMediaItem[]) => {
       scrollToLatest('auto')
-      // In a goal conversation a manual message belongs to the round in flight,
-      // not to a new ordinary turn: without the binding goal_report refuses and
-      // the reader ends up in what looks like a parallel conversation.
-      if (activeGoal && goalIsActive(activeGoal)) {
-        onSend(content, mode, media, {
-          source: 'goal_manual',
-          goal_id: activeGoal.id,
-          round: activeGoal.round,
-          verify: false,
-        })
-        return
-      }
       onSend(content, mode, media)
     },
-    [onSend, scrollToLatest, activeGoal],
+    [onSend, scrollToLatest],
   )
 
-  // Retry after a failed turn: inside a goal it means "run this round again",
-  // not "resend my last message as a new turn".
+  // Retry after a failed turn: resend the last user message.
   const handleRetry = useCallback(() => {
-    if (activeGoal && goalIsActive(activeGoal)) {
-      void retryGoal(activeGoal.id)
-        .then(() => toast.success(t('goal.retryRequested', { defaultValue: '已重新排队' })))
-        .catch(() => toast.error(t('goal.retryFailed', { defaultValue: '重试失败' })))
-      return
-    }
     if (lastUser) {
       handleSend(lastUser.content, lastUser.mode)
     }
-  }, [activeGoal, lastUser, handleSend, t])
+  }, [lastUser, handleSend])
 
   return (
     <div
       ref={paneRef}
       className="flex h-full min-h-0 flex-col"
-      data-plan-state={planState}
-      data-plan-path={planPath ? 'set' : ''}
-      data-plan-fresh={chatFresh ? '1' : ''}
     >
-      {activeConversationKey ? (
-        <GoalBanner
-          sessionKey={activeConversationKey}
-          messages={messages}
-          waiting={!!pendingQuestion}
-          onAnswer={() => scrollToLatest('smooth')}
-        />
-      ) : null}
       <div className="relative min-h-0 flex-1">
         {laidOut ? (
           groups.length === 0 ? (
@@ -3294,7 +3103,6 @@ function AgentWindow({
                 itemContent={(_, group) => (
                   <div className="px-4 pb-4">
                     <MessageGroup group={group} onRetry={handleRetry} />
-                    {planCardNode && group.key === planCardGroupKey ? planCardNode : null}
                   </div>
                 )}
                 components={components}
@@ -3322,26 +3130,7 @@ function AgentWindow({
           )
         ) : null}
       </div>
-      <IndicatorRow
-        working={working}
-        showJump={showJump}
-        onGoToLatest={() => scrollToLatest('smooth')}
-        goalControl={
-          <GoalStatusControl
-            sessionKey={activeConversationKey ?? ''}
-            planReady={planState !== 'none'}
-            planBusy={working && planState !== 'none'}
-            planSteps={planSteps}
-            planSummary={planPreview}
-            todos={goalActive ? [] : todos}
-            waiting={!!pendingQuestion && goalActive}
-            onAnswer={() => scrollToLatest('smooth')}
-            onActiveChange={setGoalActive}
-            onGoalChange={setActiveGoal}
-            onOpenTasks={() => ops.openPanel('tasks')}
-          />
-        }
-      />
+      <IndicatorRow working={working} showJump={showJump} onGoToLatest={() => scrollToLatest('smooth')} />
       {statusEvent?.event === 'capabilities_reload' && (
         <ReloadPill key={statusEvent.at} state={statusEvent.state === 'applied' ? 'applied' : 'pending'} />
       )}
@@ -3350,7 +3139,6 @@ function AgentWindow({
       )}
       {statusEvent?.event === 'session_sync' && <SessionSyncNotice key={statusEvent.at} />}
       {taskProgress && taskProgress.length > 0 ? <TaskProgressLine tasks={taskProgress} /> : null}
-      <GoalIntakeProgress />
       {pendingQuestion ? <QuestionCard question={pendingQuestion} queuedMessages={queuedMessages ?? 0} onSubmit={onAnswerQuestion} /> : null}
       {pendingApproval ? <ApprovalCard approval={pendingApproval} onSubmit={onAnswerApproval} /> : null}
       <Composer
@@ -3362,8 +3150,6 @@ function AgentWindow({
         onModeChange={onModeChange}
         agentId={agentId}
         applySuggestionRef={applySuggestionRef}
-        goalRunning={goalActive}
-        goalID={goalActive ? activeGoal?.id : undefined}
       />
     </div>
   )
@@ -3377,13 +3163,10 @@ function IndicatorRow({
   working,
   showJump,
   onGoToLatest,
-  goalControl,
 }: {
   working: boolean
   showJump: boolean
   onGoToLatest: () => void
-  /** The work-state capsule, right-aligned on this row (product §5.6). */
-  goalControl?: React.ReactNode
 }) {
   const { t } = useTranslation()
   return (
@@ -3411,45 +3194,6 @@ function IndicatorRow({
           <ArrowDown className="size-4" />
         </button>
       ) : null}
-      {goalControl ? <span className="ml-auto flex items-center">{goalControl}</span> : null}
-    </div>
-  )
-}
-
-function GoalIntakeProgress() {
-  const { t } = useTranslation()
-  const [draftId, setDraftId] = useState<string | null>(getIntakeDraft()?.draftId ?? null)
-  const [view, setView] = useState<DraftView | null>(null)
-
-  useEffect(() => onIntakeDraftChange((next) => setDraftId(next?.draftId ?? null)), [])
-
-  useEffect(() => {
-    if (!draftId) {
-      setView(null)
-      return
-    }
-    let cancelled = false
-    const poll = async () => {
-      if (document.visibilityState !== 'visible') return
-      try {
-        const next = await getDraft(draftId)
-        if (!cancelled) setView(next)
-      } catch {
-        // A failed poll keeps the last line rather than blanking it.
-      }
-    }
-    void poll()
-    const timer = window.setInterval(() => void poll(), 4000)
-    return () => {
-      cancelled = true
-      window.clearInterval(timer)
-    }
-  }, [draftId])
-
-  if (!draftId || !view) return null
-  return (
-    <div className="mx-4 mb-1 shrink-0 text-[11px] text-muted-foreground" data-goal-progress>
-      {describeProgress(view.verdict, (key) => t(`goal.check.${key}`, { defaultValue: key }))}
     </div>
   )
 }
@@ -3745,8 +3489,6 @@ function Composer({
   onModeChange,
   agentId,
   applySuggestionRef,
-  goalRunning,
-  goalID,
 }: {
   connected: boolean
   reconnecting: boolean
@@ -3756,8 +3498,6 @@ function Composer({
   onModeChange: (mode: AgentMode) => void
   agentId: string | null
   applySuggestionRef: React.MutableRefObject<((value: string) => void) | null>
-  goalRunning?: boolean
-  goalID?: string
 }) {
   const [draft, setDraft] = useState('')
   const [attachments, setAttachments] = useState<ChatMediaItem[]>([])
@@ -3768,98 +3508,7 @@ function Composer({
   const { selected } = useWorkbench()
   // active says whether this conversation is the one on screen: every open tab
   // stays mounted, so it is what keeps a shortcut press out of the other tabs.
-  const { sendCommand, send, stop, busy, serverRunning, active } = useChatWorkbench()
-  // The goal card is a server-backed draft, so it needs the conversation's base
-  // key: that is what the scheduler will dispatch rounds into.
-  const { activeConversationKey, selectedAgent } = useWorkbench()
-  // The creation flow has three states (product §5.1–§5.3): decide whether the
-  // conversation already has a plan to build on, collect one sentence, then show
-  // the confirmation card. It is one state machine, not three booleans.
-  const [goalStage, setGoalStage] = useState<'none' | 'split' | 'create' | 'confirm'>('none')
-  const [goalPlanRef, setGoalPlanRef] = useState<string | undefined>(undefined)
-  const [goalDescription, setGoalDescription] = useState('')
-  const [goalInitial, setGoalInitial] = useState<DraftView | undefined>(undefined)
-  const activeSession = useActiveConversation()
-
-  // The intake turn (product §5.2, step 2): an ordinary message — nobody is
-  // away, so the blocking question tool works — that says, in the user's own
-  // voice, what is being filled. The draft rides metadata instead of being
-  // spelled out in the text: the model does not have to copy an id out of a
-  // paragraph, and the tools read the binding from the turn.
-  const startIntake = useCallback(
-    (view: DraftView) => {
-      const missing = view.verdict?.missing ?? []
-      if (missing.length === 0) return
-      const labels = missing.map((m) => t(`goal.check.${m}`, { defaultValue: m })).join('、')
-      setIntakeDraft({ draftId: view.draft.id, sessionKey: activeConversationKey ?? '' })
-      send(
-        t('goal.intake.message', {
-          defaultValue: '补齐这个长程目标（还差：{{missing}}）',
-          missing: labels,
-        }),
-        'build',
-        [],
-        { goal_draft: view.draft.id },
-      )
-    },
-    [activeConversationKey, send, t],
-  )
-
-  // The end card and the plan-form status control both ask for the creation flow
-  // by event: they live in different panes and cannot call this directly.
-  useEffect(() => {
-    const onRequest = (event: Event) => {
-      // Every open conversation stays mounted, so the event would otherwise
-      // start a draft in each of them: the reader asked in the one on screen.
-      if (!active) return
-      const planRef = (event as CustomEvent<{ planRef?: string } | undefined>).detail?.planRef
-      void openGoalFlowRef.current?.(planRef)
-    }
-    window.addEventListener('goal:create', onRequest)
-    return () => window.removeEventListener('goal:create', onRequest)
-  }, [active])
-
-  const openGoalFlow = useCallback(async (planRef?: string) => {
-    if (!planRef && !activeConversationKey) {
-      // Without a conversation key there is nothing to hang a draft on. Say so
-      // instead of opening a card that would render nothing.
-      toast.info(t('goal.create.needSession', { defaultValue: '先发一句话，会话才有标识，然后就能设定目标' }))
-      return
-    }
-    setGoalPlanRef(undefined)
-    setGoalDescription('')
-    setGoalInitial(undefined)
-    // A plan the reader picked in the message stream goes straight to the
-    // confirmation card: the condition and the evidence are already in it
-    // (product §5.3: "不再问一遍怎么算做完").
-    if (planRef) {
-      setGoalPlanRef(planRef)
-      setGoalStage('confirm')
-      return
-    }
-    const lookup = storedSessionID(activeSession)
-    if (!lookup) {
-      // Nothing to look up: an empty conversation has no plan to reuse.
-      setGoalStage('create')
-      return
-    }
-    try {
-      const meta = await loadSessionMeta(lookup)
-      if (hasUnusedPlan(meta) && meta.planPath) {
-        setGoalPlanRef(meta.planPath)
-        setGoalStage('split')
-        return
-      }
-    } catch {
-      // No meta is not a reason to block creation: fall through to describing.
-    }
-    setGoalStage('create')
-  }, [activeConversationKey, activeSession.sessionId, activeSession.chatId, t, toast])
-
-  const openGoalFlowRef = useRef<((planRef?: string) => Promise<void>) | null>(null)
-  useEffect(() => {
-    openGoalFlowRef.current = openGoalFlow
-  }, [openGoalFlow])
+  const { sendCommand, stop, busy, serverRunning, active } = useChatWorkbench()
   const working = busy || serverRunning
   // The toolbar's fit ladder: the row is measured and steps down until its
   // trailing controls sit inside the composer's border (see hooks/composerFit.ts).
@@ -4072,17 +3721,12 @@ function Composer({
     polishEnabled: !!voiceConfig?.polish?.enabled,
   })
 
-  // The red square's label promises "stop this round, the goal pauses". A goal
-  // round is dispatched by the scheduler, so the /stop and the pause are two
-  // different calls; the pause must never block the stop.
   const stopTurn = useCallback(() => {
-    if (goalID) void pauseGoal(goalID).catch(() => {})
     stop()
-  }, [goalID, stop])
+  }, [stop])
 
   const trailing = trailingAction({
     working,
-    goalRunning,
     voice: voicePhase,
     voiceAvailable,
     hasDraft: !!draft.trim(),
@@ -4090,11 +3734,7 @@ function Composer({
   })
 
   const placeholder =
-    goalStage === 'create'
-      ? t('goal.draft.placeholder', {
-          defaultValue: '描述你要达成什么。能写清怎么算做完和怎么看出来最好。',
-        })
-      : voiceActive
+    voiceActive
     ? t('composer.voice.listening')
     : connected
       ? trailing === 'mic'
@@ -4155,33 +3795,7 @@ function Composer({
     setAttachments((current) => current.filter((_, i) => i !== index))
   }
 
-  // submitDescription is step one of the creation flow: the sentence typed into
-  // the composer becomes the draft's condition, the draft is created here (not
-  // inside the card) so the intake turn and the card talk about one object, and
-  // the turn that asks the remaining questions starts from it (product §5.2).
-  const submitDescription = () => {
-    const description = draft.trim()
-    if (description === '' || !selectedAgent || !activeConversationKey) return
-    setGoalDescription(description)
-    setDraft('')
-    setGoalStage('confirm')
-    void createDraft(selectedAgent, activeConversationKey, undefined, description)
-      .then((view) => {
-        setGoalInitial(view)
-          startIntake(view)
-      })
-      .catch(() => {
-        // The card opens its own draft: the reader can still fill it by hand.
-      })
-  }
-
   const submitText = () => {
-    // Creating a goal is a filling step, not a message: Enter describes, it does
-    // not send (product §5.2 — "回车不是发送，而是进入追问").
-    if (goalStage === 'create') {
-      submitDescription()
-      return
-    }
     const hasMedia = attachments.length > 0
     if ((!draft.trim() && !hasMedia) || !canSend || uploading || voiceActive) {
       return
@@ -4212,13 +3826,6 @@ function Composer({
       onModeChange(mode === 'build' ? 'plan' : 'build')
       return
     }
-    if (event.key === 'Escape' && goalStage === 'create') {
-      // Leaving creation keeps the sentence: the reader may have typed a lot and
-      // only wanted the menu back.
-      event.preventDefault()
-      setGoalStage('none')
-      return
-    }
     if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault()
       submitText()
@@ -4231,37 +3838,6 @@ function Composer({
     // the field and its status row can still exceed the pane. With this, the
     // composer scrolls instead of being clipped by the workbench.
     <form ref={composerRef} onSubmit={submit} className="max-h-full min-h-0 overflow-y-auto p-3 pt-1">
-      {selectedAgent && activeConversationKey ? (
-        <>
-          {goalStage === 'split' ? (
-            <GoalSplitCard
-              onClose={() => setGoalStage('none')}
-              onRestart={() => {
-                setGoalPlanRef(undefined)
-                setGoalStage('create')
-              }}
-              onUsePlan={() => setGoalStage('confirm')}
-            />
-          ) : null}
-          {goalStage === 'confirm' ? (
-            <GoalDraft
-              agentId={selectedAgent}
-              sessionKey={activeConversationKey}
-              planRef={goalPlanRef}
-              initialCondition={goalDescription}
-              initial={goalInitial}
-              onClose={() => {
-                setIntakeDraft(null)
-                setGoalStage('none')
-              }}
-              onStarted={() => {
-                setIntakeDraft(null)
-                setGoalStage('none')
-              }}
-            />
-          ) : null}
-        </>
-      ) : null}
       {/* The whole composer sits above the indicator row's capsule popover
           (z-30): its CPU menu pops upward across that row. The z-index belongs
           here, on the wrapper, and not on the field box below — see the note
@@ -4276,7 +3852,7 @@ function Composer({
         toolbarRef={toolbarRef}
         toolbarFit={tier}
         toolbarClass={TOOLBAR_TIER_CLASS[tier]}
-        boxClass={goalStage === 'create' ? 'border-primary/60 ring-2 ring-primary/30' : 'border-input'}
+        boxClass="border-input"
         above={
           <>
         {attachments.length > 0 ? (
@@ -4305,29 +3881,6 @@ function Composer({
         field={
           <>
 
-          {goalStage === 'create' ? (
-            <div
-              className="flex items-center gap-2 border-b border-primary/20 bg-primary/5 px-3 py-1.5 text-xs"
-              data-goal-describe
-            >
-              <Target className="size-3.5 shrink-0 text-primary" />
-              <span className="font-medium">{t('goal.draft.banner', { defaultValue: '◎ 长程目标 · 待描述' })}</span>
-              <span className="min-w-0 flex-1 truncate text-muted-foreground">
-                {t('goal.draft.enterHint', { defaultValue: '回车进入追问；Esc 退出，已输入的文字保留' })}
-              </span>
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                className="h-6 px-1.5"
-                onClick={() => setGoalStage('none')}
-                data-goal-describe-cancel
-              >
-                <X className="size-3.5" />
-                {t('common.cancel', { defaultValue: '取消' })}
-              </Button>
-            </div>
-          ) : null}
           {voiceActive ? (
             /* While dictating the field is a read-only preview: the underline
                marks text that is not final yet, and the marker at its end names
@@ -4381,25 +3934,10 @@ function Composer({
               aside while a dictation is live: the row becomes the recording
               strip. Only the microphone stays mounted — it owns the pointer
               capture that keeps the hold gesture alive. */}
-          {/* Creating or running a goal, the capsule changes subject: it is not
-              "build or plan is unavailable", it is "this is not yours to pick"
-              (product §5.2). */}
-          {goalStage !== 'none' || goalRunning ? (
-            <span
-              data-mode-lock={goalStage !== 'none' ? 'draft' : 'running'}
-              className="flex h-8 items-center rounded-full border border-dashed px-2.5 text-xs text-muted-foreground"
-            >
-              ◎ {goalStage !== 'none'
-                ? t('goal.mode.draft', { defaultValue: '长程目标' })
-                : t('goal.mode.running', { defaultValue: '目标执行中' })}
-            </span>
-          ) : null}
-          {/* The mode group is not rendered while a goal is being created or is
-              running: `hidden` and `flex` are the same property, and which one
-              wins is the stylesheet's order, not the class order — so the switch
-              that replaces the group has to be a render, not a class. Same for
-              the recording strip. */}
-          {goalStage === 'none' && !goalRunning && !voiceActive ? (
+          {/* The mode group steps aside while a dictation is live: the recording
+              strip replaces it (a render, not a class, because `hidden` and
+              `flex` are the same property). */}
+          {!voiceActive ? (
           <div
             role="group"
             aria-label={t('agent.modeToggle')}
@@ -4454,15 +3992,7 @@ function Composer({
                 voiceActive && 'hidden',
               )}
             >
-              <InstructionsMenu
-                onCommand={sendCommand}
-                onGoal={() => void openGoalFlow()}
-                tier={tier}
-                goalDisabled={!activeConversationKey}
-                goalDisabledHint={t('goal.create.needSession', {
-                  defaultValue: '先发一句话，会话才有标识，然后就能设定目标',
-                })}
-              />
+              <InstructionsMenu onCommand={sendCommand} tier={tier} />
             </div>
           ) : null}
           {voiceActive ? (
@@ -4528,7 +4058,7 @@ function Composer({
                 onClick={onMicClick}
               />
             ) : trailing === 'stop-turn' ? (
-              <StopButton onStop={stopTurn} goalRunning={goalRunning} />
+              <StopButton onStop={stopTurn} />
             ) : trailing === 'spinner' ? (
               <Button
                 type="button"
@@ -4679,13 +4209,9 @@ function SendButton({ canSend, hasContent }: { canSend: boolean; hasContent: boo
 }
 
 // StopButton aborts the agent's in-flight turn.
-function StopButton({ onStop, goalRunning }: { onStop: () => void; goalRunning?: boolean }) {
+function StopButton({ onStop }: { onStop: () => void }) {
   const { t } = useTranslation()
-  // With a goal running the red button stops this round *and* parks the goal, and
-  // the tooltip says so (product §5.9: the sentence is not to be reworded).
-  const label = goalRunning
-    ? t('goal.stop.hover', { defaultValue: '停止本轮，目标将暂停' })
-    : t('common.stop')
+  const label = t('common.stop')
   return (
     <Button
       type="button"
@@ -4705,7 +4231,6 @@ function StopButton({ onStop, goalRunning }: { onStop: () => void; goalRunning?:
 // the composer. First: force context compaction.
 const COMPOSER_INSTRUCTIONS = [
   { id: 'compact', labelKey: 'composer.instructions.compact', icon: Minimize2 },
-  { id: 'goal', labelKey: 'composer.instructions.goal', icon: Target },
 ] as const
 
 // InstructionsMenu exposes agent instructions (slash commands) from the
@@ -4714,17 +4239,10 @@ const COMPOSER_INSTRUCTIONS = [
 // and its accessible name but drops the label (see hooks/composerFit.ts).
 function InstructionsMenu({
   onCommand,
-  onGoal,
   tier,
-  goalDisabled,
-  goalDisabledHint,
 }: {
   onCommand: (command: string) => void
-  onGoal: () => void
   tier: number
-  /** A conversation with no identifier yet cannot carry a goal draft. */
-  goalDisabled?: boolean
-  goalDisabledHint?: string
 }) {
   const { t } = useTranslation()
   const iconOnly = tier >= INSTRUCTIONS_ICON_ONLY_TIER
@@ -4762,31 +4280,14 @@ function InstructionsMenu({
               <button
                 key={instruction.id}
                 type="button"
-                disabled={instruction.id === 'goal' && goalDisabled}
-                title={instruction.id === 'goal' && goalDisabled ? goalDisabledHint : undefined}
                 onClick={() => {
-                  // The goal card is not a slash command: it opens in place
-                  // instead of sending a message the model would have to answer.
-                  if (instruction.id === 'goal') {
-                    onGoal()
-                  } else {
-                    onCommand(`/${instruction.id}`)
-                  }
+                  onCommand(`/${instruction.id}`)
                   setOpen(false)
                 }}
-                className={cn(
-                  'flex w-full items-center gap-2 whitespace-nowrap rounded-md px-2.5 py-1.5 text-left text-xs hover:bg-accent',
-                  instruction.id === 'goal' && goalDisabled && 'cursor-not-allowed opacity-50 hover:bg-transparent',
-                )}
-                data-goal-create-entry={instruction.id === 'goal' ? '' : undefined}
+                className="flex w-full items-center gap-2 whitespace-nowrap rounded-md px-2.5 py-1.5 text-left text-xs hover:bg-accent"
               >
                 <Icon className="size-3.5 shrink-0 text-muted-foreground" />
                 {t(instruction.labelKey)}
-                {instruction.id === 'goal' && goalDisabled ? (
-                  <span className="ml-1 text-[10px] text-muted-foreground">
-                    {t('goal.create.needSessionShort', { defaultValue: '先发一句话' })}
-                  </span>
-                ) : null}
               </button>
             )
           })}
@@ -5103,7 +4604,7 @@ function formatTokens(n: number): string {
 // ChatStatusBarRight contributes global context usage to the footer's right edge.
 function ChatStatusBarRight() {
   const { summary } = useActiveConversation()
-  const { selected, selectedAgent, ops } = useWorkbench()
+  const { selected, selectedAgent } = useWorkbench()
   const { t } = useTranslation()
   const contextUsage = summary.contextUsage
   if (!selected && !selectedAgent) {
@@ -5112,7 +4613,6 @@ function ChatStatusBarRight() {
   const usage = contextUsage ?? { used: 0, limit: 0, pct: 0 }
   return (
     <span className="flex items-center gap-3">
-      <GoalStatusBar onOpen={() => ops.openPanel('tasks')} />
       <span className="text-muted-foreground">{t('composer.contextLabel')}:</span>
       <ContextRing
         usagePct={usage.pct}
@@ -5122,55 +4622,5 @@ function ChatStatusBarRight() {
         threshold={usage.threshold}
       />
     </span>
-  )
-}
-
-// GoalStatusBar is the status-bar counter (product §5.7): it only exists while
-// something is running or queued, and clicking it opens the panel.
-function GoalStatusBar({ onOpen }: { onOpen: () => void }) {
-  const { t } = useTranslation()
-  const [counts, setCounts] = useState<{ running: number; queued: number } | null>(null)
-
-  useEffect(() => {
-    let cancelled = false
-    const load = async () => {
-      try {
-        const res = await listGoals()
-        if (cancelled) return
-        let running = 0
-        let queued = 0
-        for (const goal of res.goals ?? []) {
-          if (goal.status === 'running' || goal.status === 'verifying') running++
-          else if (goal.status === 'ready' || goal.status === 'validating' || goal.status === 'draft') queued++
-        }
-        setCounts({ running, queued })
-      } catch {
-        // A counter that cannot be read hides itself rather than showing zero.
-      }
-    }
-    void load()
-    const timer = window.setInterval(load, 5000)
-    return () => {
-      cancelled = true
-      window.clearInterval(timer)
-    }
-  }, [])
-
-  if (!counts || (counts.running === 0 && counts.queued === 0)) {
-    return null
-  }
-  return (
-    <button
-      type="button"
-      onClick={onOpen}
-      data-statusbar-goals=""
-      className="text-muted-foreground hover:text-foreground hover:underline"
-    >
-      {t('statusbar.goals', {
-        defaultValue: '{{running}} 个目标运行中 · {{queued}} 个排队',
-        running: counts.running,
-        queued: counts.queued,
-      })}
-    </button>
   )
 }

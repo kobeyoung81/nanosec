@@ -17,6 +17,7 @@ type PortalStore interface {
 	CreateAgent(agent store.AgentRecord) error
 	GetAgent(agentID string) (*store.AgentRecord, error)
 	ListAgentsFiltered(userID string, includeDeleted bool) ([]store.AgentRecord, error)
+	ListAgentsCursor(cursor string, limit int) ([]store.AgentRef, string, error)
 	ListAgentFleet(limit int) ([]store.AgentFleetEntry, error)
 	UpdateAgent(agent store.AgentRecord) error
 	DeleteAgent(agentID string) error

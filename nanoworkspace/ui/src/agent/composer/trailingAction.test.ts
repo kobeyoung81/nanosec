@@ -14,17 +14,6 @@ describe('trailingAction', () => {
     expect(trailingAction({ ...base, working: true })).toBe('stop-turn')
   })
 
-  it('shows Stop while a long-running goal is executing, even with no local turn', () => {
-    // A goal round is dispatched by the scheduler: this tab never sent the
-    // message, so `working` is false while the agent is plainly busy. Without
-    // this the red square was not on screen when the reader needed it.
-    expect(trailingAction({ ...base, working: false, goalRunning: true })).toBe('stop-turn')
-  })
-
-  it('prefers Stop over the microphone while a goal runs', () => {
-    expect(trailingAction({ ...base, goalRunning: true })).toBe('stop-turn')
-  })
-
   it('sends when there is text and nothing is running', () => {
     expect(trailingAction({ ...base, hasDraft: true })).toBe('send')
   })

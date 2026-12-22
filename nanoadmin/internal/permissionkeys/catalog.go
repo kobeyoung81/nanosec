@@ -52,6 +52,7 @@ func Keys() []nanoprotocol.PermissionKeyDef {
 		{ID: "upload_media", Description: "Upload channel media", DefaultAction: ask},
 		{ID: "manage_skill", Description: "Create/update user skills", DefaultAction: ask},
 		{ID: "cron", Description: "Schedule jobs", DefaultAction: ask},
+		{ID: "cron_admin", Description: "Manage every scheduled task of this account", DefaultAction: ask},
 		{ID: "task", Description: "Spawn subagents", DefaultAction: ask},
 
 		// The account's built-in agent can manage the others. Reading is safe and

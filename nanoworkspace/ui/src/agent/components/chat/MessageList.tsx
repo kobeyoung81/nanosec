@@ -23,9 +23,6 @@ import {
 } from 'lucide-react'
 
 import { Button } from '../ui/button'
-import { GoalJudgeCard } from '../goal/GoalJudgeCard'
-import { GoalRoundPrompt } from '../goal/GoalRoundPrompt'
-import { parseGoalPrompt, parseJudgeResult } from '../../lib/goalMessage'
 import { cn } from '../../lib/utils'
 import { questionPairs } from '../../lib/questionRecord'
 import { formatToolArgs } from '../../lib/toolDisplay'
@@ -62,10 +59,6 @@ export const MessageGroup = memo(function MessageGroup({
   /** Who signed one row: the channel renderer supplies it per message. */
   authorOf?: (message: AgentMessage) => ChannelAuthor | undefined
 }) {
-  // The judge's verdict belongs to the round, not to the tool list: it is
-  // rendered beside the row, never inside the folded group, so folding the tools
-  // cannot hide the one conclusion of the round.
-  const judge = useMemo(() => judgeOfGroup(group), [group])
   if (group.run) {
     return (
       <>
@@ -75,7 +68,6 @@ export const MessageGroup = memo(function MessageGroup({
             (m) => m.role === 'assistant' && (m.kind === 'thought' || m.kind === 'tool_group') && m.streaming,
           )}
         />
-        {judge ? <GoalJudgeCard result={judge} /> : null}
       </>
     )
   }
@@ -88,28 +80,9 @@ export const MessageGroup = memo(function MessageGroup({
         variant={variant}
         author={authorOf?.(group.message as AgentMessage)}
       />
-      {judge ? <GoalJudgeCard result={judge} /> : null}
     </>
   )
 })
-
-// judgeOfGroup finds the round's verdict in the group's tool groups. The newest
-// goal_report wins: a run can hold several tool groups, and the report is the
-// last thing a round does.
-function judgeOfGroup(group: { run?: AgentMessage[]; message?: AgentMessage }) {
-  const messages = group.run ?? (group.message ? [group.message] : [])
-  for (let i = messages.length - 1; i >= 0; i--) {
-    const message = messages[i]
-    if (message.role !== 'assistant' || message.kind !== 'tool_group') continue
-    for (let j = message.tools.length - 1; j >= 0; j--) {
-      const tool = message.tools[j]
-      if (tool.name !== 'goal_report' || !tool.result) continue
-      const parsed = parseJudgeResult(tool.result)
-      if (parsed) return parsed
-    }
-  }
-  return null
-}
 
 // groupMessages merges each maximal consecutive run of assistant thought /
 // tool_group messages into a single run so long think→tool chains render as one
@@ -318,13 +291,6 @@ const MessageBubble = memo(function MessageBubble({
 }) {
   const isUser = message.role === 'user'
   if (isUser) {
-    // A goal round's brief arrives as an inbound message, so it lands in the
-    // transcript as a user message. It is the platform talking, not the reader:
-    // rendering it in the user's bubble is what made the two indistinguishable.
-    const prompt = parseGoalPrompt(message.content)
-    if (prompt) {
-      return <GoalRoundPrompt prompt={prompt} content={message.content} />
-    }
     // The bubble is a pale tint carrying ordinary foreground text: the markdown
     // colours come from the theme's prose palette (dark:prose-invert included).
     // Forcing prose-invert here is what used to render light grey text on the
@@ -406,20 +372,16 @@ const MessageBubble = memo(function MessageBubble({
   }
 })
 
-// SpeakerTag names who is talking. Four speakers now share one transcript — the
-// reader, the agent, the platform (a goal round's brief) and the judge (its
-// verdict) — and without a name the four read as one voice. It is deliberately
+// SpeakerTag names who is talking: the reader or the agent. It is deliberately
 // small and quiet: it labels, it does not decorate.
 function SpeakerTag({ kind, name }: { kind: 'you' | 'agent'; name?: string }) {
-  const { t } = useTranslation()
   return (
     <span
       className="px-1 text-[10px] leading-none text-muted-foreground/70"
       data-speaker={kind}
       data-author={name}
     >
-      {name ??
-        (kind === 'you' ? t('goal.speaker.you', { defaultValue: '你' }) : t('goal.speaker.agent', { defaultValue: '智能体' }))}
+      {name ?? (kind === 'you' ? '你' : '智能体')}
     </span>
   )
 }

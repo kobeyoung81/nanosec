@@ -1,11 +1,11 @@
 // Command nanoworkspace serves the agent workspace surface: the file browser,
-// previews, the git panel and the long-running goals.
+// previews, the git panel, the conversation ledger and the scheduled tasks.
 //
 // The bytes live in the agent container's volume, the agent rows belong to the
 // portal, and the conversation socket to that container is terminated by the
 // provisioner; this service verifies the caller, asks who owns the agent, and
-// puts the request on the tunnel. The one thing it owns itself is
-// workspace_goals: goal state must survive a restart of both this service and
+// puts the request on the tunnel. The data it owns itself is workspace_conv_*
+// and workspace_cron_tasks: both must survive a restart of this service and of
 // the agent container.
 package main
 
@@ -22,8 +22,7 @@ import (
 	"github.com/kobeyoung81/nanosec/nanoworkspace/internal/auth"
 	"github.com/kobeyoung81/nanosec/nanoworkspace/internal/bus"
 	"github.com/kobeyoung81/nanosec/nanoworkspace/internal/config"
-	"github.com/kobeyoung81/nanosec/nanoworkspace/internal/engine"
-	"github.com/kobeyoung81/nanosec/nanoworkspace/internal/goal"
+	"github.com/kobeyoung81/nanosec/nanoworkspace/internal/cron"
 	"github.com/kobeyoung81/nanosec/nanoworkspace/internal/server"
 	"github.com/kobeyoung81/nanosec/nanoworkspace/internal/store"
 	"github.com/kobeyoung81/nanosec/nanoworkspace/internal/tunnel"
@@ -61,6 +60,24 @@ func main() {
 				os.Exit(1)
 			}
 			return
+		case "goals":
+			if len(os.Args) < 3 || os.Args[2] != "purge" {
+				usage()
+			}
+			if err := goalsPurge(os.Args[3:]); err != nil {
+				slog.Error("goals purge failed", "error", err)
+				os.Exit(1)
+			}
+			return
+		case "cron":
+			if len(os.Args) < 3 || os.Args[2] != "import" {
+				usage()
+			}
+			if err := cronImport(os.Args[3:]); err != nil {
+				slog.Error("cron import failed", "error", err)
+				os.Exit(1)
+			}
+			return
 		case "serve":
 		default:
 			usage()
@@ -74,7 +91,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintf(os.Stderr, "usage: nanoworkspace [serve|migrate up|conv sweep|version]\n")
+	fmt.Fprintf(os.Stderr, "usage: nanoworkspace [serve|migrate up|conv sweep|goals purge|cron import|version]\n")
 	os.Exit(2)
 }
 
@@ -128,30 +145,30 @@ func serve() error {
 	slog.Info("starting nanoworkspace", "addr", cfg.Addr, "portal", cfg.PortalURL, "provisioner", cfg.ProvisionerURL)
 
 	tunnels := tunnel.New(cfg.ProvisionerURL, cfg.BusURL, cfg.InternalToken)
+	agentsClient := agents.New(cfg.PortalURL, cfg.InternalToken)
 	srv := server.New(
 		cfg.Addr,
 		auth.NewValidator(cfg.JWKSURL),
-		agents.New(cfg.PortalURL, cfg.InternalToken),
+		agentsClient,
 		tunnels,
 		cfg.UIDir,
 	)
-	srv.SetGoals(st, cfg.InternalToken, true)
-	// The same bus client serves the goal loop and the cancel path: both post
-	// inbound messages (/stop is just another one).
+	// The same bus client serves the conversation delivery and the scheduled
+	// task dispatcher.
 	busClient := bus.New(cfg.BusURL, cfg.InternalToken)
-	srv.SetStops(busClient)
 	// The conversation domain: this module owns the ledger, the bus is the pipe
 	// it delivers through (POST /api/v1/inbound).
 	srv.SetConv(st, busClient, cfg.InternalToken)
 
-	// The goal loop: one ticker per deployment. Two replicas would both claim
-	// rounds; the claim makes that safe rather than "only one instance runs".
-	eng := engine.New(st, busClient,
-		goal.NewEnabled(cfg.AdminURL, cfg.InternalToken), engine.DefaultConfig())
-	eng.Plan = engine.TunnelPlanReader{Tunnels: tunnels, MaxLines: 60}
+	// Scheduled tasks: the rows live in workspace_cron_tasks and the dispatcher
+	// is the only writer of a trigger point. Every replica runs the loop; the
+	// conditional advance keeps a trigger point to one delivery.
+	cronRepo := cron.NewMongoRepo(st.DB())
+	srv.SetCron(cronRepo, cfg.InternalToken, agentsClient, busClient)
+	sched := cron.NewScheduler(cronRepo, busClient, agentsClient)
 	runCtx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	go eng.Run(runCtx)
+	go sched.Run(runCtx)
 	// The conversation sweeper: a turn whose container died never sends its
 	// completion, and without this the "replying" marker would stay on the row
 	// forever. Its windows come from admin_config (workspace component), read

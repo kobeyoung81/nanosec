@@ -51,7 +51,6 @@ func convTestServer(t *testing.T, pub ConvPublisher) *Server {
 	}
 	srv := New("", nil, nil, nil, "")
 	srv.SetConv(st, pub, "shared-token")
-	srv.SetGoals(st, "shared-token", false)
 	return srv
 }
 

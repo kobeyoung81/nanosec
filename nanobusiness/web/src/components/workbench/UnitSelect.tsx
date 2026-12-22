@@ -5,6 +5,9 @@ type Props = {
   ui: UiKit
   units: ApiUnit[]
   selected?: ApiUnit
+  // disabled is set on the cron partition: scheduled tasks belong to the
+  // account, so switching the unit has no effect there (C-19, T-08).
+  disabled?: boolean
   onSelect: (unit: ApiUnit) => void
   onManage: (unit: ApiUnit) => void
   t: (key: string, options?: Record<string, unknown>) => string
@@ -12,7 +15,7 @@ type Props = {
 
 // The unit selector is the panel's global filter, so it comes before the
 // partition tabs in the DOM: keyboard order follows the screen (NFR-4).
-export function UnitSelect({ ui, units, selected, onSelect, onManage, t }: Props) {
+export function UnitSelect({ ui, units, selected, disabled, onSelect, onManage, t }: Props) {
   if (units.length === 0) {
     return <p className="p-2 text-xs text-muted-foreground">{t('bu.panel.unit.none')}</p>
   }
@@ -28,7 +31,8 @@ export function UnitSelect({ ui, units, selected, onSelect, onManage, t }: Props
         data-unit-select=""
         className="w-44"
         ariaLabel={t('bu.panel.unit.label')}
-        placeholder={t('bu.panel.unit.label')}
+        placeholder={disabled ? t('bu.cron.unitDisabled') : t('bu.panel.unit.label')}
+        disabled={disabled}
         value={selected ? `${selected.org_id}/${selected.bu_id}` : ''}
         options={options}
         onChange={(value) => {
@@ -36,7 +40,7 @@ export function UnitSelect({ ui, units, selected, onSelect, onManage, t }: Props
           if (found) onSelect(found)
         }}
       />
-      {selected ? (
+      {selected && !disabled ? (
         <ui.Button
           data-manage=""
           size="sm"
@@ -46,7 +50,7 @@ export function UnitSelect({ ui, units, selected, onSelect, onManage, t }: Props
           {t('bu.panel.manage')}
         </ui.Button>
       ) : null}
-      {selected && !selected.home ? (
+      {selected && !selected.home && !disabled ? (
         <span className="text-xs text-muted-foreground">{t('bu.panel.crossOrg')}</span>
       ) : null}
     </div>

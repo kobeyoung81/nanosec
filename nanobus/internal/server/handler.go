@@ -6,10 +6,10 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/gorilla/websocket"
 	"github.com/kobeyoung81/nanosec/nanobus/internal/metrics"
 	"github.com/kobeyoung81/nanosec/nanobus/internal/store"
 	"github.com/kobeyoung81/nanosec/nanoprotocol"
-	"github.com/gorilla/websocket"
 )
 
 func (s *Server) handleConnection(conn *websocket.Conn) {
@@ -141,12 +141,6 @@ func (s *Server) handlePostInbound(msg nanoprotocol.Message) *nanoprotocol.Messa
 	}
 
 	slog.Debug("posted inbound message", "user_id", inbound.UserID, "channel", inbound.Channel, "content_len", len(inbound.Content))
-
-	// A goal round's brief was not typed by the reader, so the open conversation
-	// has no local copy of it: put it on the conversation stream the way the
-	// agent's own output travels, or it only appears after a reload. The
-	// scheduler posts through this WebSocket protocol, not the REST endpoint.
-	s.emitInboundEvent(context.Background(), inbound)
 
 	resp := nanoprotocol.Message{Type: "ok"}
 	return &resp

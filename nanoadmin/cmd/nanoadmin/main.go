@@ -176,6 +176,17 @@ func configCmd(args []string) error {
 			}
 			fmt.Printf("Seeded %d config items for %q.\n", len(items), componentType)
 		}
+		// Retired rows are deleted after the seed so a key the binary no longer
+		// ships does not survive in an older database (L-12).
+		for _, item := range seed.RetiredConfigItems() {
+			deleted, err := st.DeleteConfigItem(item.Component, item.Key)
+			if err != nil {
+				return fmt.Errorf("retire config %s.%s: %w", item.Component, item.Key, err)
+			}
+			if deleted {
+				fmt.Printf("Retired config item %s.%s.\n", item.Component, item.Key)
+			}
+		}
 		return nil
 	case "set":
 		if len(args) != 3 {
@@ -239,6 +250,18 @@ func agentTypesSeed() error {
 
 	if err := applyMigrations(st); err != nil {
 		return err
+	}
+	// Retirement runs before the seed: an old database still holds the retired
+	// built-in types and builtin-tool rows, and seeding only inserts.
+	if n, err := st.RetireAgentTypes(agenttypes.RetiredTypes()); err != nil {
+		return fmt.Errorf("retire agent types: %w", err)
+	} else if n > 0 {
+		fmt.Printf("Retired %d agent type(s).\n", n)
+	}
+	if n, err := st.RetireBuiltinTools(agenttypes.RetiredBuiltinTools()); err != nil {
+		return fmt.Errorf("retire builtin tools: %w", err)
+	} else if n > 0 {
+		fmt.Printf("Retired %d builtin tool(s).\n", n)
 	}
 	defs := agenttypes.Definitions()
 	inserted, err := st.SeedAgentTypes(defs)

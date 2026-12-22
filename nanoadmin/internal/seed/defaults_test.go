@@ -63,7 +63,6 @@ func TestDefaultConfigItems_AgentUsesPathKeys(t *testing.T) {
 		"paths.dataRoot": "~/.nanosec",
 		// paths.* are per-agent derived when empty (see the seed comments).
 		"paths.sessionDir":   "",
-		"paths.cronFile":     "",
 		"paths.mediaBaseDir": "",
 		"paths.workspaceDir": "",
 		"paths.identityFile": "",
@@ -106,6 +105,9 @@ func TestDefaultConfigItems_AgentUsesPathKeys(t *testing.T) {
 		"agent.default.bootstrapPrompt",
 		"tools.restrictToWorkspace",
 		"tools.shell.timeout",
+		// Long-running goals and the container cron file are retired (C-17).
+		"goal.enabled",
+		"paths.cronFile",
 		// Web search tool retired in favour of MCP (migration 058).
 		"tools.web.searchApiKey",
 		"tools.web.maxResults",
@@ -209,5 +211,27 @@ func TestDefaultConfigItems_WorkspaceComponent(t *testing.T) {
 		if !seen[key] {
 			t.Errorf("missing %s", key)
 		}
+	}
+}
+
+// TestRetiredConfig pins the retired configuration rows: they must not be in
+// the defaults, and the seeder must name them so a deployed row is deleted.
+func TestRetiredConfig(t *testing.T) {
+	retired := map[string]bool{}
+	for _, item := range RetiredConfigItems() {
+		retired[item.Component+"."+item.Key] = true
+	}
+	for _, want := range []string{"agent.goal.enabled", "agent.paths.cronFile"} {
+		if !retired[want] {
+			t.Fatalf("RetiredConfigItems() lacks %s: %v", want, retired)
+		}
+	}
+	agentKeys := map[string]bool{}
+	for _, item := range DefaultConfigItems()["agent"] {
+		agentKeys[item.Key] = true
+	}
+	if agentKeys["goal.enabled"] || agentKeys["paths.cronFile"] {
+		t.Fatalf("a retired key is still seeded: goal.enabled=%v paths.cronFile=%v",
+			agentKeys["goal.enabled"], agentKeys["paths.cronFile"])
 	}
 }

@@ -243,7 +243,7 @@ func (m *Manager) Resolve(path string) (string, error) {
 // IsProtected reports whether the resolved path is a structural root that must
 // not be deleted or renamed: the agent home root, the agent grouping directory
 // (identity/context/runtime), the shared space root, and the agent-managed
-// runtime roots (sessions, cron, media). Symlinks (e.g. the home's sharedspace
+// runtime roots (sessions, media). Symlinks (e.g. the home's sharedspace
 // link) are resolved to their canonical location first.
 func (m *Manager) IsProtected(resolved string) bool {
 	canon := func(p string) string {
@@ -259,7 +259,6 @@ func (m *Manager) IsProtected(resolved string) bool {
 		m.AgentWorkspace(),
 		agentDir,
 		filepath.Join(agentDir, "sessions"),
-		filepath.Join(agentDir, "cron.json"),
 		filepath.Join(agentDir, "media"),
 		m.SharedWorkspace(),
 	} {

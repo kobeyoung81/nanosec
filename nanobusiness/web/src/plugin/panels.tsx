@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import './styles'
 import { setBuToken } from '../lib/fetch'
@@ -36,6 +36,9 @@ import { SearchRow } from '../components/workbench/SearchRow'
 import { StageStrip } from '../components/workbench/StageStrip'
 import { UnitSelect } from '../components/workbench/UnitSelect'
 import { TodoPartition } from '../components/workbench/TodoPartition'
+import { CronPartition } from '../components/workbench/CronPartition'
+import { CronTaskDetail } from '../components/workbench/CronTaskDetail'
+import { cronApi, cronErrorMessage, normalizeAgents, type ApiAgentRef, type CronTask, type CronWrite } from '../lib/cronApi'
 import { todoApi, type ApiBatch, type ApiChange, type ApiTodo, type ApiUnit } from '../lib/todoApi'
 import { todoErrorMessage } from '../lib/todoData'
 import { readSelectedUnit, resolveUnit, writeSelectedUnit } from '../lib/unitSelection'
@@ -99,6 +102,16 @@ export function TasksPanel({ ctx }: { ctx: PanelContext }) {
   const [split, setSplit] = useState(() => readSplitWidth())
   const [containerWidth, setContainerWidth] = useState(0)
   const [gridEl, setGridEl] = useState<HTMLDivElement | null>(null)
+  // The cron partition: account-wide, loaded on first entry only, kept after
+  // leaving the partition (design L-26).
+  const [cronLoaded, setCronLoaded] = useState(false)
+  const [cronTasks, setCronTasks] = useState<CronTask[]>([])
+  const [cronAgents, setCronAgents] = useState<ApiAgentRef[]>([])
+  const [cronSelected, setCronSelected] = useState('')
+  const [cronCreating, setCronCreating] = useState(false)
+  const [cronBusy, setCronBusy] = useState(false)
+  const [cronError, setCronError] = useState('')
+  const cronStarted = useRef(false)
 
   const selectedRun = selection.selected
   const t = ctx.t
@@ -216,6 +229,24 @@ export function TasksPanel({ ctx }: { ctx: PanelContext }) {
   useEffect(() => {
     writeSplitWidth(split)
   }, [split])
+
+  // First entry into the cron partition loads the account's tasks and agents
+  // once: it does not depend on the unit selector and is not prefetched.
+  useEffect(() => {
+    if (state.partition !== 'cron' || cronStarted.current) return
+    cronStarted.current = true
+    Promise.all([cronApi.list(), cronApi.agents()])
+      .then(([list, agents]) => {
+        setCronTasks(list.tasks ?? [])
+        setCronAgents(normalizeAgents(agents))
+        setCronLoaded(true)
+      })
+      .catch((err) => {
+        setCronError(cronErrorMessage(err, t))
+        setCronLoaded(true)
+      })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.partition])
 
   const runRows = runs.data?.rows ?? []
   useEffect(() => {
@@ -474,6 +505,80 @@ export function TasksPanel({ ctx }: { ctx: PanelContext }) {
     </div>
   )
 
+  const selectedCron = cronTasks.find((task) => task.id === cronSelected) ?? null
+
+  const reloadCron = async (keepId?: string) => {
+    const res = await cronApi.list()
+    setCronTasks(res.tasks ?? [])
+    if (keepId !== undefined) setCronSelected(keepId)
+  }
+
+  const onCronSave = async (input: CronWrite): Promise<boolean> => {
+    setCronBusy(true)
+    setCronError('')
+    try {
+      if (cronCreating) {
+        const res = await cronApi.create(input)
+        setCronCreating(false)
+        await reloadCron(res.task.id)
+      } else if (cronSelected) {
+        const res = await cronApi.update(cronSelected, input)
+        setCronTasks((list) => list.map((task) => (task.id === res.task.id ? res.task : task)))
+      }
+      return true
+    } catch (err) {
+      setCronError(cronErrorMessage(err, t))
+      return false
+    } finally {
+      setCronBusy(false)
+    }
+  }
+
+  const onCronDelete = async () => {
+    if (!cronSelected) return
+    if (typeof window !== 'undefined' && !window.confirm(t('bu.cron.deleteConfirm'))) return
+    setCronBusy(true)
+    setCronError('')
+    try {
+      await cronApi.remove(cronSelected)
+      setCronSelected('')
+      await reloadCron('')
+    } catch (err) {
+      setCronError(cronErrorMessage(err, t))
+    } finally {
+      setCronBusy(false)
+    }
+  }
+
+  const onCronToggle = async (enabled: boolean) => {
+    if (!cronSelected) return
+    setCronBusy(true)
+    setCronError('')
+    try {
+      const res = enabled ? await cronApi.enable(cronSelected) : await cronApi.disable(cronSelected)
+      setCronTasks((list) => list.map((task) => (task.id === res.task.id ? res.task : task)))
+    } catch (err) {
+      setCronError(cronErrorMessage(err, t))
+    } finally {
+      setCronBusy(false)
+    }
+  }
+
+  const cronDetail = (
+    <CronTaskDetail
+      ui={ui}
+      task={cronCreating ? null : selectedCron}
+      creating={cronCreating}
+      agents={cronAgents}
+      busy={cronBusy}
+      error={cronError}
+      onSave={onCronSave}
+      onDelete={onCronDelete}
+      onToggle={onCronToggle}
+      t={t}
+    />
+  )
+
   const runDetail = (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
       {!selected && <div className="p-4 text-xs text-muted-foreground">{t('bu.panel.selectRun')}</div>}
@@ -576,11 +681,19 @@ export function TasksPanel({ ctx }: { ctx: PanelContext }) {
           ui={ui}
           units={units}
           selected={unit}
+          disabled={state.partition === 'cron'}
           onSelect={(next) => setUnit(next)}
           onManage={(next) => ctx.navigate(`/business/todos?org_id=${encodeURIComponent(next.org_id)}&bu_id=${encodeURIComponent(next.bu_id)}`)}
           t={t}
         />
-        <PartitionTabs partition={state.partition} todoCount={todoTotal} runCount={runTotal} onSwitch={onSwitch} t={t} />
+        <PartitionTabs
+          partition={state.partition}
+          todoCount={todoTotal}
+          runCount={runTotal}
+          cronCount={cronLoaded ? cronTasks.length : undefined}
+          onSwitch={onSwitch}
+          t={t}
+        />
       </div>
       {error && <div className="m-2 rounded-md border border-danger/40 p-2 text-xs text-danger">{error}</div>}
 
@@ -627,6 +740,29 @@ export function TasksPanel({ ctx }: { ctx: PanelContext }) {
           >
             {runList}
           </div>
+          <div
+            data-partition-pane="cron"
+            className={state.partition === 'cron' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}
+          >
+            <CronPartition
+              ui={ui}
+              tasks={cronTasks}
+              agents={cronAgents}
+              selectedId={cronSelected}
+              loading={!cronLoaded}
+              onPick={(task) => {
+                setCronCreating(false)
+                setCronSelected(task.id)
+                setCronError('')
+              }}
+              onCreateNew={() => {
+                setCronCreating(true)
+                setCronSelected('')
+                setCronError('')
+              }}
+              t={t}
+            />
+          </div>
         </div>
         <div className="flex min-h-0 flex-col overflow-hidden">
           <div
@@ -640,6 +776,12 @@ export function TasksPanel({ ctx }: { ctx: PanelContext }) {
             className={state.partition === 'run' ? 'flex min-h-0 flex-1 flex-col overflow-hidden' : 'hidden'}
           >
             {runDetail}
+          </div>
+          <div
+            data-partition-detail="cron"
+            className={state.partition === 'cron' ? 'flex min-h-0 flex-1 flex-col overflow-hidden' : 'hidden'}
+          >
+            {cronDetail}
           </div>
         </div>
         <SplitHandle

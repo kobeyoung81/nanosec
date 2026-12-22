@@ -61,10 +61,9 @@ func main() {
 
 	api.Version = version
 	handler := api.New(repo, api.Backends{
-		BusURL:       cfg.BusURL,
-		AdminURL:     cfg.AdminURL,
-		AuthURL:      cfg.AuthURL,
-		WorkspaceURL: cfg.WorkspaceURL,
+		BusURL:   cfg.BusURL,
+		AdminURL: cfg.AdminURL,
+		AuthURL:  cfg.AuthURL,
 	}, st, auth.NewJWKSValidator(cfg.JWKSURL))
 	// Housekeeping: portraits no identity points at. A janitor rather than a
 	// write-path side effect (a hash can be shared), so it runs on a timer and

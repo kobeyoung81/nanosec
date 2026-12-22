@@ -9,7 +9,6 @@
 // ledger behind them moved.
 
 import { deleteJson, fetchJson, postJson, putJson } from './api'
-import type { Goal } from './goalApi'
 
 const CONV_BASE = '/api/v1/workspace'
 
@@ -60,10 +59,6 @@ export type Thread = {
   muted_reason?: string
   created_at: string
   updated_at: string
-  /** The goal this topic claimed (the doc's topic-level task_ref). */
-  task_ref?: string
-  /** The goal document, sent with the open read (no second request). */
-  task?: Goal | null
   /** The thread's sequence counter: the incremental read's cursor. */
   latestSeq?: number
   messages?: ThreadMessage[]
@@ -90,7 +85,6 @@ type ConvTopic = {
   channel_id?: string
   title?: string
   state?: string
-  task_ref?: string
   next_seq?: number
   created_at: string
 }
@@ -108,7 +102,6 @@ type ConvThreadPayload = {
   channel?: ConvChannel
   members?: ConvMember[]
   latest_seq?: number
-  task?: Goal
 }
 
 type ConvMessage = {
@@ -168,7 +161,6 @@ const toThread = (
   members: ConvMember[],
   messages?: ConvMessage[],
   latestSeq?: number,
-  task?: Goal,
 ): Thread => {
   const list = members.map(toMember)
   const dm = isAgentDM(ch.kind, list)
@@ -184,8 +176,6 @@ const toThread = (
     members: list,
     created_at: topic.created_at,
     updated_at: topic.created_at,
-    task_ref: topic.task_ref,
-    task: task ?? null,
     latestSeq: latestSeq ?? topic.next_seq ?? 0,
     messages: messages?.map(toMessage),
   }
@@ -250,7 +240,7 @@ export async function getThread(threadID: string): Promise<Thread> {
     )
     return toThread(body.thread, detail.channel, detail.members ?? [], body.messages ?? [], body.latest_seq)
   }
-  return toThread(body.thread, body.channel, body.members ?? [], body.messages ?? [], body.latest_seq, body.task)
+  return toThread(body.thread, body.channel, body.members ?? [], body.messages ?? [], body.latest_seq)
 }
 
 /**

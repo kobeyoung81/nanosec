@@ -16,14 +16,14 @@ import (
 	"sync"
 	"time"
 
+	"github.com/google/uuid"
+	"github.com/gorilla/websocket"
 	"github.com/kobeyoung81/nanosec/nanogateway/internal/channel"
 	"github.com/kobeyoung81/nanosec/nanogateway/internal/config"
 	"github.com/kobeyoung81/nanosec/nanogateway/internal/gateway"
 	"github.com/kobeyoung81/nanosec/nanogateway/internal/metrics"
 	"github.com/kobeyoung81/nanosec/nanogateway/internal/portalclient"
 	"github.com/kobeyoung81/nanosec/nanoprotocol"
-	"github.com/google/uuid"
-	"github.com/gorilla/websocket"
 )
 
 // Adapter is the web agent channel adapter.
@@ -170,7 +170,7 @@ func (a *Adapter) Send(ctx context.Context, msg channel.OutboundMessage) error {
 }
 
 // SendRawEvent forwards a platform event as it is. The one that matters today is
-// "inbound": a goal round's brief, posted by the workspace rather than typed by
+// "inbound": a message posted by the platform rather than typed by
 // the reader, which the open conversation has to show without a reload.
 func (a *Adapter) SendRawEvent(ctx context.Context, eventType, data string) error {
 	var payload struct {

@@ -2,7 +2,7 @@
 //
 // On a phone the workbench shows one panel at a time, so the set of open panels
 // is the only navigation there is. The first four are product §5's (agents,
-// conversation, files, tasks); the business task panel follows them, because
+// conversation, group chat, files); the business task panel follows them, because
 // execution is the only business surface a phone has (the console does not
 // render below 768). The strip scrolls horizontally instead of dropping panels.
 //
@@ -12,7 +12,7 @@
 // a tab.
 
 /** The plugins a phone opens with, in tab order. */
-export const MOBILE_DEFAULT_TABS = ['agents', 'chat', 'channel', 'files', 'tasks', 'business.tasks'] as const
+export const MOBILE_DEFAULT_TABS = ['agents', 'chat', 'channel', 'files', 'business.tasks'] as const
 
 /** Which of them the phone shows first. */
 export const MOBILE_DEFAULT_ACTIVE = 'chat'

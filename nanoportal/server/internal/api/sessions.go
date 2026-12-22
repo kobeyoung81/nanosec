@@ -203,13 +203,8 @@ func (server *Server) handleSession(w http.ResponseWriter, r *http.Request) {
 
 // handleArchiveSession archives a session server-side (New Chat).
 //
-// Two rules make "delete" mean "stop", not "hide":
-//
-//   - a conversation that still owns an unfinished long-running goal is refused
-//     (409, code goal_active): the goal would keep dispatching rounds into it,
-//     and the agent would recreate the session the reader just removed;
-//   - a conversation without one is archived after its in-flight turn is stopped,
-//     because a running turn has no idea its row went away.
+// "Delete" means "stop": the conversation is archived after its in-flight turn
+// is stopped, because a running turn has no idea its row went away.
 func (server *Server) handleArchiveSession(w http.ResponseWriter, r *http.Request) {
 	sessionID := r.PathValue("sessionID")
 	if sessionID == "" {
@@ -228,23 +223,6 @@ func (server *Server) handleArchiveSession(w http.ResponseWriter, r *http.Reques
 	}
 	if rec == nil {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "session not found"})
-		return
-	}
-
-	active, err := server.unfinishedGoalStatuses(r.Context(), rec)
-	if err != nil {
-		// The workspace owns goals; when it cannot answer, deleting is the
-		// lesser evil — blocking a delete on an unrelated outage would be worse.
-		slog.Warn("archive session: goal check failed", "session_id", sessionID, "error", err)
-	} else if len(active) > 0 {
-		writeJSON(w, http.StatusConflict, map[string]any{
-			// `error` carries the code on purpose: the web client localizes on it
-			// and must not have to parse an English sentence.
-			"error":       goalActiveCode,
-			"code":        goalActiveCode,
-			"message":     "the conversation has an unfinished long-running goal",
-			"goal_status": active[0],
-		})
 		return
 	}
 

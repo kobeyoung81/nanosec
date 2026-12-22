@@ -41,18 +41,18 @@ afterEach(() => {
   setHost({ userId: '' } as unknown as Host)
 })
 
-describe('the tasks split', () => {
-  it('has a key of its own', () => {
-    expect(stateKey('layout', 'goalTasksSplit')).toBe('nanosec.portal.u.u1.agent.goalTasksSplit')
+describe('the layout split keys', () => {
+  it('keeps leftVert on a key of its own', () => {
+    expect(stateKey('layout', 'leftVert')).toBe('nanosec.portal.u.u1.agent.leftVert')
   })
 
-  it('does not overwrite the dock layout when it is written', () => {
+  it('does not overwrite the dock layout when leftVert is written', () => {
     const storage = globalThis.localStorage as MemoryStorage
     writeState('layout', undefined, { v: 1, slots: { left: { tabs: ['agents'], active: 'agents' } } })
-    writeState('layout', 'goalTasksSplit', 312)
+    writeState('layout', 'leftVert', 312)
     const layout = readState<{ v?: number }>('layout', undefined, (raw) => (raw as { v?: number }) ?? null, {})
     expect(layout.v).toBe(1)
-    expect(readState<number | null>('layout', 'goalTasksSplit', (raw) => (typeof raw === 'number' ? raw : null), null)).toBe(312)
+    expect(readState<number | null>('layout', 'leftVert', (raw) => (typeof raw === 'number' ? raw : null), null)).toBe(312)
     expect(storage.getItem('nanosec.portal.u.u1.agent.layout.v1')).toContain('slots')
   })
 })

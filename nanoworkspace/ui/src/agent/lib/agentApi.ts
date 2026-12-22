@@ -41,7 +41,7 @@ export type AgentEvent =
   | { type: 'chunk'; chat_id: string; agent_id?: string; message_id?: string; kind?: ChunkKind; content: string }
   | { type: 'complete'; chat_id: string; agent_id?: string; message_id?: string; session_id?: string; content: string; summary?: string; error?: string; error_detail?: string }
   | { type: 'error'; error: string }
-  /** A message the reader did not type (a goal round's brief), echoed by the bus. */
+  /** A message the reader did not type, echoed by the bus. */
   | { type: 'inbound'; chat_id: string; session_id?: string; message_id?: string; content: string }
   /** Answer to the client's liveness probe (`{"type":"ping"}`). */
   | { type: 'pong' }

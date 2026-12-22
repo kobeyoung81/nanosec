@@ -12,9 +12,12 @@ describe('migratePanelID', () => {
     expect(migratePanelID('business.inbox')).toBe('business.tasks')
   })
 
-  it('drops the two panels that no longer exist', () => {
+  it('drops the panels that no longer exist', () => {
     expect(migratePanelID('bu-library')).toBeNull()
     expect(migratePanelID('bu-checks')).toBeNull()
+    // The long-running goal panel (id "tasks") is retired; a stored layout keeps
+    // no trace of it.
+    expect(migratePanelID('tasks')).toBeNull()
   })
 
   it('leaves every other id alone', () => {

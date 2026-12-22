@@ -27,9 +27,6 @@ type Backends struct {
 	// The console asks it directly now — it used to ask the bus, which asked
 	// right back.
 	AuthURL string
-	// WorkspaceURL is the workspace module: it owns workspace_goals, so the
-	// portal asks it whether a conversation still has an unfinished goal.
-	WorkspaceURL string
 }
 
 func (server *Server) adminURL() string {
@@ -42,9 +39,6 @@ func (server *Server) adminURL() string {
 func (b Backends) normalize() Backends {
 	if b.BusURL == "" {
 		b.BusURL = "http://127.0.0.1:9000"
-	}
-	if b.WorkspaceURL == "" {
-		b.WorkspaceURL = "http://nanoworkspace:8080"
 	}
 	return b
 }

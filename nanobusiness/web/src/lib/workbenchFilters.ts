@@ -1,10 +1,11 @@
-// The two-partition workbench's pure state.
+// The three-partition workbench's pure state.
 //
 // A partition switch may only change `partition`: nothing else here is derived
 // from it, which is what keeps "switching does not refetch" (AC-40/41) a
-// property of the shape rather than of a component's effect deps.
+// property of the shape rather than of a component's effect deps. The cron
+// partition is account-wide and never reads the unit selector.
 
-export type Partition = 'todo' | 'run'
+export type Partition = 'todo' | 'run' | 'cron'
 export type TodoView = 'default' | 'triage' | 'transferred'
 
 export type TodoConditions = {

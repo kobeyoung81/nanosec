@@ -32,7 +32,6 @@ export type StateArea =
   | 'agentGroups'
   | 'agentRead'
   | 'agentReadBaseline'
-  | 'dismissedGoals'
   | 'mic'
   | 'voiceShortcut'
   | 'buImport'
@@ -79,7 +78,6 @@ function tailFor(area: StateArea, suffix?: string): string {
       // needs its own key, because writing a bare number over the layout would
       // wipe the dock arrangement stored next to it.
       if (suffix === 'leftVert') return 'agent.leftVert'
-      if (suffix === 'goalTasksSplit') return 'agent.goalTasksSplit'
       return 'agent.layout.v1'
     case 'tabs':
       return 'agent.tabs.v1'
@@ -111,10 +109,6 @@ function tailFor(area: StateArea, suffix?: string): string {
       return `agentRead.${suffix}`
     case 'agentReadBaseline':
       return 'agentReadBaseline'
-    // Goal ids whose ending banner the reader has put away. A list, not a flag:
-    // one conversation can end several goals over its life.
-    case 'dismissedGoals':
-      return 'agent.dismissedGoals'
   }
 }
 

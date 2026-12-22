@@ -27,7 +27,7 @@ type buTurnMeta struct {
 }
 
 // buTurnMetadataOf reads metadata.bu. A message without task_id or report_url is
-// an ordinary turn (web, cron, goal) and never reports anything.
+// an ordinary turn (web, cron) and never reports anything.
 func buTurnMetadataOf(msg *nanoprotocol.InboundMessage) (buTurnMeta, bool) {
 	if msg == nil || msg.Metadata == nil {
 		return buTurnMeta{}, false

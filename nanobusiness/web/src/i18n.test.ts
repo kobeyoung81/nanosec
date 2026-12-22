@@ -55,7 +55,29 @@ describe('business i18n keys', () => {
     }
     expect(zh['bu.console.title']).toBe('业务单元')
     expect(zh['nav.business']).toBe('业务单元')
-    expect(zh['panel.goals.title']).toBe('目标')
+    // The goal panel is gone (L-15): the key and the whole block are removed
+    // from both locales; the scheduled-task partition takes its place.
+    expect(zh['panel.goals.title']).toBeUndefined()
+    expect(en['panel.goals.title']).toBeUndefined()
+    expect(zh['bu.panel.partition.cron']).toBe('定时任务')
+    expect(en['bu.panel.partition.cron']).toBeTruthy()
+    for (const key of [
+      'bu.cron.empty',
+      'bu.cron.new',
+      'bu.cron.select',
+      'bu.cron.save',
+      'bu.cron.delete',
+      'bu.cron.deleteConfirm',
+      'bu.cron.enable',
+      'bu.cron.disable',
+      'bu.cron.never',
+      'bu.cron.unitDisabled',
+    ]) {
+      expect(zh[key], `zh missing ${key}`).toBeTruthy()
+      expect(en[key], `en missing ${key}`).toBeTruthy()
+    }
+    expect(Object.keys(zh).filter((k) => k.startsWith('goal.') || k.startsWith('panel.goals.')).length).toBe(0)
+    expect(Object.keys(en).filter((k) => k.startsWith('goal.') || k.startsWith('panel.goals.')).length).toBe(0)
     expect(zh['bu.taskState.ready']).toBeTruthy()
   })
 

@@ -195,9 +195,6 @@ func applyAgentConfig(cfg *AgentConfig, m map[string]string) {
 	if v := m["paths.sessionDir"]; v != "" {
 		cfg.Paths.SessionDir = v
 	}
-	if v := m["paths.cronFile"]; v != "" {
-		cfg.Paths.CronFile = v
-	}
 	if v := m["paths.mediaBaseDir"]; v != "" {
 		cfg.Paths.MediaBaseDir = v
 	}

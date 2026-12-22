@@ -110,3 +110,19 @@ describe('workbench todo query state', () => {
     expect(defaultTodoConditions()).toEqual({ view: 'default', state: [], priority: [] })
   })
 })
+
+describe('cron partition', () => {
+  it('switching to cron only changes partition and keeps both work conditions', () => {
+    let s = defaultWorkbenchState()
+    s = { ...s, keyword: 'x', todo: { ...s.todo, priority: ['P1'] }, run: { state: 'completed' } }
+    const cron = switchPartition(s, 'cron')
+    expect(cron.partition).toBe('cron')
+    expect(cron.keyword).toBe('x')
+    expect(cron.todo.priority).toEqual(['P1'])
+    expect(cron.run.state).toBe('completed')
+    expect(todoQuery(cron)).toEqual(todoQuery(s))
+    expect(runQuery(cron)).toEqual(runQuery(s))
+    // The default partition is still the backlog.
+    expect(defaultWorkbenchState().partition).toBe('todo')
+  })
+})

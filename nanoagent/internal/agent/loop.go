@@ -99,9 +99,6 @@ func (a *Agent) failTurn(sess *session.Session, msg *nanoprotocol.InboundMessage
 	}); perr != nil {
 		slog.Warn("failed to post error completion", "error", perr)
 	}
-	// A goal round that failed without a report would leave the goal queued as
-	// "running" forever; say so while the binding is still in hand.
-	a.reportRoundFailure(msg, category, detail)
 	return fmt.Errorf("llm turn failed (category=%s): %w", category, err)
 }
 
@@ -235,19 +232,6 @@ func (a *Agent) processMessage(ctx context.Context, msg *nanoprotocol.InboundMes
 	// prompt pending, and recomputing it there would let the two answers drift.
 	headless := isScheduledTurn(msg)
 	a.tools.SetHeadless(headless)
-	// This message's bindings travel with its context, not on the tools: several
-	// messages run at once, and a value on the tool would let one conversation
-	// clear another's goal round (see tool/turn.go).
-	ctx = tool.WithTurn(ctx, tool.NewTurn(goalContextOf(msg), intakeContextOf(msg)))
-
-	// A goal round runs under its own cancel scope: the heartbeat ends it when
-	// the goal is gone, and a /stop or a parent cancel still reaches it. The
-	// heartbeat is what makes a long round look alive to the scheduler, whose
-	// lease would otherwise re-dispatch it every ten minutes.
-	ctx, stopRound := context.WithCancel(ctx)
-	defer stopRound()
-	stopHeartbeat := a.startGoalHeartbeat(ctx, goalContextOf(msg), stopRound)
-	defer stopHeartbeat()
 
 	// A task names its conversation on its first run: the task name is a better
 	// entry in the conversation list than the truncated instruction, and a
@@ -696,11 +680,6 @@ func (a *Agent) processMessage(ctx context.Context, msg *nanoprotocol.InboundMes
 	if err != nil {
 		switch {
 		case ctx.Err() != nil || errors.Is(err, context.Canceled):
-			return a.stopTurn(sess, msg, messageID, resp, bt)
-		case errors.Is(err, errGoalGone):
-			// The round's goal is no longer running: stop the turn the same way
-			// a /stop does, so the transcript gets a neutral "stopped" note
-			// instead of an error card.
 			return a.stopTurn(sess, msg, messageID, resp, bt)
 		case errors.Is(err, errReactSilent):
 			return a.silentTurn(sess, msg, messageID, bt)

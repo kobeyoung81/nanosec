@@ -684,9 +684,8 @@ export function useAgent(
         recordDiag('ws.ready', { chatID: event.chat_id, sessionID: event.session_id ?? '(none)' })
         break
       case 'inbound':
-        // A goal round's brief: the workspace posted it, so this transcript has no
-        // local copy. Insert it where a user message goes; the system block is
-        // recognised downstream by its 【长程目标 · heading.
+        // A message the platform posted: this transcript has no local copy.
+        // Insert it where a user message goes.
         if (event.content) {
           setMessages((current) => appendInbound(current, { id: event.message_id, content: event.content, at: Date.now() }))
         }
@@ -1321,8 +1320,8 @@ export function useAgent(
         pending: true,
       },
     ])
-    // `extra` carries the turn's own binding (the goal draft an intake turn
-    // fills) next to the mode the agent needs to resolve its tools.
+    // `extra` carries any per-message metadata next to the mode the agent
+    // needs to resolve its tools.
     sendFrame({ type: 'message', content: trimmed, media, metadata: { agent_mode: mode, ...extra } })
   },
     [pendingQuestion, sendFrame],

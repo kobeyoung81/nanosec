@@ -13,13 +13,6 @@ export type TrailingAction = 'mic' | 'mic-active' | 'send' | 'stop-turn' | 'spin
 export type TrailingActionInput = {
   /** The agent has a turn in flight (the slot shows Stop today). */
   working: boolean
-  /**
-   * A long-running goal is executing in this conversation. A goal round is
-   * dispatched by the scheduler, so `working` can be false while the agent is
-   * plainly busy; without this the red square was simply not on screen when the
-   * reader needed it.
-   */
-  goalRunning?: boolean
   /** Where the dictation session is. */
   voice: VoicePhase
   /** The microphone can be used: browser support and a configured platform. */
@@ -42,9 +35,8 @@ export function trailingAction(input: TrailingActionInput): TrailingAction {
     return 'spinner'
   }
   // Stop wins over everything: while the agent works, the slot is the only way
-  // to interrupt it, and dictation waits for the next empty composer. A running
-  // goal counts as working even when this tab never sent a message.
-  if (input.working || input.goalRunning) {
+  // to interrupt it, and dictation waits for the next empty composer.
+  if (input.working) {
     return 'stop-turn'
   }
   // The microphone only owns a fully empty composer. With an attachment staged

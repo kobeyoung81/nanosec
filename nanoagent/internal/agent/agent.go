@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -81,9 +80,6 @@ type Config struct {
 	// resolve within (uploaded via the file API → hypervisor workspace).
 	WorkspaceDir       string
 	SharedWorkspaceDir string
-	// WorkspaceURL is the workspace module's base URL. The goal command creates
-	// a goal there and goal_report posts each round's result back.
-	WorkspaceURL string
 	// VisionMaxImageBytes caps a single image inlined for the model (0 = the
 	// package default). VisionMaxImagesPerMessage caps attachments per turn.
 	VisionMaxImageBytes       int
@@ -183,17 +179,11 @@ type Agent struct {
 	// turnMu guards turns, the cancel funcs for in-flight per-conversation turns
 	// so a /stop command can abort the running turn. Keyed by conversationKey,
 	// not by the inbound session id: a compacted conversation is addressed as
-	// web:<chat>:v2 by the browser and as web:<chat> by the goal scheduler, and a
+	// web:<chat>:v2 by the browser and as web:<chat> by the scheduler, and a
 	// stop sent to one of those ids has to reach a turn registered under the
 	// other.
 	turnMu sync.Mutex
 	turns  map[string]*turnHandle
-
-	// goalMu guards goalRounds, the scheduled rounds this process is running
-	// (goal_id:round:verify). The scheduler can re-dispatch a round whose report
-	// is late; the second copy must not start a second turn.
-	goalMu     sync.Mutex
-	goalRounds map[string]string
 
 	// rootMu guards rootCtx, Run's context. Injected system messages use it
 	// instead of context.Background so a turn they start can be stopped like any
@@ -285,43 +275,13 @@ func New(cfg Config, client BusClient, p provider.Provider, t *tool.Registry, op
 	}
 	ag.summarizer.SetSystemPrompt(cfg.RolePrompts["summarize"])
 	ag.summarizer.agent = ag
-	ag.wireGoalJudge()
 	return ag, nil
-}
-
-// wireGoalJudge gives the goal report tool the utility runner that judges a
-// round. It is called again after every capability rebuild, because a rebuild
-// replaces the tool instances.
-func (a *Agent) wireGoalJudge() {
-	if a.tools == nil {
-		return
-	}
-	a.tools.SetGoalJudge(func(ctx context.Context, input string, meta tool.JudgeMeta) (string, bool) {
-		// One upstream session per (goal, round, kind). A fixed session id made
-		// every judgement in the platform share one conversation: same model
-		// instance, same cached prefix, and — with the temperature fixed — very
-		// nearly the same answer.
-		out, used, err := a.runUtility(ctx, "role_goal_judge", input, judgeSessionID(meta), nil)
-		if err != nil {
-			slog.Warn("goal judge failed", "goal", meta.GoalID, "round", meta.Round+1, "verify", meta.Verify, "error", err)
-			return "", false
-		}
-		slog.Info("goal judge",
-			"goal", meta.GoalID, "round", meta.Round+1, "verify", meta.Verify,
-			"input_bytes", len(input), "verdict", judgeVerdict(out),
-		)
-		if os.Getenv("NANOSEC_DEBUG_JUDGE") == "1" {
-			slog.Debug("goal judge input", "goal", meta.GoalID, "round", meta.Round+1, "verify", meta.Verify, "input", input)
-		}
-		return out, used
-	})
 }
 
 // ApplyTools atomically replaces the agent's tool set (capability reloads only
 // run between turns, so no in-flight definition snapshot is torn).
 func (a *Agent) ApplyTools(tools map[string]tool.Tool) {
 	a.tools.ReplaceAll(tools)
-	a.wireGoalJudge()
 }
 
 // SetToolProvenance records which registered tool names are builtins and which
@@ -437,11 +397,10 @@ func (a *Agent) rootContext() context.Context {
 const compactFromMetaKey = "compact_from"
 
 // unattendedSources are the metadata source values that mean "no human is
-// watching this turn": the scheduler ("cron"), the long-running goal loop
-// ("goal"), and a business-unit dispatch ("bu"). A whitelist rather than a
-// comparison, because the next unattended producer has to be named here on
-// purpose — a default of "unattended" would silently give an ordinary user turn
-// the scheduler's behaviour.
+// watching this turn": the scheduler ("cron") and a business-unit dispatch
+// ("bu"). A whitelist rather than a comparison, because the next unattended
+// producer has to be named here on purpose — a default of "unattended" would
+// silently give an ordinary user turn the scheduler's behaviour.
 //
 // "bu" belongs here because the engine that dispatches the task has no way to
 // answer a question: it acknowledges, leases and collects deliverables. A
@@ -449,85 +408,17 @@ const compactFromMetaKey = "compact_from"
 // stalled in December 2026.
 var unattendedSources = map[string]bool{
 	"cron": true,
-	"goal": true,
 	"bu":   true,
 }
 
-// isScheduledTurn reports whether a message was started by the scheduler or the
-// goal loop rather than by a person, so the turn runs unattended.
+// isScheduledTurn reports whether a message was started by the scheduler
+// rather than by a person, so the turn runs unattended.
 func isScheduledTurn(msg *nanoprotocol.InboundMessage) bool {
 	if msg == nil || msg.Metadata == nil {
 		return false
 	}
 	src, _ := msg.Metadata[metadataSourceKey].(string)
 	return unattendedSources[src]
-}
-
-// goalContextOf reads the goal binding a round carries. A message that is not a
-// goal round gets the zero value, which is what makes goal_report refuse outside
-// the loop.
-func goalContextOf(msg *nanoprotocol.InboundMessage) tool.GoalContext {
-	if msg == nil || msg.Metadata == nil {
-		return tool.GoalContext{}
-	}
-	src, _ := msg.Metadata[metadataSourceKey].(string)
-	// "goal_manual" is the reader typing in a goal conversation: it belongs to
-	// the round already in flight (or the one the scheduler is about to run), so
-	// it gets the same binding. Without it the insert was an ordinary turn and
-	// goal_report refused, which read as "a new, parallel conversation".
-	if src != "goal" && src != "goal_manual" {
-		return tool.GoalContext{}
-	}
-	id, _ := msg.Metadata["goal_id"].(string)
-	round := 0
-	switch v := msg.Metadata["round"].(type) {
-	case float64:
-		round = int(v)
-	case int:
-		round = v
-	case int64:
-		round = int(v)
-	}
-	verify, _ := msg.Metadata["verify"].(bool)
-	return tool.GoalContext{
-		GoalID: id, Round: round, Verify: verify, Manual: src == "goal_manual",
-		History:     goalHistoryOf(msg.Metadata),
-		Instruction: msg.Content,
-	}
-}
-
-// goalHistoryOf reads the earlier rounds the scheduler attached to a round.
-//
-// The metadata travels as JSON, so the entries arrive as []any of map[string]any
-// and the numbers as float64; an entry that does not have that shape is skipped
-// rather than trusted. A round dispatched before the field existed simply has no
-// history.
-func goalHistoryOf(metadata map[string]any) []tool.RoundNote {
-	raw, ok := metadata["goal_history"].([]any)
-	if !ok {
-		return nil
-	}
-	out := make([]tool.RoundNote, 0, len(raw))
-	for _, item := range raw {
-		m, ok := item.(map[string]any)
-		if !ok {
-			continue
-		}
-		note := tool.RoundNote{}
-		switch v := m["n"].(type) {
-		case float64:
-			note.N = int(v)
-		case int:
-			note.N = v
-		case int64:
-			note.N = int(v)
-		}
-		note.Verdict, _ = m["verdict"].(string)
-		note.Reason, _ = m["reason"].(string)
-		note.Summary, _ = m["summary"].(string)
-		out = append(out, note)
-	}
-	return out
 }
 
 // scheduledTaskName returns the task name a scheduled run carries ("" for
@@ -1166,7 +1057,7 @@ func (a *Agent) Run(ctx context.Context) error {
 
 			// /stop aborts the in-flight turn for this conversation and must never
 			// be queued or turned into a turn itself. The id may name any segment
-			// of the conversation (a goal round arrives as web:<chat>, a reader's
+			// of the conversation (a scheduled run arrives as web:<chat>, a reader's
 			// stop as web:<chat>:v2); cancelTurn matches on the conversation key.
 			if strings.TrimSpace(msg.Content) == "/stop" {
 				if a.cancelTurn(msg.SessionID) {
@@ -1225,16 +1116,6 @@ func (a *Agent) Run(ctx context.Context) error {
 // web:<chat>:v2) must serialize, and a /stop addressed to either id must reach
 // the turn.
 func (a *Agent) processMessageSerialized(ctx context.Context, msg *nanoprotocol.InboundMessage) {
-	// A scheduled goal round is only worth starting while the goal still holds
-	// it. A brief that piled up while the goal was cancelled, or a duplicate
-	// re-dispatched after its claim expired, dies here: no session row, no model
-	// call, no completion.
-	roundKey, admitted := a.admitGoalRound(ctx, msg)
-	if !admitted {
-		return
-	}
-	defer a.releaseGoalRound(roundKey)
-
 	lock := a.sessionLock(msg.SessionID)
 	lock.Lock()
 	defer lock.Unlock()
@@ -1530,33 +1411,4 @@ func extractApprovalDecision(msg *nanoprotocol.InboundMessage) []string {
 		return []string{d}
 	}
 	return extractAnswers(msg)
-}
-
-// judgeVerdict is the one field worth logging from the judge's answer: whether a
-// round was met. The full answer is only logged behind NANOSEC_DEBUG_JUDGE.
-func judgeVerdict(raw string) string {
-	start := strings.Index(raw, "{")
-	end := strings.LastIndex(raw, "}")
-	if start < 0 || end <= start {
-		return ""
-	}
-	var payload struct {
-		Verdict string `json:"verdict"`
-	}
-	if err := json.Unmarshal([]byte(raw[start:end+1]), &payload); err != nil {
-		return ""
-	}
-	return payload.Verdict
-}
-
-// judgeSessionID is the upstream session one judgement runs in: per goal, per
-// round and per kind. It used to be the constant "goal-judge", which put every
-// judgement in the platform into one conversation — same instance, same cached
-// prefix, and with the temperature fixed, very nearly the same answer.
-func judgeSessionID(meta tool.JudgeMeta) string {
-	session := fmt.Sprintf("goal-judge:%s:%d", meta.GoalID, meta.Round+1)
-	if meta.Verify {
-		session += ":v"
-	}
-	return session
 }

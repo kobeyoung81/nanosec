@@ -230,11 +230,7 @@ func TestFilesRuntimeEntriesProtected(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(home, "agent", "media"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(home, "agent", "cron.json"), []byte("{}"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	for _, target := range []string{"agent%2Fsessions", "agent%2Fcron.json", "agent%2Fmedia"} {
+	for _, target := range []string{"agent%2Fsessions", "agent%2Fmedia"} {
 		del := httptest.NewRecorder()
 		server.handleFileContent(del, fileRequest(t, http.MethodDelete, "agent-1", target, ""))
 		if del.Code != http.StatusForbidden {

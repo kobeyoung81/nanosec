@@ -16,10 +16,6 @@ type Config struct {
 	// The console asks it directly — the bus used to forward these calls straight
 	// back to it.
 	AuthURL string
-	// WorkspaceURL is the workspace module: it owns the long-running goals, and
-	// the portal asks it two questions — may this conversation be deleted, and
-	// is there a round to stop.
-	WorkspaceURL string
 	// MongoURI names the platform database; the portal writes only its portal_
 	// prefix (agents, groups, binding preferences, sessions).
 	MongoURI string
@@ -28,10 +24,9 @@ type Config struct {
 
 func Load() Config {
 	cfg := Config{
-		BusURL:       envOr("NANO_PORTAL_BUS_URL", "http://127.0.0.1:9000"),
-		AdminURL:     envOr("NANOSEC_ADMIN_URL", "http://nanoadmin:8080"),
-		AuthURL:      envOr("NANO_PORTAL_AUTH_URL", "http://nanoauth:8081"),
-		WorkspaceURL: envOr("NANOSEC_WORKSPACE_URL", "http://nanoworkspace:8080"),
+		BusURL:   envOr("NANO_PORTAL_BUS_URL", "http://127.0.0.1:9000"),
+		AdminURL: envOr("NANOSEC_ADMIN_URL", "http://nanoadmin:8080"),
+		AuthURL:  envOr("NANO_PORTAL_AUTH_URL", "http://nanoauth:8081"),
 		// Falling back to the platform URI keeps a deployment with one credential
 		// working without a second variable; the prefix is what separates writers.
 		MongoURI: firstNonEmpty(os.Getenv("NANOPORTAL_MONGO_URI"), os.Getenv("NANOSEC_BUS_DATABASE_URI")),

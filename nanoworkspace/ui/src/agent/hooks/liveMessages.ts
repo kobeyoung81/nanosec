@@ -375,8 +375,8 @@ export type InboundEcho = { id?: string; content: string; at?: number }
 /**
  * appendInbound puts an echoed inbound message into the transcript.
  *
- * It exists for the one case with no local copy: a goal round's brief is posted
- * by the workspace, so before this the open conversation only showed it after a
+ * It exists for the one case with no local copy: a message the platform
+ * posted, so before this the open conversation only showed it after a
  * reload. Idempotent by message id, and — because the workspace's briefs carry no
  * id today — a repeat of the last user bubble with the same text inside a few
  * seconds is treated as the same message rather than a second one.

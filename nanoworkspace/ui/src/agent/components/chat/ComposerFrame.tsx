@@ -35,7 +35,7 @@ export type ComposerFrameProps = {
   toolbarFit?: string | number
   toolbarClass?: string
   inputRef?: RefObject<HTMLTextAreaElement | null>
-  /** Extra classes on the bordered box (a goal being described tints it). */
+  /** Extra classes on the bordered box. */
   boxClass?: string
   className?: string
 }

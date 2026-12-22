@@ -125,10 +125,6 @@ func DefaultConfigItems() map[string][]store.ConfigItem {
 			// Execution mode a scheduled task runs in when neither the task nor
 			// the agent's own setting says otherwise (cron.TaskMode).
 			ci("agent.scheduledTaskMode", "build", "string", "Execution mode scheduled tasks run in: build | plan"),
-			// The long-running goal switch. Off means the scheduler dispatches
-			// no round and the goal surfaces stay hidden; it is the first brake
-			// for a bad deployment, so it ships off.
-			ci("goal.enabled", "false", "bool", "Enable long-running goals (scheduler dispatch and goal surfaces)"),
 			// The platform half of the language setting. The runtime states it in
 			// the per-turn language note; a user may override it in their own
 			// preferences (the user-level half).
@@ -145,7 +141,6 @@ func DefaultConfigItems() map[string][]store.ConfigItem {
 			// paths.* are derived per agent under agents/<agentID>/agent and
 			// agents/<agentID>/workspace when left empty.
 			ci("paths.sessionDir", "", "string", "Per-agent session directory (empty = derive)"),
-			ci("paths.cronFile", "", "string", "Per-agent cron state file (empty = derive)"),
 			ci("paths.mediaBaseDir", "", "string", "Per-agent media directory (empty = derive)"),
 			ci("paths.workspaceDir", "", "string", "Per-agent working files root (empty = derive)"),
 			ci("paths.identityFile", "", "string", "Per-agent AGENT.md path (empty = derive)"),
@@ -192,5 +187,21 @@ func DefaultConfigItems() map[string][]store.ConfigItem {
 			ci("conv.sweepIntervalSeconds", "60", "int", "How often the conversation sweeper runs"),
 			ci("conv.toolResultMaxBytes", "16384", "int", "Truncate one tool_result row at write time to this many bytes"),
 		},
+	}
+}
+
+// RetiredConfig is one configuration row this release removed. The seeder
+// deletes the row from the database so a deployment that once seeded it
+// converges without a manual edit (L-12).
+type RetiredConfig struct {
+	Component string
+	Key       string
+}
+
+// RetiredConfigItems lists the configuration rows this binary no longer ships.
+func RetiredConfigItems() []RetiredConfig {
+	return []RetiredConfig{
+		{Component: "agent", Key: "goal.enabled"},
+		{Component: "agent", Key: "paths.cronFile"},
 	}
 }

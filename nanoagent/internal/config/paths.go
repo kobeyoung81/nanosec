@@ -11,7 +11,6 @@ import (
 type PathsConfig struct {
 	DataRoot     string `json:"dataRoot"     mapstructure:"dataRoot"`
 	SessionDir   string `json:"sessionDir"   mapstructure:"sessionDir"`
-	CronFile     string `json:"cronFile"     mapstructure:"cronFile"`
 	MediaBaseDir string `json:"mediaBaseDir" mapstructure:"mediaBaseDir"`
 	WorkspaceDir string `json:"workspaceDir" mapstructure:"workspaceDir"`
 	IdentityFile string `json:"identityFile" mapstructure:"identityFile"`
@@ -24,7 +23,6 @@ type PathsConfig struct {
 type ResolvedPaths struct {
 	DataRoot     string
 	SessionDir   string
-	CronFile     string
 	MediaBaseDir string
 	WorkspaceDir string
 	IdentityFile string
@@ -40,7 +38,6 @@ func DefaultPathsConfig() PathsConfig {
 	return PathsConfig{
 		DataRoot:     DefaultDataRoot,
 		SessionDir:   DefaultDataRoot + "/sessions",
-		CronFile:     DefaultDataRoot + "/cron.json",
 		MediaBaseDir: DefaultDataRoot + "/media",
 		WorkspaceDir: DefaultTemplateDir,
 		IdentityFile: DefaultTemplateDir + "/AGENT.md",
@@ -66,11 +63,6 @@ func (p PathsConfig) Resolve() (ResolvedPaths, error) {
 	sessionDir, err := resolvePath(valueOrDefault(p.SessionDir, filepath.Join(dataRoot, "sessions")))
 	if err != nil {
 		return ResolvedPaths{}, fmt.Errorf("resolve session dir: %w", err)
-	}
-
-	cronFile, err := resolvePath(valueOrDefault(p.CronFile, filepath.Join(dataRoot, "cron.json")))
-	if err != nil {
-		return ResolvedPaths{}, fmt.Errorf("resolve cron file: %w", err)
 	}
 
 	mediaBaseDir, err := resolvePath(valueOrDefault(p.MediaBaseDir, filepath.Join(dataRoot, "media")))
@@ -101,7 +93,6 @@ func (p PathsConfig) Resolve() (ResolvedPaths, error) {
 	return ResolvedPaths{
 		DataRoot:     dataRoot,
 		SessionDir:   sessionDir,
-		CronFile:     cronFile,
 		MediaBaseDir: mediaBaseDir,
 		WorkspaceDir: workspaceDir,
 		IdentityFile: identityFile,
@@ -126,7 +117,7 @@ func (r ResolvedPaths) AgentRoot(homeName string) string {
 // ResolveAgentPaths resolves the effective filesystem paths for a single agent.
 // homeName is the agent's assigned home folder name (see workspace package).
 // Per-agent defaults live under agents/<homeName>/agent (identity, bootstrap, memory,
-// skills, sessions, cron, media) and agents/<homeName>/workspace (working files), with a
+// skills, sessions, media) and agents/<homeName>/workspace (working files), with a
 // shared space at <dataRoot>/sharedspace. Values in p override the derived defaults,
 // except when they are empty or still carry the legacy global defaults that previously
 // pointed at the image's template.
@@ -148,11 +139,6 @@ func ResolveAgentPaths(homeName string, p PathsConfig) (ResolvedPaths, error) {
 	sessionDir, err := override(p.SessionDir, filepath.Join(home, "agent", "sessions"), legacy.SessionDir)
 	if err != nil {
 		return ResolvedPaths{}, fmt.Errorf("resolve session dir: %w", err)
-	}
-
-	cronFile, err := override(p.CronFile, filepath.Join(home, "agent", "cron.json"), legacy.CronFile)
-	if err != nil {
-		return ResolvedPaths{}, fmt.Errorf("resolve cron file: %w", err)
 	}
 
 	mediaBaseDir, err := override(p.MediaBaseDir, filepath.Join(home, "agent", "media"), legacy.MediaBaseDir)
@@ -188,7 +174,6 @@ func ResolveAgentPaths(homeName string, p PathsConfig) (ResolvedPaths, error) {
 	return ResolvedPaths{
 		DataRoot:     dataRoot,
 		SessionDir:   sessionDir,
-		CronFile:     cronFile,
 		MediaBaseDir: mediaBaseDir,
 		WorkspaceDir: workspaceDir,
 		IdentityFile: identityFile,

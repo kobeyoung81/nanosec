@@ -114,3 +114,83 @@ func (c *Client) Names(ctx context.Context, ids []string) (map[string]string, er
 	}
 	return names, nil
 }
+
+// ScheduledTaskMode returns the mode a scheduled task runs in for one agent
+// when the task itself follows the agent's setting (C-08): the agent's own
+// scheduled_task_mode, then the platform default, then build.
+func (c *Client) ScheduledTaskMode(ctx context.Context, agentID string) (string, error) {
+	if !c.Enabled() {
+		return "", fmt.Errorf("the portal is not configured")
+	}
+	endpoint := c.baseURL + "/internal/v1/agents/" + url.PathEscape(agentID) + "/scheduled-task-mode"
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return "", err
+	}
+	if c.token != "" {
+		req.Header.Set("Authorization", "Bearer "+c.token)
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("ask portal for the scheduled task mode: %w", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("portal answered %d for the scheduled task mode", resp.StatusCode)
+	}
+	var payload struct {
+		Mode string `json:"mode"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
+		return "", fmt.Errorf("decode scheduled task mode: %w", err)
+	}
+	if payload.Mode != "build" && payload.Mode != "plan" {
+		return "", fmt.Errorf("portal returned an unusable mode %q", payload.Mode)
+	}
+	return payload.Mode, nil
+}
+
+// CronAgentRef is one row of the migration enumeration: an agent id and its
+// owning account (C-18).
+type CronAgentRef struct {
+	ID     string `json:"id"`
+	UserID string `json:"user_id"`
+}
+
+// CronImportAgents walks the portal's cursor-paginated agent enumeration: one
+// page per call, id ascending, deleted agents excluded. next_cursor is empty on
+// the last page.
+func (c *Client) CronImportAgents(ctx context.Context, cursor string, limit int) ([]CronAgentRef, string, error) {
+	if !c.Enabled() {
+		return nil, "", fmt.Errorf("the portal is not configured")
+	}
+	q := url.Values{}
+	q.Set("limit", fmt.Sprintf("%d", limit))
+	if cursor != "" {
+		q.Set("cursor", cursor)
+	}
+	endpoint := c.baseURL + "/internal/v1/cron/agents?" + q.Encode()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, "", err
+	}
+	if c.token != "" {
+		req.Header.Set("Authorization", "Bearer "+c.token)
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return nil, "", fmt.Errorf("ask portal for the cron import agents: %w", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return nil, "", fmt.Errorf("portal answered %d for the cron import enumeration", resp.StatusCode)
+	}
+	var payload struct {
+		Agents     []CronAgentRef `json:"agents"`
+		NextCursor string         `json:"next_cursor"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
+		return nil, "", fmt.Errorf("decode cron import agents: %w", err)
+	}
+	return payload.Agents, payload.NextCursor, nil
+}

@@ -191,3 +191,23 @@ func TestEnabledBuiltinTools_CronSplit(t *testing.T) {
 		t.Errorf("plan: %v; want neither cron nor cron_admin", gotPlan)
 	}
 }
+
+// A resolved capability view never carries the retired goal tools (AC-8): the
+// catalogue no longer announces them and the runtime no longer registers them.
+func TestResolvedHasNoGoalTools(t *testing.T) {
+	resp := &nanoprotocol.CapabilitiesResponse{
+		BuiltinTools: []nanoprotocol.BuiltinToolDef{
+			{ID: "cron", DefaultEnabled: true},
+			{ID: "cron_admin", DefaultEnabled: false},
+		},
+	}
+	got := Resolve(resp)
+	for _, gone := range []string{"goal_report", "goal_intake_answer"} {
+		if got.BuiltinEnabled[gone] {
+			t.Errorf("retired tool %q is enabled in the resolved set", gone)
+		}
+	}
+	if _, ok := got.BuiltinEnabled["goal_report"]; ok {
+		t.Errorf("retired tool goal_report is present in the resolved map")
+	}
+}

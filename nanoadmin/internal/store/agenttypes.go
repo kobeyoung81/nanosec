@@ -876,22 +876,38 @@ func (s *Store) RetireBuiltinTools(ids []string) (int, error) {
 	ctx, cancel := opCtx()
 	defer cancel()
 
-	res, err := s.db.Collection(builtinToolsCollection).DeleteMany(ctx,
-		bson.D{{Key: "_id", Value: bson.D{{Key: "$in", Value: ids}}}})
-	if err != nil {
-		return 0, fmt.Errorf("retire builtin tools: %w", err)
-	}
 	// Capability attachments live on the two planes the capability resolver
 	// reads: per-agent overrides and the type belts.
+	//
+	// $pull only works on arrays. The deployed databases carry `capabilities: null`
+	// on most override rows and on a couple of type rows (admin-init #458 failed
+	// with "Cannot apply $pull to a non-array value"), so the filter guards on the
+	// field being an array and carrying a retired binding; null and missing rows
+	// are left untouched (they have nothing to strip).
+	guard := bson.D{{Key: "$and", Value: bson.A{
+		bson.D{{Key: "capabilities", Value: bson.D{{Key: "$type", Value: "array"}}}},
+		bson.D{{Key: "capabilities", Value: bson.D{{Key: "$elemMatch", Value: bson.D{
+			{Key: "kind", Value: "builtin_tool"},
+			{Key: "ref", Value: bson.D{{Key: "$in", Value: ids}}},
+		}}}}},
+	}}}
 	pull := bson.D{{Key: "$pull", Value: bson.D{{Key: "capabilities", Value: bson.D{
 		{Key: "kind", Value: "builtin_tool"},
 		{Key: "ref", Value: bson.D{{Key: "$in", Value: ids}}},
 	}}}}}
-	if _, err := s.db.Collection(agentTypeOverridesCollection).UpdateMany(ctx, bson.D{}, pull); err != nil {
-		return int(res.DeletedCount), fmt.Errorf("strip retired tools from agent overrides: %w", err)
+	// Strips run before the catalog rows are deleted: a failure leaves the
+	// catalogue visible while nothing half-stripped pretends otherwise, and a
+	// retry is idempotent either way.
+	if _, err := s.db.Collection(agentTypeOverridesCollection).UpdateMany(ctx, guard, pull); err != nil {
+		return 0, fmt.Errorf("strip retired tools from agent overrides: %w", err)
 	}
-	if _, err := s.db.Collection(agentTypesCollection).UpdateMany(ctx, bson.D{}, pull); err != nil {
-		return int(res.DeletedCount), fmt.Errorf("strip retired tools from type belts: %w", err)
+	if _, err := s.db.Collection(agentTypesCollection).UpdateMany(ctx, guard, pull); err != nil {
+		return 0, fmt.Errorf("strip retired tools from type belts: %w", err)
+	}
+	res, err := s.db.Collection(builtinToolsCollection).DeleteMany(ctx,
+		bson.D{{Key: "_id", Value: bson.D{{Key: "$in", Value: ids}}}})
+	if err != nil {
+		return 0, fmt.Errorf("retire builtin tools: %w", err)
 	}
 	return int(res.DeletedCount), nil
 }

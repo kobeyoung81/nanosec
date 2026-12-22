@@ -88,13 +88,43 @@ func TestSyncBuiltinTools_Retired(t *testing.T) {
 func TestRetireBuiltinTools(t *testing.T) {
 	s := testStore(t)
 	ctx := context.Background()
-	if _, err := s.DB().Collection(builtinToolsCollection).InsertMany(ctx, []any{
+	db := s.DB()
+	if _, err := db.Collection(builtinToolsCollection).InsertMany(ctx, []any{
 		bson.D{{Key: "_id", Value: "goal_report"}, {Key: "description", Value: "x"}},
 		bson.D{{Key: "_id", Value: "goal_intake_answer"}, {Key: "description", Value: "y"}},
 		bson.D{{Key: "_id", Value: "read"}, {Key: "description", Value: "keep"}},
 	}); err != nil {
 		t.Fatalf("seed: %v", err)
 	}
+
+	// The shape the deployed database actually carries (admin-init #458): most
+	// override rows and some type rows have capabilities: null (and some are
+	// simply missing the field). $pull on null fails with
+	// "Cannot apply $pull to a non-array value", so both planes are seeded with
+	// null, missing and array documents.
+	if _, err := db.Collection(agentTypeOverridesCollection).InsertMany(ctx, []any{
+		bson.D{{Key: "agent_id", Value: "o-null"}, {Key: "type_id", Value: "build"}, {Key: "capabilities", Value: nil}},
+		bson.D{{Key: "agent_id", Value: "o-missing"}, {Key: "type_id", Value: "build"}},
+		bson.D{{Key: "agent_id", Value: "o-array"}, {Key: "type_id", Value: "build"}, {Key: "capabilities", Value: bson.A{
+			bson.D{{Key: "kind", Value: "builtin_tool"}, {Key: "ref", Value: "goal_report"}, {Key: "enabled", Value: true}},
+			bson.D{{Key: "kind", Value: "builtin_tool"}, {Key: "ref", Value: "read"}, {Key: "enabled", Value: true}},
+			// The same ref under another kind is a different capability and stays.
+			bson.D{{Key: "kind", Value: "skill"}, {Key: "ref", Value: "goal_report"}, {Key: "enabled", Value: true}},
+		}}},
+	}); err != nil {
+		t.Fatalf("seed overrides: %v", err)
+	}
+	if _, err := db.Collection(agentTypesCollection).InsertMany(ctx, []any{
+		bson.D{{Key: "_id", Value: "t-null"}, {Key: "name", Value: "t-null"}, {Key: "capabilities", Value: nil}},
+		bson.D{{Key: "_id", Value: "t-missing"}, {Key: "name", Value: "t-missing"}},
+		bson.D{{Key: "_id", Value: "t-array"}, {Key: "name", Value: "t-array"}, {Key: "capabilities", Value: bson.A{
+			bson.D{{Key: "kind", Value: "builtin_tool"}, {Key: "ref", Value: "goal_intake_answer"}, {Key: "default_enabled", Value: true}},
+			bson.D{{Key: "kind", Value: "builtin_tool"}, {Key: "ref", Value: "read"}, {Key: "default_enabled", Value: true}},
+		}}},
+	}); err != nil {
+		t.Fatalf("seed types: %v", err)
+	}
+
 	n, err := s.RetireBuiltinTools([]string{"goal_report", "goal_intake_answer"})
 	if err != nil || n != 2 {
 		t.Fatalf("RetireBuiltinTools = %d, %v, want 2", n, err)
@@ -105,6 +135,59 @@ func TestRetireBuiltinTools(t *testing.T) {
 	}
 	if len(tools) != 1 || tools[0].ID != "read" {
 		t.Fatalf("tools after retire = %v, want only read", tools)
+	}
+
+	// null / missing documents are left alone and exist afterwards.
+	for _, tc := range []struct {
+		coll, idKey, id string
+		wantNil         bool
+	}{
+		{agentTypeOverridesCollection, "agent_id", "o-null", true},
+		{agentTypeOverridesCollection, "agent_id", "o-missing", false},
+		{agentTypesCollection, "_id", "t-null", true},
+		{agentTypesCollection, "_id", "t-missing", false},
+	} {
+		var doc bson.M
+		if err := db.Collection(tc.coll).FindOne(ctx, bson.D{{Key: tc.idKey, Value: tc.id}}).Decode(&doc); err != nil {
+			t.Fatalf("%s %s read: %v", tc.coll, tc.id, err)
+		}
+		caps, has := doc["capabilities"]
+		if tc.wantNil {
+			if !has || caps != nil {
+				t.Fatalf("%s %s capabilities = %v (present=%v), want null preserved", tc.coll, tc.id, caps, has)
+			}
+		} else if has && caps != nil {
+			t.Fatalf("%s %s gained capabilities: %v", tc.coll, tc.id, caps)
+		}
+	}
+
+	// Array documents lose the retired builtin-tool entries and keep the rest.
+	type capRef struct {
+		Kind string `bson:"kind"`
+		Ref  string `bson:"ref"`
+	}
+	type capDoc struct {
+		Capabilities []capRef `bson:"capabilities"`
+	}
+	var override capDoc
+	if err := db.Collection(agentTypeOverridesCollection).FindOne(ctx, bson.D{{Key: "agent_id", Value: "o-array"}}).Decode(&override); err != nil {
+		t.Fatalf("read o-array: %v", err)
+	}
+	if len(override.Capabilities) != 2 {
+		t.Fatalf("o-array capabilities = %v, want read + skill/goal_report", override.Capabilities)
+	}
+	for _, c := range override.Capabilities {
+		if c.Kind == "builtin_tool" && (c.Ref == "goal_report" || c.Ref == "goal_intake_answer") {
+			t.Fatalf("o-array still carries retired builtin tool: %v", c)
+		}
+	}
+
+	var typ capDoc
+	if err := db.Collection(agentTypesCollection).FindOne(ctx, bson.D{{Key: "_id", Value: "t-array"}}).Decode(&typ); err != nil {
+		t.Fatalf("read t-array: %v", err)
+	}
+	if len(typ.Capabilities) != 1 || typ.Capabilities[0].Ref != "read" {
+		t.Fatalf("t-array capabilities = %v, want only read", typ.Capabilities)
 	}
 }
 

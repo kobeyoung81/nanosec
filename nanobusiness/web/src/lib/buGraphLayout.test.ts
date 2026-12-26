@@ -285,6 +285,15 @@ describe('shared source, shared target and same-pair edges stay 4px apart', () =
   })
 })
 
+describe('routes stay on the row seams rather than detouring around the canvas', () => {
+  it('keeps the seven S-1 routes under 700px in total', () => {
+    // The row seam lanes sit between the rows. Without them a route has to go
+    // over the top lane or under the bottom lane: same endpoints, ~80px longer.
+    const total = S1.layout.routes.reduce((sum, route) => sum + lengthOf(route.points), 0)
+    expect(total).toBeLessThanOrEqual(700)
+  })
+})
+
 describe('every task edge ends in an arrow just outside the target border', () => {
   it('places the arrow tip perpendicular to the target edge, inside the canvas', () => {
     const layout = S1.layout

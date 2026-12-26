@@ -48,6 +48,12 @@ describe('composer trailing controls', () => {
     expect(page).not.toContain("trailing === 'stop-turn'")
     expect(page).not.toContain("trailing === 'spinner'")
     expect(page).toContain('data-composer-mic=""')
+    expect(page).toContain('disabled={!micEnabled}')
+    expect(page).toContain("t('composer.voice.tapToTalk')")
+    expect(page).toContain("t('composer.voice.tapToTalkWithKey'")
+    expect(page).toContain("t('composer.voice.tapToStop')")
+    expect(page).toContain("t('common.send')")
+    expect(page).toContain("t('common.stop')")
     const trailing = page.slice(page.indexOf('TOOLBAR_TRAILING_TIER_CLASS[tier]'))
     expect(trailing).toContain("<MicButton")
     const micAt = trailing.indexOf('<MicButton')
@@ -86,6 +92,15 @@ describe('composer trailing controls', () => {
     expect(page).toContain("aria-pressed={mode === 'plan'}")
     expect(page).toContain("event.key === 'Tab'")
     expect(page).toContain("onModeChange(mode === 'build' ? 'plan' : 'build')")
+  })
+
+  it('mic hidden 不渲染：整个麦克风槽被 mic !== hidden 包住', () => {
+    expect(page).toContain("{mic !== 'hidden' ? (")
+    const slot = between(page, "{mic !== 'hidden' ? (", "{action === 'stop' ? <StopButton")
+    expect(slot).toContain('<MicButton')
+    expect(slot).toContain("t('composer.voice.transcribing')")
+    expect(slot).toContain("t('composer.voice.polishing')")
+    expect(page).toContain("mic === 'idle' && micEnabled && !hasContent")
   })
 
   it('fit 阶梯没被改坏、contentKey 带 mode', () => {
@@ -196,8 +211,10 @@ describe('composer attachments', () => {
 
   it('乐观消息不带占位文本', () => {
     expect(useAgent).not.toContain('mediaDisplay')
-    expect(useAgent).toContain('content: trimmed,')
-    expect(useAgent).toContain('media: media.length > 0 ? media : undefined,')
+    expect(useAgent).not.toMatch(/content:\s*trimmed\s*\|\|/)
+    expect(useAgent).toContain(
+      "        content: trimmed,\n        streaming: false,\n        mode,\n        media: media.length > 0 ? media : undefined,\n        pending: true,",
+    )
   })
 })
 

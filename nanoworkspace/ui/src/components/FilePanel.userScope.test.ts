@@ -5,6 +5,8 @@
 
 import { describe, expect, it } from 'vitest'
 import filePanelSource from './FilePanel.tsx?raw'
+import dialogSource from './FileDialog.tsx?raw'
+import useFileContentSource from '../hooks/useFileContent.ts?raw'
 import agentPageSource from '../agent/pages/AgentPage.tsx?raw'
 
 function count(haystack: string, needle: string): number {
@@ -61,5 +63,14 @@ describe('user-scoped file browser wiring', () => {
     expect(filePanelSource).toContain('uploadFile(agentId, joinPath(target, filename), file, root)')
     expect(filePanelSource).toContain('root={fileRoot}')
     expect(count(filePanelSource, 'fileRoot')).toBeGreaterThanOrEqual(8)
+    expect(count(filePanelSource, "isProtectedEntry(scope, path ?? '', selected)")).toBeGreaterThanOrEqual(6)
+  })
+
+  it('threads the root through the dialog and the content hook', () => {
+    expect(dialogSource).toContain('root?: FileRoot')
+    expect(dialogSource).toContain('useFileContent(agentId, path, fileType, reloadKey, root)')
+    expect(dialogSource).toContain('uploadFile(agentId, path, new Blob([text], { type: \'text/plain\' }), root)')
+    expect(useFileContentSource).toContain('downloadFile(agentId, path, root)')
+    expect(useFileContentSource).toContain("[agentId, path, kind ?? '', reloadKey, root]")
   })
 })

@@ -124,7 +124,7 @@ describe('workbench header and shared controls', () => {
   })
 
   it('the unit-less notice sits at the top of the left column', () => {
-    expect(source).toContain('data-unit-none')
+    expect(source).toContain('data-unit-none=""')
     expect(source).toContain("t('bu.panel.unit.none')")
     expect(source).toContain("units.length === 0 && state.partition !== 'cron'")
   })
@@ -162,7 +162,7 @@ describe('workbench todo and run controls', () => {
     expect(source).not.toContain('data-todo-new=""')
     expect(source).not.toContain('data-cron-new')
     expect(source).not.toContain('data-bu-start')
-    expect(source).toContain('data-todo-new-dialog')
+    expect(source).toContain('data-todo-new-dialog=""')
   })
 
   it('titleByKey stores trimmed titles only', () => {

@@ -34,15 +34,8 @@ describe('workbench cron partition', () => {
     expect(source).toContain('min-h-[56px]')
     expect(source).toContain('py-2.5')
     expect(source).toContain('text-sm font-medium')
-    for (const marker of [
-      'data-cron-row-name',
-      'data-cron-row-agent',
-      'data-cron-row-schedule',
-      'data-cron-row-enabled',
-      'data-cron-row-last',
-      'data-cron-row-next',
-    ]) {
-      expect(source, marker).toContain(marker)
+    for (const field of ['name', 'agent', 'schedule', 'enabled', 'last', 'next']) {
+      expect(source, field).toContain('data-cron-row-' + field + '=""')
     }
     expect(source).toContain('scheduleLabel(task.schedule, t)')
     expect(source).toContain('formatRun(task.state.last_run_at_ms, t)')

@@ -29,10 +29,12 @@ describe('todo list pinned footer', () => {
 
   it('pager sits outside the scroll area', () => {
     expect(source.indexOf('data-todo-pager=""')).toBeGreaterThan(source.indexOf('data-todo-list=""'))
-    const pagerLine = source.split('\n').find((line) => line.includes('data-todo-pager=""')) ?? ''
-    expect(pagerLine).not.toContain('overflow-y-auto')
-    const listLine = source.split('\n').find((line) => line.includes('data-todo-list=""')) ?? ''
-    expect(listLine).toContain('overflow-y-auto')
+    const tagAt = (marker: string) => {
+      const at = source.indexOf(marker)
+      return source.slice(at, source.indexOf('>', at) + 1)
+    }
+    expect(tagAt('data-todo-pager=""')).not.toContain('overflow-y-auto')
+    expect(tagAt('data-todo-list=""')).toContain('overflow-y-auto')
   })
 
   it('footer content and paging unchanged', () => {

@@ -28,7 +28,7 @@ describe('workbench todo partition', () => {
 
   it('todo list is pinned and keeps open and page wiring', () => {
     expect(source).toContain('<TodoList')
-    expect(source).toContain('pinned')
+    expect(source).toMatch(/\n\s+pinned\n\s+todos=/)
     expect(source).toContain('onOpen={onOpen}')
     expect(source).toContain('onPage={onPage}')
     expect(source).toContain('emptyKey={listEmptyKey(conditions.view, conditions.state, \'exclude\')}')

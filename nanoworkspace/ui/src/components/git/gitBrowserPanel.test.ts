@@ -28,7 +28,9 @@ describe('git browser follows the user, not the selected agent', () => {
     expect(panelSource).toContain('propSelectionReady: selectionReady,')
     expect(panelSource).toContain('hostAgentId: host.agentId')
     expect(agentPageSource).toContain('<GitBrowserPanel')
-    expect(agentPageSource).toContain('selectedAgent={selectedAgent}')
+    expect(agentPageSource).toContain(
+      '<GitBrowserPanel\n      selectedAgent={selectedAgent}\n      containerAgentId={containerAgentId ?? undefined}\n      selectionReady={ready}\n    />',
+    )
     expect(agentPageSource).toContain('containerAgentId={containerAgentId ?? undefined}')
     expect(agentPageSource).toContain('selectionReady={ready}')
   })

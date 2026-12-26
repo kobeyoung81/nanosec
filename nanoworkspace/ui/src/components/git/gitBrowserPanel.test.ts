@@ -18,12 +18,23 @@ describe('git browser follows the user, not the selected agent', () => {
     expect(panelSource).toContain('browseResolutionKind')
   })
 
-  it('reads the container access id and the selection gate from the host', () => {
-    expect(panelSource).toContain('containerAgentId')
-    expect(panelSource).toContain('selectionReady')
-    expect(panelSource).toContain('selectionReady !== false')
-    expect(agentPageSource).toContain('containerAgentId: containerAgentId ?? undefined')
-    expect(agentPageSource).toContain('selectionReady: ready')
+  it('takes the selection from workbench props, with the host only as the portal fallback', () => {
+    expect(panelSource).toContain('resolveGitSelection')
+    expect(panelSource).toContain('selectedAgent?: string | null')
+    expect(panelSource).toContain('containerAgentId?: string')
+    expect(panelSource).toContain('selectionReady?: boolean')
+    expect(panelSource).toContain('hostAgentId: host.agentId')
+    expect(agentPageSource).toContain('<GitBrowserPanel')
+    expect(agentPageSource).toContain('selectedAgent={selectedAgent}')
+    expect(agentPageSource).toContain('containerAgentId={containerAgentId ?? undefined}')
+    expect(agentPageSource).toContain('selectionReady={ready}')
+  })
+
+  it('never writes the workbench selection into the host singleton (AC-6 / DC-1)', () => {
+    // Another panel's render re-installs its host snapshot; nothing in the
+    // workbench may depend on selection state stored in that singleton.
+    expect(agentPageSource).not.toContain('setHost(')
+    expect(panelSource).not.toContain('setHost(')
   })
 
   it('separates the selected agent (git facts, favourites) from the access id (data)', () => {

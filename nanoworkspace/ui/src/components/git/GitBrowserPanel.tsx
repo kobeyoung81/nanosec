@@ -5,6 +5,7 @@ import { cn } from '../../lib/utils'
 import { readUserPath, writeUserPath } from '../../lib/browsingPath'
 import { currentUser } from '../../lib/clientState'
 import { browseResolutionKind, resolveUserBrowsePath } from '../../lib/userFilePath'
+import { resolveGitSelection } from '../../lib/gitSelection'
 import { getHost } from '../../host'
 import { fetchAgentHome, listGitDir } from '../../lib/gitApi'
 import { Spinner } from '../../ui/spinner'
@@ -12,16 +13,36 @@ import { GitFilesTab } from './GitFilesTab'
 import { GitTab } from './GitTab'
 import { setGitBrowserTab, useGitBrowserTab } from '../../lib/gitBrowserState'
 
-export function GitBrowserPanel() {
-  // The shell focuses one agent at a time; a panel reads it from the host.
-  // The selected agent drives the path (its home on a switch); data calls use
-  // the pinned container access id so the URL does not move with the selection.
+export type GitBrowserPanelProps = {
+  /**
+   * The selected agent, passed by the workbench. Undefined means the portal
+   * mount, which reads the host's focused agent instead.
+   */
+  selectedAgent?: string | null
+  /** The pinned container access id, passed by the workbench. */
+  containerAgentId?: string
+  /** The selection gate result, passed by the workbench. */
+  selectionReady?: boolean
+}
+
+export function GitBrowserPanel({ selectedAgent, containerAgentId, selectionReady }: GitBrowserPanelProps = {}) {
+  // The workbench hands the selection state in as props (not through the host
+  // singleton): another panel re-installing a host snapshot on its render must
+  // not move the git browser back to the previous agent. The portal mount keeps
+  // reading the host, where the shell writes the focused agent.
   const host = getHost()
-  const selected = host.agentId ?? null
-  const access = host.containerAgentId ?? selected
-  // Missing means ready: mount points without the workbench's loading state
-  // (the portal's git panel) resolve right away.
-  const selectionReady = host.selectionReady !== false
+  const {
+    selected,
+    access,
+    ready,
+  } = resolveGitSelection({
+    propSelectedAgent: selectedAgent,
+    propContainerAgentId: containerAgentId,
+    propSelectionReady: selectionReady,
+    hostAgentId: host.agentId,
+    hostContainerAgentId: host.containerAgentId,
+    hostSelectionReady: host.selectionReady,
+  })
   const tab = useGitBrowserTab()
   const [path, setPath] = useState<string | null>(null)
   const [lastAgent, setLastAgent] = useState<string | null>(null)
@@ -37,7 +58,7 @@ export function GitBrowserPanel() {
   // path is not pinned to the previous selection (a remembered directory may
   // belong to another agent), only to the user.
   useEffect(() => {
-    if (!access || !selectionReady) {
+    if (!access || !ready) {
       return
     }
     let cancelled = false
@@ -88,7 +109,7 @@ export function GitBrowserPanel() {
     return () => {
       cancelled = true
     }
-  }, [access, selected, account, selectionReady, path, lastAgent])
+  }, [access, selected, account, ready, path, lastAgent])
 
   const onPathChange = useCallback((next: string) => {
     setPath(next)
@@ -97,7 +118,7 @@ export function GitBrowserPanel() {
 
   const onMutated = () => setRefreshKey((k) => k + 1)
 
-  const resolving = !selectionReady || !access || path === null || (selected !== null && lastAgent !== selected)
+  const resolving = !ready || !access || path === null || (selected !== null && lastAgent !== selected)
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-card">

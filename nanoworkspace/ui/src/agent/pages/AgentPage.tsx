@@ -33,7 +33,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '../components/ui/toolti
 import { Workbench } from '../workbench/Workbench'
 import { GitBrowserPanel } from '../../components/git/GitBrowserPanel'
 import { buildPanelSet } from '../workbench/panelSet'
-import { getHost, setHost } from '../../host'
+import { getHost } from '../../host'
 import { usePlugins } from '../portal/registry'
 import { useTheme } from '../lib/theme'
 import { recordDiag } from '../lib/debug'
@@ -2660,21 +2660,22 @@ function UserConfigPanel() {
 /**
  * GitPanel puts this module's git browser in a workbench dock.
  *
- * The browser reads the agent the workbench is focused on from the host (as it did
- * while it was the shell's panel), so the focused agent is installed on every
- * render — the same shape the shell used for a plugin panel.
+ * The selection state travels as props (the same shape the file panel takes),
+ * not through the host singleton: another panel re-installing a host snapshot on
+ * its own render used to put the previous agent back in front of the browser
+ * (AC-6 / DC-1).
  */
 function GitPanel() {
   const { selectedAgent, agents, loading, agentsError } = useWorkbench()
   const containerAgentId = useContainerAgent()
   const ready = selectionGate(selectedAgent, agents.length, loading, !!agentsError) === 'ready'
-  setHost({
-    ...getHost(),
-    agentId: selectedAgent ?? undefined,
-    containerAgentId: containerAgentId ?? undefined,
-    selectionReady: ready,
-  })
-  return <GitBrowserPanel />
+  return (
+    <GitBrowserPanel
+      selectedAgent={selectedAgent}
+      containerAgentId={containerAgentId ?? undefined}
+      selectionReady={ready}
+    />
+  )
 }
 
 // PANEL_ORDER is the order the manifest shipped them in: the layout a browser

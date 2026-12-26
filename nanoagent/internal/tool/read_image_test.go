@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -54,6 +55,43 @@ func TestReadImages_PngReturnsImageRef(t *testing.T) {
 	}
 	if len(nested) != 1 || nested[0].Path != "uploads/pic.png" {
 		t.Errorf("nested ImageRef = %+v, want Path uploads/pic.png", nested)
+	}
+
+	// The reference is the workspace-relative path, not the caller's spelling.
+	_, spelled, err := reg.ExecuteImages(context.Background(), "read", `{"path":"./quad.png"}`)
+	if err != nil {
+		t.Fatalf("ExecuteImages ./quad.png: %v", err)
+	}
+	if len(spelled) != 1 || spelled[0].Path != "quad.png" {
+		t.Errorf("ImageRef for ./quad.png = %+v, want Path quad.png", spelled)
+	}
+}
+
+// TestReadImages_SharedWorkspacePathRelativeToSharedRoot pins the other hit
+// root: a picture in the shared workspace resolves relative to that root, the
+// shape resolveImagePath accepts on the next turn.
+func TestReadImages_SharedWorkspacePathRelativeToSharedRoot(t *testing.T) {
+	dir := t.TempDir()
+	shared := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(shared, "uploads"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	data := pngBytes()
+	if err := os.WriteFile(filepath.Join(shared, "uploads", "shared.png"), data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	reg := NewRegistry()
+	reg.Register(&ReadFileTool{Workspace: dir, SharedWorkspace: shared})
+
+	_, images, err := reg.ExecuteImages(context.Background(), "read", `{"path":`+strconv.Quote(filepath.Join(shared, "uploads", "shared.png"))+`}`)
+	if err != nil {
+		t.Fatalf("ExecuteImages shared: %v", err)
+	}
+	if len(images) != 1 || images[0].Path != "uploads/shared.png" {
+		t.Fatalf("shared ImageRef = %+v, want Path uploads/shared.png", images)
+	}
+	if images[0].MimeType != "image/png" || images[0].Bytes != len(data) {
+		t.Errorf("shared ImageRef fields = %+v", images[0])
 	}
 }
 

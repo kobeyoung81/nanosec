@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { AgentMessage } from './useAgent'
-import { mergeAfterTurnEnd, persistedCoversStream } from './segmentMerge'
+import { mergeAfterTurnEnd, persistedCoversStream, reconcilePending } from './segmentMerge'
 
 function userMessage(content: string, pending = false): AgentMessage {
   return { id: `u-${content}`, role: 'user', content, streaming: false, pending }
@@ -83,6 +83,23 @@ describe('mergeAfterTurnEnd', () => {
 
     expect(merged.slice(0, older.length)).toEqual(older)
     expect(merged.slice(older.length)).toEqual(persisted)
+  })
+})
+
+describe('reconcilePending', () => {
+  it('空内容用户消息按出现次数对账', () => {
+    const pending = [userMessage('', true)]
+    const persisted = [userMessage('')]
+    const out = reconcilePending(pending, persisted)
+    expect(out[0]).toMatchObject({ pending: false, content: '' })
+    expect((out[0] as Extract<AgentMessage, { role: 'user' }>).pending).toBe(false)
+  })
+
+  it('两条空内容时只对掉一条', () => {
+    const pending = [userMessage('', true), userMessage('', true)]
+    const out = reconcilePending(pending, [userMessage('')])
+    expect(out.filter((m) => m.role === 'user' && m.pending === true)).toHaveLength(1)
+    expect(out.filter((m) => m.role === 'user' && m.pending !== true)).toHaveLength(1)
   })
 })
 

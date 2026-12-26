@@ -1,5 +1,7 @@
+import { useEffect, useRef } from 'react'
 import type { Node, Space } from '../api'
-import { GearIcon, RefreshIcon, TreeIcon, renderTree } from './tree'
+import { GearIcon, RefreshIcon, SearchIcon, TreeIcon, renderTree } from './tree'
+import { filterNodes } from './model'
 import { SpaceMenu } from './SpaceMenu'
 import type { DropMode } from '../lib'
 
@@ -17,6 +19,8 @@ export type SidebarViewProps = {
   nodeId?: string
   filter: string
   setFilter: (value: string) => void
+  searchOpen: boolean
+  onToggleSearch: () => void
   refresh: () => void
   collapsed: Set<string>
   toggleCollapsed: (id: string) => void
@@ -45,6 +49,8 @@ export function SidebarView({
   nodeId,
   filter,
   setFilter,
+  searchOpen,
+  onToggleSearch,
   refresh,
   collapsed,
   toggleCollapsed,
@@ -61,9 +67,12 @@ export function SidebarView({
   onNewFolder,
   onStartResize,
 }: SidebarViewProps) {
-  const matched = filter.trim()
-    ? nodes.filter((n) => n.title.toLowerCase().includes(filter.trim().toLowerCase()))
-    : []
+  const matched = filterNodes(nodes, filter)
+  const searchRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    if (searchOpen) searchRef.current?.focus()
+  }, [searchOpen])
 
   return (
     <aside className="nz-side">
@@ -84,26 +93,41 @@ export function SidebarView({
         >
           <GearIcon />
         </button>
+        <button
+          className="nz-icon-btn"
+          onClick={refresh}
+          title={zh ? '刷新目录' : 'Refresh tree'}
+          aria-label={zh ? '刷新目录' : 'Refresh tree'}
+        >
+          <RefreshIcon />
+        </button>
+        <button
+          className="nz-icon-btn"
+          onClick={onToggleSearch}
+          aria-expanded={searchOpen}
+          aria-controls="nz-search-drawer"
+          title={zh ? '搜索' : 'Search'}
+          aria-label={zh ? '搜索' : 'Search'}
+        >
+          <SearchIcon />
+        </button>
       </div>
 
-      <div className="nz-tree">
-        <div className="nz-tree-tools">
+      <div className="nz-search-drawer" id="nz-search-drawer" data-open={searchOpen ? 'true' : 'false'}>
+        <div className="nz-search-drawer-inner" inert={searchOpen ? undefined : true}>
           <input
+            ref={searchRef}
             className="nz-search"
             value={filter}
             onChange={(event) => setFilter(event.target.value)}
             placeholder={zh ? '搜索标题…' : 'Search titles…'}
             aria-label={zh ? '搜索标题' : 'Search titles'}
+            tabIndex={searchOpen ? undefined : -1}
           />
-          <button
-            className="nz-icon-btn"
-            onClick={refresh}
-            title={zh ? '刷新目录' : 'Refresh tree'}
-            aria-label={zh ? '刷新目录' : 'Refresh tree'}
-          >
-            <RefreshIcon />
-          </button>
         </div>
+      </div>
+
+      <div className="nz-tree">
         {matched.length ? (
           <ul>
             {matched.map((node) => (

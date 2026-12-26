@@ -212,10 +212,50 @@ button {
 .nz-space {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   padding: 10px 12px;
   border-bottom: 1px solid var(--border);
   font-weight: 600;
+}
+
+/* The search drawer sits between the fixed title row and the scrolling tree.
+   Closed it takes no layout box; open it slides the tree down by growing its
+   own height, and the inner row plus the input follow so the input's own box
+   grows with it. */
+.nz-search-drawer {
+  display: none;
+  visibility: hidden;
+  height: 48px;
+  overflow: hidden;
+  flex: none;
+}
+
+.nz-search-drawer[data-open="true"] {
+  display: block;
+  visibility: visible;
+  animation: nz-search-drawer-open 180ms ease-out;
+}
+
+@keyframes nz-search-drawer-open {
+  from {
+    height: 0;
+  }
+  to {
+    height: 48px;
+  }
+}
+
+.nz-search-drawer-inner {
+  height: 100%;
+  display: flex;
+  align-items: stretch;
+  padding: 6px 12px;
+}
+
+.nz-search-drawer-inner .nz-search {
+  width: 100%;
+  height: 100%;
+  margin: 0;
 }
 
 /* The space switcher is drawn by the app, not by the OS menu (see SpaceMenu). */
@@ -334,19 +374,6 @@ button {
 
 .nz-tree > ul {
   padding-left: 0;
-}
-
-.nz-tree-tools {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-bottom: 6px;
-}
-
-.nz-tree-tools .nz-search {
-  margin-bottom: 0;
-  flex: 1;
-  min-width: 0;
 }
 
 .nz-icon-btn {

@@ -24,7 +24,7 @@ import {
 } from './lib'
 import { loadRoute, saveRoute } from './routeMemory'
 import { NewSpaceDialog, NodeDialog, PromptDialog, SpaceSettings, TransferDialog } from './library/dialogs'
-import { canDeleteNode, type Toast } from './library/model'
+import { canDeleteNode, needsTreeRefetch, type Toast } from './library/model'
 import { DocumentView } from './library/DocumentView'
 import { DetailView } from './library/DetailView'
 import { SidebarView } from './library/SidebarView'
@@ -388,9 +388,11 @@ function Workbench({
   const [space, setSpace] = useState<Space | null>(null)
   const [nodes, setNodes] = useState<Node[]>([])
   const [error, setError] = useState<string | null>(null)
+  const [treeLoadedSpace, setTreeLoadedSpace] = useState<string | null>(null)
   const [reload, setReload] = useState(0)
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
   const [filter, setFilter] = useState('')
+  const [searchOpen, setSearchOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [newSpaceOpen, setNewSpaceOpen] = useState(false)
   const [newFolder, setNewFolder] = useState<string | null>(null)
@@ -410,6 +412,7 @@ function Workbench({
   const dropRef = useRef<{ id: string; mode: DropMode } | null>(null)
   const suppressClickRef = useRef(false)
   const nodesRef = useRef<Node[]>([])
+  const attemptedNodeRef = useRef<string | null>(null)
   const applyMoveRef = useRef<(moving: Node, target: Node, mode: DropMode) => void>(() => {})
 
   // Layout preferences survive a reload. Inside the portal frame this is the
@@ -552,12 +555,14 @@ function Workbench({
   useEffect(() => {
     let alive = true
     setError(null)
+    setTreeLoadedSpace(null)
     api
       .tree(spaceId)
       .then((data) => {
         if (!alive) return
         setSpace(data.space)
         setNodes(data.nodes ?? [])
+        setTreeLoadedSpace(spaceId)
       })
       .catch((err) => alive && setError(err instanceof ApiError && err.status === 404 ? '404' : String(err)))
     return () => {
@@ -570,6 +575,27 @@ function Workbench({
   }, [nodes])
 
   const selected = nodes.find((n) => n.id === nodeId) || null
+
+  useEffect(() => {
+    attemptedNodeRef.current = null
+  }, [spaceId])
+
+  // The two workbench panels render the same route, each with its own tree
+  // snapshot. One panel's refresh sees a new node; the other still holds the
+  // old list, finds nothing for the route and never asks for the body. Once
+  // the tree for this space loaded and the routed node is missing, refetch it
+  // once per node — retrying the same id would loop on a stale link.
+  useEffect(() => {
+    if (selected) {
+      attemptedNodeRef.current = null
+      return
+    }
+    if (attemptedNodeRef.current === nodeId) return
+    if (!needsTreeRefetch(nodeId, nodes, attemptedNodeRef.current, treeLoadedSpace === spaceId)) return
+    attemptedNodeRef.current = nodeId ?? null
+    refresh()
+  }, [nodeId, nodes, treeLoadedSpace, spaceId])
+
   const canWrite = space ? space.role === 'owner' || space.role === 'editor' : false
   const isOwner = space?.role === 'owner'
 
@@ -644,6 +670,7 @@ function Workbench({
   }, [rowMenu])
 
   const refresh = () => setReload((n) => n + 1)
+  const toggleSearch = () => setSearchOpen((open) => !open)
 
   const contains = (node: Node, id: string): boolean => {
     const children = nodes.filter((n) => n.parent_id === node.id)
@@ -1076,6 +1103,8 @@ function Workbench({
             nodeId={nodeId}
             filter={filter}
             setFilter={setFilter}
+            searchOpen={searchOpen}
+            onToggleSearch={toggleSearch}
             refresh={refresh}
             collapsed={collapsed}
             toggleCollapsed={(id) =>
@@ -1119,6 +1148,8 @@ function Workbench({
         nodeId={nodeId}
         filter={filter}
         setFilter={setFilter}
+        searchOpen={searchOpen}
+        onToggleSearch={toggleSearch}
         refresh={refresh}
         collapsed={collapsed}
         toggleCollapsed={(id) =>

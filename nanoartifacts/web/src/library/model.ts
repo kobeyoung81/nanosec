@@ -34,3 +34,24 @@ export function roleLabel(role: string, zh: boolean): string {
   return zh ? entry.zh : entry.en
 }
 
+// The search filter: a blank filter matches nothing (the tree stays on
+// screen); otherwise titles containing the term, in the input's order.
+export function filterNodes(nodes: Node[], filter: string): Node[] {
+  const needle = filter.trim().toLowerCase()
+  if (!needle) return []
+  return nodes.filter((node) => node.title.toLowerCase().includes(needle))
+}
+
+// A route can name a node this view does not have yet: the workbench keeps a
+// second panel mounted with its own tree snapshot, so the node may have been
+// created after this copy loaded. Refetch once per node, only after the tree
+// for the space loaded, or a truly missing id would loop.
+export function needsTreeRefetch(
+  nodeId: string | undefined,
+  nodes: Node[],
+  attemptedNodeId: string | null,
+  treeLoaded: boolean,
+): boolean {
+  return treeLoaded && !!nodeId && !nodes.some((node) => node.id === nodeId) && attemptedNodeId !== nodeId
+}
+

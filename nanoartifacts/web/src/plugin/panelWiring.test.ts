@@ -185,3 +185,52 @@ describe('panel entry', () => {
     expect(panels).toContain("from '../styles.css?inline'")
   })
 })
+
+describe('search drawer and tree refresh wiring', () => {
+  it('refresh 只重拉树，不动 filter 与路由', () => {
+    const line = app.split('\n').find((row) => row.includes('const refresh =')) ?? ''
+    expect(line).toContain('const refresh = () => setReload((n) => n + 1)')
+    expect(line).not.toContain('setFilter')
+    expect(line).not.toContain('navigate')
+    expect(app).toContain('const toggleSearch = () => setSearchOpen((open) => !open)')
+    expect(sidebar).toContain('onClick={refresh}')
+  })
+
+  it('缺失节点补拉并防重入', () => {
+    expect(app).toContain('attemptedNodeRef')
+    expect(app).toContain('treeLoadedSpace')
+    expect(app).toContain('setTreeLoadedSpace(null)')
+    expect(app).toContain('setTreeLoadedSpace(spaceId)')
+    expect(app).toContain('needsTreeRefetch(nodeId, nodes, attemptedNodeRef.current, treeLoadedSpace === spaceId)')
+    expect(app).toContain('[nodeId, nodes, treeLoadedSpace, spaceId]')
+    const hit = app.indexOf('if (selected) {')
+    expect(hit).toBeGreaterThan(-1)
+    expect(app.slice(hit, hit + 80)).toContain('attemptedNodeRef.current = null')
+    expect(app.slice(0, hit)).toContain('attemptedNodeRef.current = null')
+  })
+
+  it('页面与面板共用同一个 Workbench / SidebarView', () => {
+    const workbench = app.indexOf('function Workbench(')
+    expect(workbench).toBeGreaterThan(-1)
+    const calls = app.split('<SidebarView').slice(1)
+    expect(calls.length).toBe(2)
+    for (const call of calls) {
+      const block = call.slice(0, call.indexOf('/>'))
+      expect(block).toContain('searchOpen={searchOpen}')
+      expect(block).toContain('onToggleSearch={toggleSearch}')
+    }
+    expect(app.indexOf('<SidebarView', workbench)).toBeGreaterThan(workbench)
+  })
+
+  it('切换节点即清旧正文状态', () => {
+    const end = app.indexOf('}, [artifactID])')
+    expect(end).toBeGreaterThan(-1)
+    const start = app.lastIndexOf('useEffect(', end)
+    const block = app.slice(start, end)
+    for (const call of ['setDetail(null)', 'setSeq(null)', 'setSrc(null)', 'setExpired(false)']) {
+      expect(block).toContain(call)
+    }
+    expect(app).toContain('}, [artifactID, seq])')
+    expect(app).toContain('api.contentURL(artifactID, seq)')
+  })
+})

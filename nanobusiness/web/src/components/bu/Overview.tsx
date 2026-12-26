@@ -3,6 +3,7 @@
 // own tabs, so nothing here repeats them.
 import type { PanelContext } from '../../contract'
 import type { RunRow } from '../../lib/buFixtures'
+import { runFlowLabel } from '../../lib/buDisplay'
 
 type Ui = Record<string, any>
 
@@ -123,7 +124,6 @@ export function Overview({ ctx, numbers, kpis, runs, editing, unit, onOpenBindin
           ) : (
             <Table>
               <TableHeader><TableRow>
-                <TableHead>#</TableHead>
                 <TableHead>{ctx.t('bu.console.col.workflow')}</TableHead>
                 <TableHead>{ctx.t('bu.console.col.task')}</TableHead>
                 <TableHead>{ctx.t('bu.console.col.state')}</TableHead>
@@ -132,8 +132,7 @@ export function Overview({ ctx, numbers, kpis, runs, editing, unit, onOpenBindin
               <TableBody>
                 {rows.map((r) => (
                   <TableRow key={r.id} data-recent-run={r.id}>
-                    <TableCell className="font-mono text-xs">{r.id.slice(-6)}</TableCell>
-                    <TableCell className="text-xs">{r.flow}</TableCell>
+                    <TableCell className="text-sm">{runFlowLabel(r)}</TableCell>
                     <TableCell className="text-xs">{r.task}</TableCell>
                     <TableCell className="text-xs">{r.code}{r.reason ? ` · ${r.reason}` : ''}</TableCell>
                     <TableCell className="text-xs text-muted-foreground">{r.age}</TableCell>

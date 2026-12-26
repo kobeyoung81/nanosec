@@ -39,3 +39,18 @@ describe('TaskDetail variants', () => {
     expect(source).toContain("{ value: 'approved', label: ctx.t('bu.task.approved') }")
   })
 })
+
+describe('task header leads with the task name', () => {
+  it('puts the name in the h2 and the key on the small meta line below', () => {
+    expect(source).toContain('<h2 className="text-lg font-semibold">{labelOf(t.title, t.key)}</h2>')
+    expect(source).not.toContain('{t.key} · {t.title}')
+    expect(source).toContain('<span className="font-mono">{t.key}</span>')
+    const heading = source.indexOf('<h2 className="text-lg font-semibold">')
+    const key = source.indexOf('<span className="font-mono">{t.key}</span>')
+    expect(heading).toBeGreaterThan(-1)
+    expect(key).toBeGreaterThan(heading)
+    const meta = source.lastIndexOf('mt-1 text-xs text-muted-foreground', key)
+    expect(meta).toBeGreaterThan(-1)
+    expect(key - meta).toBeLessThan(120)
+  })
+})

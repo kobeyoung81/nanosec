@@ -5,6 +5,7 @@ import {
 } from '../lib/assetVerdict'
 import { digestStore, digestView, assetViewsKey, type DigestStore } from '../lib/assetDigest'
 import { formatWindow, reasonText } from '../lib/buReasons'
+import { labelOf } from '../lib/buDisplay'
 import { canResumeTask, taskStateLabel } from '../lib/buStatus'
 import { TaskProcess } from './TaskProcess'
 import { SelectField } from './SelectField'
@@ -247,7 +248,7 @@ export function TaskDetail({
         {onBack && <Button variant="ghost" size="sm" onClick={back}>← {ctx.t('bu.console.back')}</Button>}
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-lg font-semibold">{t.key} · {t.title}</h2>
+            <h2 className="text-lg font-semibold">{labelOf(t.title, t.key)}</h2>
             <TaskProcess ctx={ctx} taskId={t.taskId} agentId={t.assignee?.startsWith('agent:') ? t.assignee.slice(6) : undefined} />
             <Badge
               data-task-state={t.state}
@@ -258,7 +259,7 @@ export function TaskDetail({
             </Badge>
           </div>
           <div className="mt-1 text-xs text-muted-foreground">
-            {t.bu}{buId ? ` · ${buId}` : ''} · {ctx.t('bu.task.run', { run: t.run })} · {ctx.t('bu.task.round', { round: t.round })}
+            <span className="font-mono">{t.key}</span> · {t.bu}{buId ? ` · ${buId}` : ''} · {ctx.t('bu.task.run', { run: t.run })} · {ctx.t('bu.task.round', { round: t.round })}
             {t.lastActivityAt ? (
               <span data-task-last-activity=""> · {ctx.t('bu.task.lastActivity')} {timeText(t.lastActivityAt, new Date())}</span>
             ) : null}

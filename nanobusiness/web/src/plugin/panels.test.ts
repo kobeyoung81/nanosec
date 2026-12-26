@@ -145,8 +145,8 @@ describe('workbench todo and run controls', () => {
 
   it('history runs keep the task table and have no stage strip', () => {
     expect(historyBranch).toContain('data-run-history')
-    expect(historyBranch).toContain("t('bu.console.design.key')")
     expect(historyBranch).toContain("t('bu.console.design.task')")
+    expect(historyBranch).not.toContain("t('bu.console.design.key')")
     expect(historyBranch).toContain("t('bu.console.col.state')")
     expect(historyBranch).toContain('data-history-task')
     expect(historyBranch).not.toContain('StageStrip')
@@ -217,6 +217,29 @@ describe('workbench cron partition wiring', () => {
     expect(source).toContain('cronApi.disable(cronSelected)')
     expect(source).toContain('setCronError(cronErrorMessage(err, t))')
     expect(source).toContain("t('bu.cron.deleteConfirm')")
+  })
+})
+
+describe('run detail header leads with the workflow name', () => {
+  it('shows the name first and the instance id as a small second line', () => {
+    const header = detailSource.slice(0, detailSource.indexOf('data-run-history'))
+    expect(header).toContain('runFlowLabel(selected)')
+    expect(header).toContain('<span className="text-sm font-medium">{runFlowLabel(selected)}</span>')
+    expect(header).toContain('<span className="font-mono text-xs text-muted-foreground">{selected.id}</span>')
+    expect(header.indexOf('runFlowLabel(selected)')).toBeLessThan(header.indexOf('{selected.id}'))
+    expect(header).toContain('data-run-last-activity')
+    expect(header).toContain('{selected.done ?? 0}/{selected.total ?? 0}')
+  })
+})
+
+describe('history task table leads with the task name', () => {
+  it('shows the task name on top and its key below, with no key header', () => {
+    expect(historyBranch).not.toContain("t('bu.console.design.key')")
+    expect(historyBranch).toContain("t('bu.console.design.task')")
+    expect(historyBranch).toContain('<div className="text-sm">{titleByKey.get(task.key) || task.key}</div>')
+    expect(historyBranch).toContain('<div className="font-mono text-xs text-muted-foreground">{task.key}</div>')
+    expect(historyBranch.indexOf('titleByKey.get(task.key)')).toBeLessThan(historyBranch.indexOf('{task.key}</div>'))
+    expect(historyBranch).toContain('data-history-task={task.key}')
   })
 })
 

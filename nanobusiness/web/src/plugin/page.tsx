@@ -27,6 +27,7 @@ import {
   type SpecDoc, type TaskSpec, type TransitionSpec,
 } from '../lib/buDraft'
 import { toContent, toDefinition, timeText, type ApiSpec } from '../lib/buData'
+import { labelOf, taskLabel } from '../lib/buDisplay'
 import { bindingOptions } from '../lib/bindingOptions'
 
 type Ui = Record<string, any>
@@ -857,7 +858,6 @@ export function BusinessConsolePage({ ctx }: { ctx: PageContext }) {
         <Table className="min-w-[760px]">
           <TableHeader>
             <TableRow>
-              <TableHead>{ctx.t('bu.console.design.key')}</TableHead>
               <TableHead>{ctx.t('bu.console.design.task')}</TableHead>
               <TableHead>{ctx.t('bu.console.col.unit')}</TableHead>
               <TableHead>{ctx.t('bu.console.design.role')}</TableHead>
@@ -878,10 +878,10 @@ export function BusinessConsolePage({ ctx }: { ctx: PageContext }) {
                 className="cursor-pointer"
                 onClick={() => go(`?bu=${encodeURIComponent(t.bu_id)}&view=tasks&task=${encodeURIComponent(t.task_id)}`)}
               >
-                <TableCell className="font-mono text-xs" style={{ borderLeft: '3px solid', borderLeftColor: t.state === 'blocked' || t.state === 'failed' ? 'var(--danger, #b42318)' : t.state === 'awaiting_review' ? 'var(--warning, #9a5b00)' : t.state === 'completed' ? 'var(--muted-foreground, #8a919c)' : 'var(--primary, #165dfc)' }}>
-                  {t.key}
+                <TableCell style={{ borderLeft: '3px solid', borderLeftColor: t.state === 'blocked' || t.state === 'failed' ? 'var(--danger, #b42318)' : t.state === 'awaiting_review' ? 'var(--warning, #9a5b00)' : t.state === 'completed' ? 'var(--muted-foreground, #8a919c)' : 'var(--primary, #165dfc)' }}>
+                  <div className="text-sm">{labelOf(t.title, t.key)}</div>
+                  <div className="font-mono text-xs text-muted-foreground">{t.key}</div>
                 </TableCell>
-                <TableCell className="text-sm">{t.title || t.key}</TableCell>
                 <TableCell className="text-xs">{t.bu_name}</TableCell>
                 <TableCell className="text-xs">{t.role || '—'}</TableCell>
                 <TableCell><Badge variant={t.stalled ? 'danger' : taskVariant(t.state)}>{ctx.t(taskStateLabel(t.state, t.stalled))}</Badge></TableCell>
@@ -1092,7 +1092,6 @@ export function BusinessConsolePage({ ctx }: { ctx: PageContext }) {
         <Card className="overflow-hidden">
           <Table>
             <TableHeader><TableRow>
-              <TableHead>#</TableHead>
               <TableHead>{ctx.t('bu.console.design.task')}</TableHead>
               <TableHead>{ctx.t('bu.console.form.preset')}</TableHead>
               <TableHead>{ctx.t('bu.console.design.role')}</TableHead>
@@ -1107,8 +1106,10 @@ export function BusinessConsolePage({ ctx }: { ctx: PageContext }) {
                   className="cursor-pointer"
                   onClick={() => { if (!editing) void startEdit(); setTaskOpen(index) }}
                 >
-                  <TableCell className="font-mono text-xs">{t.id}</TableCell>
-                  <TableCell className="text-sm">{t.title ?? ''}</TableCell>
+                  <TableCell>
+                    <div className="text-sm">{labelOf(t.title, t.id)}</div>
+                    <div className="font-mono text-xs text-muted-foreground">{t.id}</div>
+                  </TableCell>
                   <TableCell className="text-xs">{t.preset ?? 'execute'}</TableCell>
                   <TableCell className="text-xs">{(t.grant ?? '').replace(/^role:/, '')}</TableCell>
                   <TableCell className="font-mono text-xs">
@@ -1146,9 +1147,9 @@ export function BusinessConsolePage({ ctx }: { ctx: PageContext }) {
                 >
                   <TableCell className="font-mono text-xs">{t.id}</TableCell>
                   <TableCell className="font-mono text-xs">{t.on?.type ?? ''}</TableCell>
-                  <TableCell className="font-mono text-xs">{t.on?.node ?? '—'}</TableCell>
+                  <TableCell className="text-xs">{t.on?.node ? taskLabel(wfTasks, t.on.node) : '—'}</TableCell>
                   <TableCell className="font-mono text-xs">{t.on?.outcome ?? '—'}</TableCell>
-                  <TableCell className="font-mono text-xs">{t.activate}</TableCell>
+                  <TableCell className="text-xs">{taskLabel(wfTasks, t.activate)}</TableCell>
                   <TableCell className="text-right">
                     <Button variant="ghost" size="sm" data-row-edit="" onClick={(event: { stopPropagation: () => void }) => { event.stopPropagation(); if (!editing) void startEdit(); setTransitionOpen(index) }}>
                       {ctx.t('bu.console.form.edit')}

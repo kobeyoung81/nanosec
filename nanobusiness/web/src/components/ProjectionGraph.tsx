@@ -1,22 +1,26 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { buildGraph, type GraphTask, type GraphTransition } from '../lib/buGraph'
+import { fitScale, layoutGraph, roleClass, type GraphPoint } from '../lib/buGraphLayout'
+import { labelOf } from '../lib/buDisplay'
 import type { PanelContext } from '../contract'
 
-const NODE_W = 132
-const NODE_H = 30
-const COL_GAP = 40
-const ROW_GAP = 18
-const LABEL_W = 96
-const PAD = 16
+function truncate(text: string, max: number): string {
+  return text.length > max ? `${text.slice(0, max)}…` : text
+}
+
+function polyline(points: GraphPoint[]): string {
+  return points.map((point, index) => `${index === 0 ? 'M' : 'L'}${point.x},${point.y}`).join(' ')
+}
 
 /**
  * The read-only projection of a published definition. It is a picture of the
  * transitions, not an editor: dragging a node would create a second source of
  * truth beside the spec.
  *
- * The layout is a swimlane — one row per role, tasks left to right in execution
- * order. The workflow name sits in the title bar, so the blocks only carry the
- * task itself.
+ * The layout is a swimlane by column — one column per role, tasks stacked
+ * top-down inside it in execution order — and the edges are orthogonal routes
+ * that keep clear of the boxes (see `lib/buGraphLayout.ts`). The workflow name
+ * sits in the title bar, so the blocks only carry the task itself.
  */
 export function ProjectionGraph({
   ctx, tasks, transitions, workflow, workflowName,
@@ -30,6 +34,7 @@ export function ProjectionGraph({
   const ui = ctx.ui as Record<string, any>
   const { Badge, EmptyState } = ui
   const graph = useMemo(() => buildGraph(tasks, transitions), [tasks, transitions])
+  const layout = useMemo(() => (graph.nodes.length ? layoutGraph(graph) : null), [graph])
   const [zoom, setZoom] = useState(1)
   const [picked, setPicked] = useState<string>('')
   const [boxW, setBoxW] = useState(0)
@@ -44,23 +49,12 @@ export function ProjectionGraph({
     return () => ro.disconnect()
   }, [])
 
-  if (tasks.length === 0) {
+  if (tasks.length === 0 || !layout) {
     return <EmptyState title={ctx.t('bu.console.graphEmpty')} description={ctx.t('bu.console.graphEmptyHint')} />
   }
 
-  const x = (index: number) => LABEL_W + index * (NODE_W + COL_GAP)
-  const y = (roleIndex: number) => PAD + roleIndex * (NODE_H + ROW_GAP)
-  const width = LABEL_W + graph.maxPerRole * (NODE_W + COL_GAP) - COL_GAP + PAD
-  const height = PAD + graph.roles.length * (NODE_H + ROW_GAP)
-  const pos = new Map<string, { x: number; y: number }>()
-  for (const role of graph.roles) {
-    const roleIndex = graph.roles.indexOf(role)
-    for (const node of graph.nodes) {
-      if (node.role === role) pos.set(node.key, { x: x(node.index), y: y(roleIndex) })
-    }
-  }
-  const fit = boxW > 0 ? Math.min(1, (boxW - 2) / width) : 1
-  const scale = zoom * fit
+  const { columns, boxes, routes, width, height } = layout
+  const scale = zoom * fitScale(boxW, width)
   const pickedTask = tasks.find((t) => t.key === picked)
 
   return (
@@ -83,73 +77,54 @@ export function ProjectionGraph({
           aria-label={ctx.t('bu.console.design.projection')}
         >
           <defs>
-            <marker id="bu-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
-              <path d="M0,0 L8,4 L0,8 z" fill="currentColor" />
+            <marker
+              id="bu-arrow"
+              viewBox="-1 -1 10 10"
+              markerWidth="10"
+              markerHeight="10"
+              refX="9"
+              refY="5"
+              orient="auto"
+              markerUnits="userSpaceOnUse"
+            >
+              <path d="M1,1 L9,5 L1,9 z" className="bu-arrow-tip" />
             </marker>
           </defs>
-          {graph.roles.map((role, index) => (
-            <g key={role}>
-              {index > 0 && (
-                <line
-                  x1="0"
-                  y1={y(index) - ROW_GAP / 2}
-                  x2={width}
-                  y2={y(index) - ROW_GAP / 2}
-                  stroke="currentColor"
-                  strokeWidth="1"
-                  opacity="0.08"
-                />
-              )}
-              <text data-graph-role={role} x={8} y={y(index) + 19} fontSize="11" fontWeight="600" fill="currentColor">
-                {role.length > 7 ? `${role.slice(0, 7)}…` : role}
-              </text>
-            </g>
+          {columns.map((column) => (
+            <text
+              key={column.role}
+              data-graph-role={column.role}
+              className={`bu-role-label ${roleClass(column.index)}`}
+              textAnchor="middle"
+              x={column.headerX}
+              y={column.headerY}
+            >
+              {truncate(column.role, 7)}
+            </text>
           ))}
-          {graph.edges.map((edge) => {
-            const from = pos.get(edge.from)
-            const to = pos.get(edge.to)
-            if (!from || !to) return null
-            const x1 = from.x + NODE_W
-            const y1 = from.y + NODE_H / 2
-            const x2 = to.x
-            const y2 = to.y + NODE_H / 2
-            const mid = (x1 + x2) / 2
+          {routes.map((route) => (
+            <path
+              key={route.edgeId}
+              data-graph-edge={route.edgeId}
+              className="bu-edge"
+              d={polyline(route.points)}
+              markerEnd="url(#bu-arrow)"
+            />
+          ))}
+          {boxes.map((box) => {
+            const isPicked = picked === box.key
             return (
-              <path
-                key={edge.id}
-                d={`M${x1},${y1} C${mid},${y1} ${mid},${y2} ${x2},${y2}`}
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1"
-                markerEnd="url(#bu-arrow)"
-                opacity="0.45"
-              />
-            )
-          })}
-          {graph.nodes.map((node) => {
-            const p = pos.get(node.key)
-            if (!p) return null
-            const label = node.label.length > 12 ? `${node.label.slice(0, 12)}…` : node.label
-            return (
-              <g
-                key={node.key}
-                data-graph-node={node.key}
-                transform={`translate(${p.x},${p.y})`}
-                onClick={() => setPicked(node.key)}
-                className="cursor-pointer"
-              >
+              <g key={box.key} data-graph-node={box.key} onClick={() => setPicked(box.key)} className="cursor-pointer">
                 <rect
-                  width={NODE_W}
-                  height={NODE_H}
+                  className={`bu-node ${roleClass(box.roleIndex)}${isPicked ? ' bu-node-picked' : ''}`}
+                  x={box.x}
+                  y={box.y}
+                  width={box.w}
+                  height={box.h}
                   rx="7"
-                  fill={picked === node.key ? 'var(--primary-weak, #edf2ff)' : 'var(--card, #fff)'}
-                  stroke={picked === node.key ? 'var(--primary, #165dfc)' : 'var(--border, #e2e6eb)'}
-                  strokeWidth={picked === node.key ? 2 : 1}
                 />
-                <text x="8" y="19" fontSize="11" fill="currentColor">
-                  <tspan fontWeight="600">{node.key}</tspan>
-                  <tspan dx="6">{label}</tspan>
-                </text>
+                <text className="bu-node-name" x={box.x + 8} y={box.y + 13}>{truncate(box.label, 10)}</text>
+                <text className="bu-node-key" x={box.x + 8} y={box.y + 25}>{box.key}</text>
               </g>
             )
           })}
@@ -157,8 +132,8 @@ export function ProjectionGraph({
       </div>
       {pickedTask && (
         <div data-graph-picked={pickedTask.key} className="flex items-center gap-2 text-xs">
-          <span className="font-mono">{pickedTask.key}</span>
-          <span>{pickedTask.title}</span>
+          <span className="text-sm font-medium">{labelOf(pickedTask.title, pickedTask.key)}</span>
+          <span className="font-mono text-xs text-muted-foreground">{pickedTask.key}</span>
           <Badge variant="secondary">{pickedTask.role || '—'}</Badge>
         </div>
       )}

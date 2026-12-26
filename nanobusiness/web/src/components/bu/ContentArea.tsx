@@ -31,6 +31,7 @@ import {
   type SpecDoc,
   type WorkflowSpec,
 } from '../../lib/buDraft'
+import { labelOf } from '../../lib/buDisplay'
 import { AssetForm } from './AssetForm'
 import { ParameterForm } from './ParameterForm'
 import { RoleForm } from './RoleForm'
@@ -144,7 +145,6 @@ export function ContentArea({ ctx, tab, doc, onDoc, editing, onStartEdit, boundR
       return (
         <Table>
           <TableHeader><TableRow>
-            <TableHead>id</TableHead>
             <TableHead>{ctx.t('bu.console.form.name')}</TableHead>
             <TableHead>{ctx.t('bu.console.content.tasksUnit')}</TableHead>
             <TableHead>{ctx.t('bu.console.content.transitionsUnit')}</TableHead>
@@ -154,8 +154,10 @@ export function ContentArea({ ctx, tab, doc, onDoc, editing, onStartEdit, boundR
           <TableBody>
             {workflows.map((wf, index) => (
               <TableRow key={wf.id} data-content-row={`workflows:${wf.id}`} data-content-workflow={wf.id} className="cursor-pointer" onClick={() => onOpenWorkflow(wf.id)}>
-                <TableCell className="font-mono text-xs">{wf.id}</TableCell>
-                <TableCell className="text-sm">{wf.name}</TableCell>
+                <TableCell>
+                  <div className="text-sm">{labelOf(wf.name, wf.id)}</div>
+                  <div className="font-mono text-xs text-muted-foreground">{wf.id}</div>
+                </TableCell>
                 <TableCell className="text-xs">{(wf.tasks ?? []).length}</TableCell>
                 <TableCell className="text-xs">{(wf.transitions ?? []).length}</TableCell>
                 <TableCell className="text-xs">{(wf.assets ?? []).length}</TableCell>

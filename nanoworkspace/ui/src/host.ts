@@ -32,6 +32,17 @@ export type Host = Pick<
    * the registry is the shell's source).
    */
   remotePanels?: WorkbenchPanelContribution[]
+  /**
+   * An agent id that resolves the user's container tunnel, pinned by the shell
+   * so switching the selected agent does not change the URL panels address.
+   */
+  containerAgentId?: string
+  /**
+   * Whether the selected agent is settled enough to resolve a browsing path
+   * from. false means the selection is still arriving: resolve nothing yet.
+   * Missing means ready (mount points that know no loading state).
+   */
+  selectionReady?: boolean
 }
 
 let current: Host | null = null

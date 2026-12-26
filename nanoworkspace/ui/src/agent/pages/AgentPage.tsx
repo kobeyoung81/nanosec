@@ -39,6 +39,8 @@ import { useTheme } from '../lib/theme'
 import { recordDiag } from '../lib/debug'
 import { isReadingConversation, paneLayerAriaHidden, paneLayerClass } from '../lib/paneVisibility'
 import type { WorkbenchPlugin } from '../workbench/types'
+import { useContainerAgent } from '../workbench/useContainerAgent'
+import { selectionGate } from '../../lib/userFilePath'
 import type { PanelOps, AgentWorkbench, ChatWorkbench } from '../workbench/context'
 import { AgentWorkbenchProvider, ChatWorkbenchProvider, useWorkbench, useChatWorkbench } from '../workbench/context'
 import {
@@ -2611,12 +2613,22 @@ function ChatStatusBar() {
   )
 }
 
-// FilesPanel adapts the file browser to the workbench (agent id from context).
+// FilesPanel adapts the file browser to the workbench: the browser follows the
+// user's data root, the selected agent is only the jump target (its home) and
+// the path driver. The container access id keeps the request URL stable.
 function FilesPanel() {
-  const { selectedAgent } = useWorkbench()
+  const { selectedAgent, agents, loading, agentsError } = useWorkbench()
+  const access = useContainerAgent()
+  const ready = selectionGate(selectedAgent, agents.length, loading, !!agentsError) === 'ready'
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden bg-card">
-      <FilePanel agentId={selectedAgent} allowUpload />
+      <FilePanel
+        agentId={access}
+        scope="user"
+        selectedAgentId={selectedAgent}
+        selectionReady={ready}
+        allowUpload
+      />
     </div>
   )
 }
@@ -2653,8 +2665,15 @@ function UserConfigPanel() {
  * render — the same shape the shell used for a plugin panel.
  */
 function GitPanel() {
-  const { selectedAgent } = useWorkbench()
-  setHost({ ...getHost(), agentId: selectedAgent ?? undefined })
+  const { selectedAgent, agents, loading, agentsError } = useWorkbench()
+  const containerAgentId = useContainerAgent()
+  const ready = selectionGate(selectedAgent, agents.length, loading, !!agentsError) === 'ready'
+  setHost({
+    ...getHost(),
+    agentId: selectedAgent ?? undefined,
+    containerAgentId: containerAgentId ?? undefined,
+    selectionReady: ready,
+  })
   return <GitBrowserPanel />
 }
 

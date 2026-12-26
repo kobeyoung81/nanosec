@@ -15,30 +15,32 @@ import { Button } from '../ui/button'
 import { useFileContent } from '../hooks/useFileContent'
 import { classifyFileType } from '../lib/fileTypes'
 import { downloadToDisk } from '../lib/fileDownload'
+import type { FileRoot } from '../api'
 import { previewTarget, showsSourceToggle, type ViewerMode } from '../lib/fileViewer'
 import { getHost } from '../host'
 
 /** The viewer's inputs, read once from the address bar. */
-function viewerParams(): { agentId: string; path: string; mode: ViewerMode } {
+function viewerParams(): { agentId: string; path: string; mode: ViewerMode; root: FileRoot } {
   const params = new URLSearchParams(window.location.search)
   return {
     agentId: params.get('agent') ?? '',
     path: params.get('path') ?? '',
     mode: params.get('mode') === 'source' ? 'source' : 'preview',
+    root: params.get('root') === 'user' ? 'user' : 'agent',
   }
 }
 
 export function FileViewerPage() {
   const host = getHost()
   const { t } = host
-  const [{ agentId, path, mode: initialMode }] = useState(viewerParams)
+  const [{ agentId, path, mode: initialMode, root }] = useState(viewerParams)
   const [mode, setMode] = useState<ViewerMode>(initialMode)
   const [reloadKey, setReloadKey] = useState(0)
 
   const name = path.split('/').pop() ?? ''
   const fileType = classifyFileType(name)
   const target = previewTarget(fileType, mode)
-  const content = useFileContent(agentId, path, fileType, reloadKey)
+  const content = useFileContent(agentId, path, fileType, reloadKey, root)
 
   useEffect(() => {
     document.title = name || t('files.title')
@@ -46,7 +48,7 @@ export function FileViewerPage() {
 
   const handleDownload = async () => {
     try {
-      await downloadToDisk(agentId, path, name)
+      await downloadToDisk(agentId, path, name, root)
     } catch (err) {
       host.toast.error(err instanceof Error ? err.message : t('files.downloadFailed'))
     }

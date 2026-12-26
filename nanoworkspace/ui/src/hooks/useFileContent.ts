@@ -4,6 +4,7 @@
 import { useEffect, useState } from 'react'
 
 import { downloadFile } from '../api'
+import type { FileRoot } from '../api'
 import { TEXT_KINDS, previewTooLarge } from '../lib/binaryPreview'
 import type { FileKind } from '../lib/fileTypes'
 
@@ -13,8 +14,8 @@ export type FileContent =
   | { status: 'too-large'; size: number }
   | { status: 'error'; message: string }
 
-function requestKey(agentId: string, path: string, kind: FileKind | null, reloadKey: number): string {
-  return [agentId, path, kind ?? '', reloadKey].join('\u0000')
+function requestKey(agentId: string, path: string, kind: FileKind | null, reloadKey: number, root: FileRoot): string {
+  return [agentId, path, kind ?? '', reloadKey, root].join('\u0000')
 }
 
 // useFileContent loads a file from the agent's workspace. `kind` decides how it
@@ -29,8 +30,9 @@ export function useFileContent(
   path: string,
   kind: FileKind | null,
   reloadKey = 0,
+  root: FileRoot = 'agent',
 ): FileContent {
-  const key = requestKey(agentId, path, kind, reloadKey)
+  const key = requestKey(agentId, path, kind, reloadKey, root)
   const [loaded, setLoaded] = useState<{ key: string; content: FileContent } | null>(null)
 
   useEffect(() => {
@@ -47,7 +49,7 @@ export function useFileContent(
 
     void (async () => {
       try {
-        const blob = await downloadFile(agentId, path)
+        const blob = await downloadFile(agentId, path, root)
         if (cancelled) {
           return
         }
@@ -79,7 +81,7 @@ export function useFileContent(
         URL.revokeObjectURL(objectUrl)
       }
     }
-  }, [agentId, path, kind, reloadKey, key])
+  }, [agentId, path, kind, reloadKey, root, key])
 
   if (!agentId || !path) {
     return { status: 'error', message: 'missing agent or path' }

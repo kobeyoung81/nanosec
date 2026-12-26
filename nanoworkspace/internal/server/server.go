@@ -194,17 +194,38 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request, agentID strin
 	return "", false
 }
 
+// fileForwardPath builds the hypervisor file URL for the query parameters the
+// file panel sends: path, to (rename/copy) and root (only when provided). The
+// root parameter switches between the agent-relative root (default) and the
+// data root ("user").
+func fileForwardPath(agentID, op string, r *http.Request) string {
+	query := url.Values{}
+	if p := r.URL.Query().Get("path"); p != "" {
+		query.Set("path", p)
+	}
+	if to := r.URL.Query().Get("to"); to != "" {
+		query.Set("to", to)
+	}
+	if root := r.URL.Query().Get("root"); root != "" {
+		query.Set("root", root)
+	}
+	path := "/api/v1/files/" + url.PathEscape(agentID)
+	if op != "" {
+		path += "/" + op
+	}
+	if encoded := query.Encode(); encoded != "" {
+		path += "?" + encoded
+	}
+	return path
+}
+
 func (s *Server) handleList(w http.ResponseWriter, r *http.Request) {
 	agentID := r.PathValue("agentID")
 	owner, ok := s.authorize(w, r, agentID, false)
 	if !ok {
 		return
 	}
-	path := "/api/v1/files/" + url.PathEscape(agentID)
-	if q := r.URL.Query().Get("path"); q != "" {
-		path += "?path=" + url.QueryEscape(q)
-	}
-	s.forward(w, r, owner, http.MethodGet, path, nil, 0)
+	s.forward(w, r, owner, http.MethodGet, fileForwardPath(agentID, "", r), nil, 0)
 }
 
 func (s *Server) handleContentGET(w http.ResponseWriter, r *http.Request) {
@@ -213,11 +234,7 @@ func (s *Server) handleContentGET(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	path := "/api/v1/files/" + url.PathEscape(agentID) + "/content"
-	if q := r.URL.Query().Get("path"); q != "" {
-		path += "?path=" + url.QueryEscape(q)
-	}
-	s.forward(w, r, owner, http.MethodGet, path, nil, 0)
+	s.forward(w, r, owner, http.MethodGet, fileForwardPath(agentID, "content", r), nil, 0)
 }
 
 // handleContentPUT uploads a file. Only the owner may write.
@@ -227,11 +244,7 @@ func (s *Server) handleContentPUT(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	path := "/api/v1/files/" + url.PathEscape(agentID) + "/content"
-	if q := r.URL.Query().Get("path"); q != "" {
-		path += "?path=" + url.QueryEscape(q)
-	}
-	s.forward(w, r, owner, http.MethodPut, path, r.Body, r.ContentLength)
+	s.forward(w, r, owner, http.MethodPut, fileForwardPath(agentID, "content", r), r.Body, r.ContentLength)
 }
 
 func (s *Server) handleContentDELETE(w http.ResponseWriter, r *http.Request) {
@@ -240,11 +253,7 @@ func (s *Server) handleContentDELETE(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	path := "/api/v1/files/" + url.PathEscape(agentID) + "/content"
-	if q := r.URL.Query().Get("path"); q != "" {
-		path += "?path=" + url.QueryEscape(q)
-	}
-	s.forward(w, r, owner, http.MethodDelete, path, nil, 0)
+	s.forward(w, r, owner, http.MethodDelete, fileForwardPath(agentID, "content", r), nil, 0)
 }
 
 func (s *Server) handleMkdir(w http.ResponseWriter, r *http.Request) {
@@ -253,11 +262,7 @@ func (s *Server) handleMkdir(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	path := "/api/v1/files/" + url.PathEscape(agentID) + "/mkdir"
-	if q := r.URL.Query().Get("path"); q != "" {
-		path += "?path=" + url.QueryEscape(q)
-	}
-	s.forward(w, r, owner, http.MethodPost, path, nil, 0)
+	s.forward(w, r, owner, http.MethodPost, fileForwardPath(agentID, "mkdir", r), nil, 0)
 }
 
 func (s *Server) handleRename(w http.ResponseWriter, r *http.Request) {
@@ -275,18 +280,7 @@ func (s *Server) forwardPathPair(w http.ResponseWriter, r *http.Request, op stri
 	if !ok {
 		return
 	}
-	query := url.Values{}
-	if p := r.URL.Query().Get("path"); p != "" {
-		query.Set("path", p)
-	}
-	if to := r.URL.Query().Get("to"); to != "" {
-		query.Set("to", to)
-	}
-	path := "/api/v1/files/" + url.PathEscape(agentID) + "/" + op
-	if encoded := query.Encode(); encoded != "" {
-		path += "?" + encoded
-	}
-	s.forward(w, r, owner, http.MethodPost, path, nil, 0)
+	s.forward(w, r, owner, http.MethodPost, fileForwardPath(agentID, op, r), nil, 0)
 }
 
 // handleGit forwards any git-panel request verbatim: the hypervisor's git API

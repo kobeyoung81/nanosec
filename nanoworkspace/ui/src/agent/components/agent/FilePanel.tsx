@@ -7,6 +7,27 @@ import { FilePanel as Browser } from '../../../components/FilePanel'
 import { getHost } from '../../../host'
 import type { PageContext } from '../../../contract'
 
-export function FilePanel({ agentId, allowUpload }: { agentId: string | null; allowUpload?: boolean }) {
-  return <Browser ctx={getHost() as unknown as PageContext} agentId={agentId} allowUpload={allowUpload} />
+export function FilePanel({
+  agentId,
+  scope,
+  selectedAgentId,
+  selectionReady,
+  allowUpload,
+}: {
+  agentId: string | null
+  scope?: 'agent' | 'user'
+  selectedAgentId?: string | null
+  selectionReady?: boolean
+  allowUpload?: boolean
+}) {
+  return (
+    <Browser
+      ctx={getHost() as unknown as PageContext}
+      agentId={agentId}
+      scope={scope}
+      selectedAgentId={selectedAgentId}
+      selectionReady={selectionReady}
+      allowUpload={allowUpload}
+    />
+  )
 }

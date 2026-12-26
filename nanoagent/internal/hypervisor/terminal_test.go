@@ -501,13 +501,14 @@ func TestTerminalOpenStartsInUserHome(t *testing.T) {
 	waitTerminalCount(t, m, "agent-1", 1)
 
 	want := m.dataRoot
-	if err := m.Input(att.TerminalID, []byte("printf 'PWD=%s\\n' \"$PWD\"\r")); err != nil {
+	if err := m.Input(att.TerminalID, []byte("printf 'PWD=%s|END\\n' \"$PWD\"\r")); err != nil {
 		t.Fatal(err)
 	}
 
 	// Same caveat as TestTerminalOpenUsesUserHomeEnv: poll for the value, since
-	// the echo of the command itself contains the "PWD=" prefix.
-	marker := "PWD=" + want
+	// the echo of the command itself contains the "PWD=" prefix. The |END
+	// sentinel keeps a nested directory (dataRoot/agents/...) from matching.
+	marker := "PWD=" + want + "|END"
 	deadline := time.Now().Add(5 * time.Second)
 	var out string
 	for time.Now().Before(deadline) {

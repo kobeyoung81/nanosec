@@ -122,6 +122,9 @@ describe('the library title row', () => {
     expect(search).toBeGreaterThan(refresh)
     expect(header.match(/aria-label="刷新目录"/g)?.length).toBe(1)
     expect(header.match(/aria-label="搜索"/g)?.length).toBe(1)
+    for (const label of ['空间设置', '刷新目录', '搜索']) {
+      expect(buttonTag(html, label)).toContain(`title="${label}"`)
+    }
     expect(header).toContain('aria-label="刷新目录"')
     expect(header).toContain('aria-label="搜索"')
     const searchAt = header.lastIndexOf('aria-label="搜索"')
@@ -141,6 +144,9 @@ describe('the library title row', () => {
     expect(header).toContain('aria-label="Search"')
     expect(header.indexOf('aria-label="Space settings"')).toBeLessThan(header.indexOf('aria-label="Refresh tree"'))
     expect(header.indexOf('aria-label="Refresh tree"')).toBeLessThan(header.indexOf('aria-label="Search"'))
+    for (const label of ['Space settings', 'Refresh tree', 'Search']) {
+      expect(buttonTag(html, label)).toContain(`title="${label}"`)
+    }
     expect(html).toContain('placeholder="Search titles…"')
   })
 

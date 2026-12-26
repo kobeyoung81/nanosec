@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   ALL_VALUE,
-  clearConditions,
+  clearCurrent,
   defaultTodoConditions,
   defaultWorkbenchState,
   runQuery,
@@ -26,14 +26,23 @@ describe('workbench partitions', () => {
     expect(back.partition).toBe('todo')
   })
 
-  it('clear resets conditions but not the partition', () => {
+  it('clearCurrent resets only the current partition', () => {
     let s = switchPartition(defaultWorkbenchState(), 'run')
-    s = { ...s, keyword: 'x', todo: { ...s.todo, priority: ['P0'] } }
-    const cleared = clearConditions(s)
-    expect(cleared.partition).toBe('run')
-    expect(cleared.keyword).toBe('')
-    expect(cleared.todo.priority).toEqual([])
-    expect(cleared.run.state).toBe('running')
+    s = { ...s, keyword: 'x', todo: { ...s.todo, priority: ['P0'], view: 'transferred' }, run: { state: 'completed' } }
+    const todoCleared = clearCurrent(s, 'todo')
+    expect(todoCleared.partition).toBe('run')
+    expect(todoCleared.keyword).toBe('')
+    expect(todoCleared.todo).toEqual({ view: 'default', state: [], priority: [] })
+    expect(todoCleared.run.state).toBe('completed')
+    const runCleared = clearCurrent(s, 'run')
+    expect(runCleared.keyword).toBe('')
+    expect(runCleared.run.state).toBe('running')
+    expect(runCleared.todo).toEqual({ view: 'transferred', state: [], priority: ['P0'] })
+    expect(runCleared.partition).toBe('run')
+    const cronCleared = clearCurrent(s, 'cron')
+    expect(cronCleared.keyword).toBe('')
+    expect(cronCleared.todo).toEqual(s.todo)
+    expect(cronCleared.run).toEqual(s.run)
   })
 
   it('todoQuery never emits sort', () => {
@@ -52,11 +61,32 @@ describe('workbench partitions', () => {
       todo: { view: 'default', state: ['schedulable'], priority: ['P1'] },
     }
     expect(todoQuery(s)).toEqual({ view: 'default', state: 'schedulable', priority: 'P1', q: '叠甲' })
-    const cleared = clearConditions(s)
+    const cleared = clearCurrent(s, 'todo')
     expect(cleared.partition).toBe('run')
     expect(cleared.keyword).toBe('')
     expect(cleared.todo).toEqual({ view: 'default', state: [], priority: [] })
     expect(cleared.run.state).toBe('running')
+  })
+
+  it('keyword is shared, conditions stay apart', () => {
+    const s = {
+      ...defaultWorkbenchState(),
+      keyword: '示例',
+      todo: { view: 'default' as const, state: ['schedulable'], priority: ['P1'] },
+      run: { state: 'completed' as const },
+    }
+    expect(todoQuery(s).q).toBe('示例')
+    expect(runQuery(s).q).toBe('示例')
+    expect(todoQuery(s).state).toBe('schedulable')
+    expect(runQuery(s).state).toBe('completed')
+    expect(clearCurrent(s, 'todo').run.state).toBe('completed')
+    expect(clearCurrent(s, 'run').todo).toEqual(s.todo)
+  })
+
+  it('todoQuery emits the view', () => {
+    const base = defaultWorkbenchState()
+    const s = { ...base, todo: { ...base.todo, view: 'transferred' as const } }
+    expect(todoQuery(s).view).toBe('transferred')
   })
 
   it('runQuery carries keyword and state but never priority or sort', () => {

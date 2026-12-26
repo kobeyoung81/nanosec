@@ -1,17 +1,15 @@
 // The workbench panel is pinned against its source: the package has no DOM,
 // so the structure the acceptance checks rely on is asserted as text.
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
 const source = readFileSync(fileURLToPath(new URL('./panels.tsx', import.meta.url)), 'utf8')
 const read = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8')
+const exists = (rel: string) => existsSync(fileURLToPath(new URL(rel, import.meta.url)))
 
-const historyStart = source.indexOf('{isHistory(selected.state) ? (')
-const historyBranch = source.slice(historyStart, source.indexOf(') : (', historyStart))
-const detailStart = source.indexOf('const runDetail = (')
-const detailSource = source.slice(detailStart)
-const stripAt = detailSource.indexOf('<StageStrip')
+const runListStart = source.indexOf('const runList = (')
+const runListSource = source.slice(runListStart, source.indexOf('const selectedCron', runListStart))
 
 describe('workbench partition mounting', () => {
   it('mounts both list panes and both detail panes', () => {
@@ -26,10 +24,8 @@ describe('workbench partition mounting', () => {
     expect(source).not.toMatch(/\?\s*todoDetail\s*:\s*runDetail/)
   })
 
-  it('selecting a run shows the current stage detail with no hint', () => {
+  it('selecting a run shows the shared detail with no hint', () => {
     expect(source).toContain('activeTaskId(pickedTask')
-    expect(source).toContain('<TaskDetail')
-    expect(source).toContain('variant="workbench"')
     expect(source).not.toContain('data-run-waiting')
     expect(source).not.toContain('bu.panel.pickTask')
     expect(source).not.toContain('onBack=')
@@ -53,38 +49,67 @@ describe('workbench partition mounting', () => {
   })
 })
 
-describe('workbench header and search placement', () => {
-  it('header puts unit, manage and tabs in one wrapping row', () => {
+describe('workbench header and shared controls', () => {
+  it('header drops the unit selector', () => {
+    expect(source).not.toContain('<UnitSelect')
+    expect(source).not.toContain('data-unit-select')
+    expect(source).not.toContain('bu.panel.unit.label')
+    expect(exists('../components/workbench/UnitSelect.tsx')).toBe(false)
+    expect(exists('../components/workbench/UnitSelect.test.ts')).toBe(false)
+    // The remembered-unit resolution (D-1) stays: only the picker is gone.
+    expect(source).toContain('resolveUnit(')
+    expect(source).toContain('readSelectedUnit(')
+    expect(read('../components/workbench/WorkbenchActions.tsx')).toContain('data-manage')
+  })
+
+  it('header order is tabs, filters, actions', () => {
     expect((source.match(/data-workbench-header/g) ?? []).length).toBe(1)
     const header = source.slice(source.indexOf('data-workbench-header'), source.indexOf('{error &&'))
     expect(header).toContain('flex-wrap')
-    expect(header.indexOf('<UnitSelect')).toBeGreaterThan(-1)
-    expect(header.indexOf('<UnitSelect')).toBeLessThan(header.indexOf('<PartitionTabs'))
+    expect(header.indexOf('<PartitionTabs')).toBeGreaterThan(-1)
+    expect(header.indexOf('<PartitionTabs')).toBeLessThan(header.indexOf('<WorkbenchFilters'))
+    expect(header.indexOf('<WorkbenchFilters')).toBeLessThan(header.indexOf('<WorkbenchActions'))
     expect(read('../components/workbench/PartitionTabs.tsx')).not.toContain('border-b px-2')
   })
 
-  it('search box sits in the left column top, not in either detail pane', () => {
-    expect(source).not.toContain('data-workbench-search')
-    expect((read('../components/workbench/SearchRow.tsx').match(/data-workbench-search/g) ?? []).length).toBe(1)
-    expect(source.indexOf('<SearchRow')).toBeGreaterThan(-1)
-    expect(source.indexOf('<SearchRow')).toBeLessThan(source.indexOf('data-partition-pane="todo"'))
-    expect(source.indexOf('<SearchRow')).toBeLessThan(source.indexOf('data-partition-detail="todo"'))
-    expect(source).not.toContain('bu.panel.searchAction')
+  it('header is one wrapping row of three segments', () => {
+    const header = source.slice(source.indexOf('data-workbench-header'), source.indexOf('{error &&'))
+    expect(header).toContain('flex-wrap')
+    expect(header).toContain('<WorkbenchFilters')
+    expect(header).toContain('<WorkbenchActions')
+    const filters = read('../components/workbench/WorkbenchFilters.tsx')
+    const actions = read('../components/workbench/WorkbenchActions.tsx')
+    expect(filters).toContain('max-sm:order-3')
+    expect(filters).toContain('max-sm:basis-full')
+    expect(actions).toContain('min-w-[136px]')
+    expect(actions).toContain('min-w-[64px] max-w-[240px] flex-1')
+  })
+
+  it('one search box in the header only', () => {
+    expect((source.match(/data-workbench-search/g) ?? []).length).toBe(0)
+    expect((read('../components/workbench/WorkbenchActions.tsx').match(/data-workbench-search/g) ?? []).length).toBe(1)
+    expect(exists('../components/workbench/SearchRow.tsx')).toBe(false)
+    expect(exists('../components/workbench/SearchRow.test.ts')).toBe(false)
+    expect(source).not.toContain('<SearchRow')
+    const todo = read('../components/workbench/TodoPartition.tsx')
+    for (const gone of ['data-todo-state-filter', 'data-todo-priority', 'data-todo-view', 'data-todo-new', '<ui.Dialog']) {
+      expect(todo, gone).not.toContain(gone)
+    }
+  })
+
+  it('narrow header wraps the filter row', () => {
+    const header = source.slice(source.indexOf('data-workbench-header'), source.indexOf('{error &&'))
+    expect(header).toContain('flex-wrap')
+    const filters = read('../components/workbench/WorkbenchFilters.tsx')
+    expect(filters).toContain('max-sm:order-3')
+    expect(filters).toContain('max-sm:basis-full')
+    expect(read('../components/workbench/WorkbenchActions.tsx')).toContain('min-w-[136px]')
   })
 
   it('one keyword state feeds both partitions', () => {
     expect(source).toContain('todoDep = JSON.stringify(todoQuery(state))')
     expect(source).toContain('state.keyword')
     expect((source.match(/data-workbench-search/g) ?? []).length).toBe(0)
-  })
-
-  it('placeholder follows the active partition', () => {
-    expect(source).toContain("state.partition === 'todo' ? t('bu.panel.todo.search') : t('bu.panel.search')")
-  })
-
-  it('start entry is passed only for the run partition', () => {
-    expect(source).toContain("canStart={state.partition === 'run' && Boolean(unit?.home)}")
-    expect(read('../components/workbench/TodoPartition.tsx')).not.toContain('data-bu-start')
   })
 
   it('empty states are text-only with no second start button', () => {
@@ -97,37 +122,47 @@ describe('workbench header and search placement', () => {
     expect(block).not.toContain('data-bu-start')
     expect(block).not.toContain('bu.panel.start')
   })
+
+  it('the unit-less notice sits at the top of the left column', () => {
+    expect(source).toContain('data-unit-none')
+    expect(source).toContain("t('bu.panel.unit.none')")
+    expect(source).toContain("units.length === 0 && state.partition !== 'cron'")
+  })
 })
 
 describe('workbench todo and run controls', () => {
-  it('clear calls clearAll from both filter rows', () => {
-    expect(source).toContain('data-run-clear')
-    expect(source).toContain('onClick={clearAll}')
+  it('clear calls the header clear from the shared filter area only', () => {
+    expect(source).not.toContain('data-run-clear')
+    expect(source).not.toContain('data-todo-clear')
     expect(source).toContain('onClear={clearAll}')
-    expect(read('../components/workbench/TodoPartition.tsx')).toContain('data-todo-clear')
-    expect(read('../components/workbench/TodoPartition.tsx')).toContain('onClear')
+    expect(source).toContain('clearCurrent(current, current.partition)')
+    const filters = read('../components/workbench/WorkbenchFilters.tsx')
+    expect(filters).toContain('data-workbench-clear')
+    expect(filters).toContain('onClick={onClear}')
   })
 
   it('onCreate resolves true on success so the dialog closes only then', () => {
     expect(source).toContain('const onCreate = async (input: Record<string, unknown>): Promise<boolean>')
     expect(source).toContain('return true')
     expect(source).toContain('return false')
-    expect(read('../components/workbench/TodoPartition.tsx')).toContain('if (await onCreate(input)) setCreating(false)')
+    expect(source).toContain('if (await onCreate(input)) setTodoCreating(false)')
   })
 
-  it('run list renders RunCard and keeps click selection', () => {
-    expect(source).toContain('<RunCard')
-    expect(source).toContain('setSelection(afterPick(run.id))')
+  it('run list has no filter row', () => {
+    expect(runListSource).not.toContain('data-run-filter')
+    expect(runListSource).not.toContain('data-run-clear')
+    expect(runListSource).toContain('<RunCard')
+    expect(runListSource).toContain('setSelection(afterPick(run.id))')
   })
 
-  it('run state filter uses the shared select with four unchanged options', () => {
-    expect(source).toContain('data-run-filter="state"')
-    expect(source).toContain('ariaLabel={t(\'bu.panel.filter.label\')}')
-    expect(source).toContain("{ value: 'running', label: t('bu.panel.filter.running') }")
-    expect(source).toContain("{ value: 'completed', label: t('bu.panel.filter.completed') }")
-    expect(source).toContain("{ value: 'cancelled', label: t('bu.panel.filter.cancelled') }")
-    expect(source).toContain("{ value: 'all', label: t('bu.panel.filter.all') }")
-    expect(source).not.toContain('<select')
+  it('onNew dispatches per partition', () => {
+    expect(source).toContain('setTodoCreating(true)')
+    expect(source).toContain('setStarting(true)')
+    expect(source).toContain('setCronCreating(true)')
+    expect(source).not.toContain('data-todo-new=""')
+    expect(source).not.toContain('data-cron-new')
+    expect(source).not.toContain('data-bu-start')
+    expect(source).toContain('data-todo-new-dialog')
   })
 
   it('titleByKey stores trimmed titles only', () => {
@@ -135,27 +170,18 @@ describe('workbench todo and run controls', () => {
     expect(source).not.toContain('task.title || task.id')
   })
 
-  it('stage strip sits below the scrollable task detail', () => {
-    expect(detailSource).toContain('flex min-h-0 flex-1 flex-col overflow-hidden')
-    expect(stripAt).toBeGreaterThan(-1)
-    expect(detailSource.slice(0, stripAt)).toContain('overflow-y-auto')
-    expect(detailSource).toContain('<StageStrip')
-    expect(detailSource).toContain('onPick={setPickedTask}')
+  it('run detail hands the stage and the task to the shared RunDetail', () => {
+    expect(source).toContain('<RunDetail')
+    expect(source).toContain('onPickTask={setPickedTask}')
+    expect(source).toContain('activeTask={activeTask}')
+    expect(source).toContain('current={current}')
+    const detail = read('../components/workbench/RunDetail.tsx')
+    expect(detail).toContain('<StageStrip')
+    expect(detail).toContain('onPick={onPickTask}')
   })
 
-  it('history runs keep the task table and have no stage strip', () => {
-    expect(historyBranch).toContain('data-run-history')
-    expect(historyBranch).toContain("t('bu.console.design.task')")
-    expect(historyBranch).not.toContain("t('bu.console.design.key')")
-    expect(historyBranch).toContain("t('bu.console.col.state')")
-    expect(historyBranch).toContain('data-history-task')
-    expect(historyBranch).not.toContain('StageStrip')
-    expect(historyBranch).not.toContain('TaskDetail')
-    expect(historyBranch).not.toContain('data-task-strip')
-  })
-
-  it('workbench passes variant workbench', () => {
-    expect(source).toContain('variant="workbench"')
+  it('workbench passes variant workbench from the detail', () => {
+    expect(read('../components/workbench/RunDetail.tsx')).toContain('variant="workbench"')
     const page = read('./page.tsx')
     const call = page.slice(page.indexOf('<TaskDetail'))
     expect(call.slice(0, call.indexOf('/>'))).not.toContain('variant')
@@ -164,8 +190,8 @@ describe('workbench todo and run controls', () => {
   it('workbench files contain no native select', () => {
     for (const rel of [
       '../plugin/panels.tsx',
-      '../components/workbench/UnitSelect.tsx',
-      '../components/workbench/SearchRow.tsx',
+      '../components/workbench/WorkbenchFilters.tsx',
+      '../components/workbench/WorkbenchActions.tsx',
       '../components/workbench/TodoPartition.tsx',
       '../components/todo/TodoForm.tsx',
       '../components/todo/TodoDetail.tsx',
@@ -201,12 +227,12 @@ describe('workbench cron partition wiring', () => {
     expect(source).toContain('cronStarted.current = false')
   })
 
-  it('the unit selector is disabled on the cron partition', () => {
-    expect(source).toContain("disabled={state.partition === 'cron'}")
-    const unit = read('../components/workbench/UnitSelect.tsx')
-    expect(unit).toContain('disabled?: boolean')
-    expect(unit).toContain('disabled={disabled}')
-    expect(unit).toContain('selected && !disabled')
+  it('cron detail gets the selected task', () => {
+    expect(source).toContain('const selectedCron = cronTasks.find((task) => task.id === cronSelected) ?? null')
+    expect(source).toContain('task={cronCreating ? null : selectedCron}')
+    const cron = read('../components/workbench/CronPartition.tsx')
+    expect(cron).not.toContain('onCreateNew')
+    expect(cron).not.toContain('data-cron-new')
   })
 
   it('create/update/delete/toggle go through the cron client and keep the server error message', () => {
@@ -217,37 +243,33 @@ describe('workbench cron partition wiring', () => {
     expect(source).toContain('cronApi.disable(cronSelected)')
     expect(source).toContain('setCronError(cronErrorMessage(err, t))')
     expect(source).toContain("t('bu.cron.deleteConfirm')")
+    expect(source).toContain('reloadCron(res.task.id)')
   })
-})
 
-describe('run detail header leads with the workflow name', () => {
-  it('shows the name first and the instance id as a small second line', () => {
-    const header = detailSource.slice(0, detailSource.indexOf('data-run-history'))
-    expect(header).toContain('runFlowLabel(selected)')
-    expect(header).toContain('<span className="text-sm font-medium">{runFlowLabel(selected)}</span>')
-    expect(header).toContain('<span className="font-mono text-xs text-muted-foreground">{selected.id}</span>')
-    expect(header.indexOf('runFlowLabel(selected)')).toBeLessThan(header.indexOf('{selected.id}'))
-    expect(header).toContain('data-run-last-activity')
-    expect(header).toContain('{selected.done ?? 0}/{selected.total ?? 0}')
+  it('manage still opens the backlog page', () => {
+    expect(source).toContain('/business/todos?org_id=')
+    const actions = read('../components/workbench/WorkbenchActions.tsx')
+    expect(actions).toContain('data-manage')
+    expect(actions).toContain("aria-label={t('bu.panel.manage')}")
   })
-})
 
-describe('history task table leads with the task name', () => {
-  it('shows the task name on top and its key below, with no key header', () => {
-    expect(historyBranch).not.toContain("t('bu.console.design.key')")
-    expect(historyBranch).toContain("t('bu.console.design.task')")
-    expect(historyBranch).toContain('<div className="text-sm">{titleByKey.get(task.key) || task.key}</div>')
-    expect(historyBranch).toContain('<div className="font-mono text-xs text-muted-foreground">{task.key}</div>')
-    expect(historyBranch.indexOf('titleByKey.get(task.key)')).toBeLessThan(historyBranch.indexOf('{task.key}</div>'))
-    expect(historyBranch).toContain('data-history-task={task.key}')
+  it('start dialog and todo create action still wired', () => {
+    expect(source).toContain('<StartRunDialog')
+    expect(source).toContain('onStarted')
+    expect(source).toContain('todoApi.create(')
+    const filters = read('../components/workbench/WorkbenchFilters.tsx')
+    expect(filters).toContain('onTodo({ state:')
+    expect(filters).toContain('onTodo({ priority:')
   })
 })
 
 describe('stalled badge and last activity wiring', () => {
   it('labels stalled task chips/rows with the stalled state key and shows last activity when present', () => {
-    expect(source).toContain('taskStateLabel(task.state, task.stalled)')
-    expect(source).toContain('data-run-last-activity')
-    expect(source).toContain("t('bu.task.lastActivity')")
+    const detail = read('../components/workbench/RunDetail.tsx')
+    const list = read('../components/workbench/RunTaskList.tsx')
+    expect(list).toContain('taskStateLabel(task.state, task.stalled)')
+    expect(detail).toContain('data-run-last-activity')
+    expect(detail).toContain("t('bu.task.lastActivity')")
     expect(source).not.toContain('bu.taskState.${task.state}')
   })
 })

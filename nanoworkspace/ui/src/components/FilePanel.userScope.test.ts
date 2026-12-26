@@ -66,6 +66,15 @@ describe('user-scoped file browser wiring', () => {
     expect(count(filePanelSource, "isProtectedEntry(scope, path ?? '', selected)")).toBeGreaterThanOrEqual(6)
   })
 
+  it('recomputes the agent-home shortcut target on both the initial and the switch branch', () => {
+    // AC-13 / B-1: memory winning the path (or the same home) must not leave the
+    // shortcut disabled — the target is assigned in both branches, not only when
+    // the path itself moved.
+    expect(filePanelSource).toContain('setAgentHomePath(defaultPath)')
+    expect(filePanelSource).toContain('setAgentHomePath(home)')
+    expect(count(filePanelSource, 'setAgentHomePath(')).toBeGreaterThanOrEqual(3)
+  })
+
   it('threads the root through the dialog and the content hook', () => {
     expect(dialogSource).toContain('root?: FileRoot')
     expect(dialogSource).toContain('useFileContent(agentId, path, fileType, reloadKey, root)')

@@ -111,7 +111,7 @@ describe('cold start (B-1 order)', () => {
     expect(next).toBe('agents/a')
   })
 
-  it('remembers the user home over the agent home, and still learns the agent home', async () => {
+  it('remembered the user home wins over the agent home', async () => {
     const next = await resolveUserBrowsePath({
       kind: 'initial',
       remembered: '',
@@ -119,9 +119,9 @@ describe('cold start (B-1 order)', () => {
       readable: readable(['', 'agents/a']),
     })
     expect(next).toBe('')
-    // The agent home is fetched independently of the outcome so the shortcut
-    // is enabled even when memory wins.
-    expect('agents/a').not.toBeNull()
+    // The agent-home shortcut target is component state, not a pure-function
+    // answer: FilePanel.userScope.test.ts pins that both the initial and the
+    // switch branch still assign it when memory wins (AC-13).
   })
 
   it('a selection after a confirmed empty state is a switch (never pinned to none)', () => {

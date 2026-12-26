@@ -14,6 +14,7 @@ import {
   nextSelection,
   pickCurrent,
   runBadge,
+  runCardSubline,
   taskTone,
 } from './panelTasks'
 
@@ -183,5 +184,33 @@ describe('run selection', () => {
   it('settles an unchanged page without a new object', () => {
     const once = afterPage(emptySelection, ['a'])
     expect(afterPage(once, ['a'])).toBe(once)
+  })
+})
+
+describe('runCardSubline', () => {
+  const t = (key: string) =>
+    ({
+      'bu.panel.card.completed': '已完成',
+      'bu.panel.state.cancelled': '已叫停',
+      'bu.panel.noTask': '暂无任务',
+    })[key] ?? key
+
+  it('runCardSubline shows the current stage for a running run', () => {
+    expect(runCardSubline({ state: 'running', task: 'P2 技术评审' }, t)).toBe('P2 技术评审')
+    expect(runCardSubline({ state: 'running', task: '—', reason: '在等：评审' }, t)).toBe('在等：评审')
+    expect(runCardSubline({ state: 'running', task: '  ', reason: '' }, t)).toBe('暂无任务')
+    expect(runCardSubline({ state: 'running' }, t)).toBe('暂无任务')
+  })
+
+  it('runCardSubline gives a readable end phrase for history', () => {
+    const completed = runCardSubline({ state: 'completed', task: '—' }, t)
+    const cancelled = runCardSubline({ state: 'cancelled', task: '—' }, t)
+    expect(completed).toBe(t('bu.panel.card.completed'))
+    expect(cancelled).toBe(t('bu.panel.state.cancelled'))
+    expect(completed).not.toBe('—')
+    expect(cancelled).not.toBe('—')
+    expect(completed.length).toBeGreaterThan(0)
+    expect(cancelled.length).toBeGreaterThan(0)
+    expect(completed).not.toBe(cancelled)
   })
 })

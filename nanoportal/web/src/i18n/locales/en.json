@@ -1709,6 +1709,9 @@
         "entry": "{{name}} ({{count}})",
         "cron": "Scheduled"
       },
+      "card": {
+        "completed": "Completed"
+      },
       "unit": {
         "label": "Business unit",
         "none": "No unit to open yet"
@@ -1718,6 +1721,23 @@
       "todo": {
         "search": "Search backlog",
         "new": "New todo"
+      },
+      "cron": {
+        "search": "Search scheduled tasks"
+      },
+      "run": {
+        "search": "Search runs",
+        "field": {
+          "started": "Started",
+          "ended": "Ended",
+          "currentTask": "Current task",
+          "lastActivity": "Last activity"
+        },
+        "section": {
+          "tasks": "Tasks"
+        },
+        "pickTask": "Pick a task above to see its detail",
+        "endedAt": "Ended {{at}}"
       },
       "sort": {
         "label": "Sort"
@@ -2566,6 +2586,10 @@
         "mode": "Run mode is invalid",
         "load": "Load failed: {{message}}",
         "save": "Save failed: {{message}}"
+      },
+      "group": {
+        "label": "{{name}}, {{count}} tasks",
+        "unknown": "Unknown agent"
       }
     }
   }

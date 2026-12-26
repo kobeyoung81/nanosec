@@ -120,6 +120,9 @@ func safePath(workspace, path string) (string, error) {
 const (
 	defaultReadWindowLines = 2000
 	defaultReadWindowBytes = 64 << 10
+	// maxReadImageBytes bounds the picture handed to the model as an image
+	// reference (the same 8 MB the vision inliner enforces per image).
+	maxReadImageBytes = 8 << 20
 	// countLinesMaxSize bounds the streaming line count: beyond this the read
 	// reports the byte size only and lets the caller page by offset.
 	countLinesMaxSize = 16 << 20
@@ -164,8 +167,8 @@ func (t *ReadFileTool) Description() string {
 	return `Read a text file. At most one window is returned per call (default 2000 lines and a 64 KiB body), ` +
 		`followed by a footer naming the line range and the offset that continues it — read a large file in pages ` +
 		`instead of asking for all of it. A window that can be continued is not a truncation. ` +
-		`Binary content (images, archives, databases, UTF-16 without a BOM) is ` +
-		`refused with a report; a UTF-16/32 file with a BOM is decoded.`
+		`Picture files (PNG, JPEG, WebP, GIF, up to 8 MB) are returned as pictures you can see; ` +
+		`other binary content is refused with a report; a UTF-16/32 file with a BOM is decoded.`
 }
 func (t *ReadFileTool) Parameters() provider.ParameterSchema {
 	return provider.ParameterSchema{
@@ -179,27 +182,39 @@ func (t *ReadFileTool) Parameters() provider.ParameterSchema {
 	}
 }
 func (t *ReadFileTool) Execute(ctx context.Context, params map[string]any) (string, error) {
+	text, _, err := t.read(ctx, params, false)
+	return text, err
+}
+
+// ExecuteImages is the picture-carrying path used by the session loop: a
+// supported image file comes back as text plus one ImageRef (the row keeps it
+// on Images); text files and non-image binaries behave exactly as Execute.
+func (t *ReadFileTool) ExecuteImages(ctx context.Context, params map[string]any) (string, []provider.ImageRef, error) {
+	return t.read(ctx, params, true)
+}
+
+func (t *ReadFileTool) read(ctx context.Context, params map[string]any, images bool) (string, []provider.ImageRef, error) {
 	path, ok := params["path"].(string)
 	if !ok {
-		return "", fmt.Errorf("missing path")
+		return "", nil, fmt.Errorf("missing path")
 	}
 
 	safe, err := safePathIn(t.Workspace, t.SharedWorkspace, path)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 
 	f, err := os.Open(safe)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	defer f.Close()
 	info, err := f.Stat()
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	if info.IsDir() {
-		return "", fmt.Errorf("%s is a directory — use the list tool", path)
+		return "", nil, fmt.Errorf("%s is a directory — use the list tool", path)
 	}
 
 	capBytes := t.MaxBytes
@@ -224,20 +239,82 @@ func (t *ReadFileTool) Execute(ctx context.Context, params map[string]any) (stri
 	kind := sniffHead(f, info.Size())
 
 	if kind.Encoding != "" && kind.Encoding != "utf-8" {
-		return readEncodedFile(safe, path, info.Size(), kind, offset, limit, capBytes)
+		text, err := readEncodedFile(safe, path, info.Size(), kind, offset, limit, capBytes)
+		return text, nil, err
 	}
 	if kind.Binary {
-		return binaryReport(path, info.Size(), kind), nil
+		if isReadableImageMIME(kind.Sniffed) {
+			if info.Size() > maxReadImageBytes {
+				return imageReadText(path, info.Size(), kind, "over the 8 MB viewing limit, not shown."), nil, nil
+			}
+			if images {
+				ref := provider.ImageRef{Path: t.relativeToRoot(safe, path), MimeType: kind.Sniffed, Bytes: int(info.Size())}
+				return imageReadText(path, info.Size(), kind, "attached for viewing."), []provider.ImageRef{ref}, nil
+			}
+			return imageReadText(path, info.Size(), kind, "text-only path, the picture is not shown."), nil, nil
+		}
+		return binaryReport(path, info.Size(), kind), nil, nil
 	}
 
 	if _, err := f.Seek(0, io.SeekStart); err != nil {
-		return "", err
+		return "", nil, err
 	}
 	window, err := readLinesWindow(f, info.Size() <= countLinesMaxSize, offset, limit, capBytes)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
-	return windowResult(path, info.Size(), kind, window), nil
+	return windowResult(path, info.Size(), kind, window), nil, nil
+}
+
+// isReadableImageMIME lists the picture types the read tool hands to the
+// model; every other binary is still refused with a report.
+func isReadableImageMIME(mime string) bool {
+	switch mime {
+	case "image/png", "image/jpeg", "image/webp", "image/gif":
+		return true
+	}
+	return false
+}
+
+// imageReadText is the one-line report for a picture file: what it is, the
+// size, and what became of it this call. A mismatched extension is still named.
+func imageReadText(path string, size int64, kind contentKind, verdict string) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s: image (%s, %d bytes) — %s", path, kind.Sniffed, size, verdict)
+	if note := mismatchNote(path, kind); note != "" {
+		fmt.Fprintf(&b, " Note: %s.", note)
+	}
+	return b.String()
+}
+
+// relativeToRoot names the file relative to the workspace root it was found
+// in, the shape resolveImagePath accepts on the next turn. The original path
+// is the fallback when no root matches.
+func (t *ReadFileTool) relativeToRoot(safe, original string) string {
+	canonSafe, err := canonical(safe)
+	if err != nil {
+		return filepath.ToSlash(original)
+	}
+	for _, root := range []string{t.Workspace, t.SharedWorkspace} {
+		if root == "" {
+			continue
+		}
+		if strings.HasPrefix(root, "~/") {
+			if home, herr := os.UserHomeDir(); herr == nil {
+				root = filepath.Join(home, root[2:])
+			}
+		}
+		canonRoot, err := canonical(root)
+		if err != nil {
+			continue
+		}
+		if within(canonSafe, canonRoot) {
+			if rel, rerr := filepath.Rel(canonRoot, canonSafe); rerr == nil {
+				return filepath.ToSlash(rel)
+			}
+		}
+	}
+	return filepath.ToSlash(original)
 }
 
 // WriteFileTool writes content to a file.

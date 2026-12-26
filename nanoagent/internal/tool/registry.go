@@ -80,23 +80,46 @@ func (r *Registry) Unregister(name string) {
 	delete(r.tools, name)
 }
 
-// Execute parses the JSON arguments and executes the tool.
-func (r *Registry) Execute(ctx context.Context, name string, argumentsJSON string) (string, error) {
+// resolve fetches the tool and parses its JSON arguments.
+func (r *Registry) resolve(name string, argumentsJSON string) (Tool, map[string]any, error) {
 	t, ok := r.Get(name)
 	if !ok {
-		return "", fmt.Errorf("tool not found: %s", name)
+		return nil, nil, fmt.Errorf("tool not found: %s", name)
 	}
 
 	var params map[string]any
 	if argumentsJSON != "" {
 		if err := json.Unmarshal([]byte(argumentsJSON), &params); err != nil {
-			return "", fmt.Errorf("unmarshal arguments: %w", err)
+			return nil, nil, fmt.Errorf("unmarshal arguments: %w", err)
 		}
 	} else {
 		params = make(map[string]any)
 	}
+	return t, params, nil
+}
 
+// Execute parses the JSON arguments and executes the tool.
+func (r *Registry) Execute(ctx context.Context, name string, argumentsJSON string) (string, error) {
+	t, params, err := r.resolve(name, argumentsJSON)
+	if err != nil {
+		return "", err
+	}
 	return t.Execute(ctx, params)
+}
+
+// ExecuteImages is Execute for a channel that can carry pictures: a tool that
+// implements ImageTool returns image references alongside its text, and every
+// other tool falls back to Execute with no images.
+func (r *Registry) ExecuteImages(ctx context.Context, name string, argumentsJSON string) (string, []provider.ImageRef, error) {
+	t, params, err := r.resolve(name, argumentsJSON)
+	if err != nil {
+		return "", nil, err
+	}
+	if it, ok := t.(ImageTool); ok {
+		return it.ExecuteImages(ctx, params)
+	}
+	text, err := t.Execute(ctx, params)
+	return text, nil, err
 }
 
 // ContextualTool is implemented by tools that need to know the current

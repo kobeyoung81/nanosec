@@ -37,7 +37,7 @@ func toolNames(defs []provider.ToolDef) map[string]bool {
 func (a *Agent) callLLM(ctx context.Context, req provider.ChatRequest, msg *nanoprotocol.InboundMessage, messageID string) (*provider.ChatResponse, error) {
 	// Inline any image attachments for the duration of this call. The session
 	// row keeps only the path references.
-	req.Messages = a.expandImages(req.Messages)
+	req.Messages = a.expandMedia(req.Messages)
 	delays := []time.Duration{time.Second, 3 * time.Second}
 	for attempt := 0; ; attempt++ {
 		resp, err := a.chatStreamTurn(ctx, req, msg, messageID)
@@ -342,28 +342,11 @@ func (a *Agent) processMessage(ctx context.Context, msg *nanoprotocol.InboundMes
 	}
 	a.noteSessionAgent(sess, spec)
 
-	// 2. Add user message to session. Image attachments become lightweight
-	// ImageRefs (expanded to inline data URLs only at request time); if the
-	// message has no text, a description is built so the content is non-empty.
-	content := msg.Content
-	var images []provider.ImageRef
-	if len(msg.Media) > 0 {
-		notes := make([]string, 0, len(msg.Media))
-		for _, item := range msg.Media {
-			if ref, ok := imageRefFromMedia(item); ok {
-				images = append(images, ref)
-			}
-			notes = append(notes, mediaNote(item))
-		}
-		if content == "" {
-			content = strings.Join(notes, "\n")
-		}
-	}
-	sess.AddMessage(provider.Message{
-		Role:    "user",
-		Content: content,
-		Images:  images,
-	})
+	// 2. Add user message to session. Local attachments carry their media
+	// references on the row (the request-time notes are derived by expandMedia);
+	// images also become lightweight ImageRefs for vision inlining. Other
+	// channels keep the old content-only shape.
+	sess.AddMessage(userMessageForTurn(msg.Content, msg.Media))
 
 	// Persist the session as soon as the user message is recorded so the row
 	// exists (and the conversation is durable/retrievable) during the whole
@@ -540,6 +523,7 @@ func (a *Agent) processMessage(ctx context.Context, msg *nanoprotocol.InboundMes
 			// Defense in depth: enforce the active definition's permissions even
 			// if a denied tool slipped past the definition filter.
 			var result string
+			var images []provider.ImageRef
 			perm := permissionFor(tc.Name, spec.Permissions)
 			switch {
 			case perm == nanoprotocol.PermissionDeny:
@@ -575,7 +559,7 @@ func (a *Agent) processMessage(ctx context.Context, msg *nanoprotocol.InboundMes
 					}
 				}
 				var execErr error
-				result, execErr = a.tools.Execute(execCtx, tc.Name, tc.Arguments)
+				result, images, execErr = a.tools.ExecuteImages(execCtx, tc.Name, tc.Arguments)
 				if execErr != nil {
 					slog.Error("tool execution failed", "tool", tc.Name, "error", execErr)
 					result = toolResultForError(result, execErr)
@@ -617,6 +601,7 @@ func (a *Agent) processMessage(ctx context.Context, msg *nanoprotocol.InboundMes
 				Role:       "tool",
 				ToolCallID: tc.ID,
 				Content:    result,
+				Images:     images,
 			})
 			return result, nil
 		},

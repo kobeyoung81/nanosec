@@ -195,7 +195,11 @@ func titleInputs(sess *session.Session, limit int) []string {
 	for _, m := range msgs {
 		switch m.Role {
 		case "user":
-			parts = append(parts, "User: "+m.Content)
+			text := m.Content
+			if strings.TrimSpace(text) == "" && len(m.Media) > 0 {
+				text = mediaFilename(m.Media)
+			}
+			parts = append(parts, "User: "+text)
 		case "assistant":
 			if m.Content != "" {
 				parts = append(parts, "Assistant: "+m.Content)
@@ -213,6 +217,9 @@ func provisionalTitle(sess *session.Session) string {
 			continue
 		}
 		t := strings.TrimSpace(m.Content)
+		if t == "" {
+			t = strings.TrimSpace(mediaFilename(m.Media))
+		}
 		if t == "" {
 			continue
 		}

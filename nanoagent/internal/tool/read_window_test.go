@@ -103,29 +103,45 @@ func TestRead_SmallFileIsUnchanged(t *testing.T) {
 	}
 }
 
-// TestRead_BinaryIsRefusedNotDumped pins the type check: binary content never
-// becomes model context, and an extension that disagrees with the content is
-// reported.
+// TestRead_BinaryIsRefusedNotDumped pins the type check: a non-picture binary
+// never becomes model context, an image goes down the picture path (text-only
+// on Execute, an ImageRef on ExecuteImages — see read_image_test.go), and an
+// extension that disagrees with the content is reported.
 func TestRead_BinaryIsRefusedNotDumped(t *testing.T) {
 	dir := t.TempDir()
 	png := append([]byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a}, []byte(strings.Repeat("\x00\x01\x02\x03", 400))...)
 	writeFixture(t, dir, "image.png", png)
 	writeFixture(t, dir, "notes.md", png)
+	zip := append([]byte{'P', 'K', 0x03, 0x04}, []byte(strings.Repeat("\x00\x01\x02\x03", 400))...)
+	writeFixture(t, dir, "archive.zip", zip)
 
+	// The text-only channel names the picture but does not claim it is shown.
 	real := readFile(t, dir, "image.png", nil)
-	if !strings.Contains(real, "not read —") || !strings.Contains(real, "image/png") {
-		t.Errorf("expected a content-type report, got: %q", real)
+	if !strings.Contains(real, "text-only path") || !strings.Contains(real, "image/png") {
+		t.Errorf("expected a text-only picture report, got: %q", real)
+	}
+	if strings.Contains(real, "attached for viewing") {
+		t.Errorf("the text-only path must not say the picture is attached: %q", real)
 	}
 	if strings.Contains(real, "\x00") {
-		t.Error("the refusal must not carry the file's bytes")
+		t.Error("the report must not carry the file's bytes")
 	}
 
 	mismatch := readFile(t, dir, "notes.md", nil)
-	if !strings.Contains(mismatch, "not read —") {
-		t.Fatalf("a binary body behind .md must be refused, got: %q", mismatch)
+	if !strings.Contains(mismatch, "text-only path") {
+		t.Fatalf("a picture behind .md uses the picture path, got: %q", mismatch)
 	}
 	if !strings.Contains(mismatch, "extension .md says text") {
 		t.Errorf("expected a mismatch note, got: %q", mismatch)
+	}
+
+	// A non-picture binary is still refused with the structured report.
+	refused := readFile(t, dir, "archive.zip", nil)
+	if !strings.Contains(refused, "not read —") {
+		t.Fatalf("a zip must stay refused, got: %q", refused)
+	}
+	if strings.Contains(refused, "\x00") {
+		t.Error("the refusal must not carry the file's bytes")
 	}
 
 	// Text behind a binary-looking extension is returned, with a note.

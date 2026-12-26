@@ -29,6 +29,7 @@ import { formatToolArgs } from '../../lib/toolDisplay'
 import type { AvatarRef } from '../../lib/avatar'
 import { IdentityAvatar } from '../avatar'
 import type { AgentMessage } from '../../hooks/useAgent'
+import { MessageMedia } from './MessageMedia'
 
 const Markdown = lazy(() => import('../ui/markdown'))
 
@@ -50,6 +51,7 @@ export const MessageGroup = memo(function MessageGroup({
   authorName,
   variant = 'chat',
   authorOf,
+  agentId,
 }: {
   group: { key: string; run?: AgentMessage[]; message?: AgentMessage }
   onRetry: () => void
@@ -58,6 +60,8 @@ export const MessageGroup = memo(function MessageGroup({
   variant?: 'chat' | 'channel'
   /** Who signed one row: the channel renderer supplies it per message. */
   authorOf?: (message: AgentMessage) => ChannelAuthor | undefined
+  /** The agent whose workspace holds the message media (chat only). */
+  agentId?: string | null
 }) {
   if (group.run) {
     return (
@@ -79,6 +83,7 @@ export const MessageGroup = memo(function MessageGroup({
         authorName={authorName}
         variant={variant}
         author={authorOf?.(group.message as AgentMessage)}
+        agentId={agentId}
       />
     </>
   )
@@ -281,6 +286,7 @@ const MessageBubble = memo(function MessageBubble({
   authorName,
   variant = 'chat',
   author,
+  agentId,
 }: {
   message: AgentMessage
   onRetry: () => void
@@ -288,6 +294,8 @@ const MessageBubble = memo(function MessageBubble({
   authorName?: string
   variant?: 'chat' | 'channel'
   author?: ChannelAuthor
+  /** The agent whose workspace holds the message media (chat only). */
+  agentId?: string | null
 }) {
   const isUser = message.role === 'user'
   if (isUser) {
@@ -316,6 +324,7 @@ const MessageBubble = memo(function MessageBubble({
               <Markdown>{message.content}</Markdown>
             </Suspense>
           ) : null}
+          <MessageMedia agentId={agentId} media={message.media} variant={variant} />
         </div>
       </div>
     )

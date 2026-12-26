@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react'
-import { AlertTriangle, ArrowDown, Bot, Brain, Brush, Command, Cpu, FolderOpen, FolderPlus, GitBranch, Hash, HelpCircle, Inbox as ImagePlus, Lightbulb, Loader2, MessageSquare, MessageSquarePlus, MessagesSquare, Mic, Minimize2, Paperclip, Plus, RefreshCw, Send, Settings, Sparkles, Square, SquareTerminal, X, XCircle, Zap } from 'lucide-react'
+import { AlertTriangle, ArrowDown, Bot, Brain, Brush, Command, Cpu, Film, FolderOpen, FolderPlus, GitBranch, Hash, HelpCircle, Lightbulb, Loader2, MessageSquare, MessageSquarePlus, MessagesSquare, Mic, Minimize2, Paperclip, Plus, RefreshCw, Send, Settings, Sparkles, Square, SquareTerminal, X, XCircle, Zap } from 'lucide-react'
 import { Navigate, useNavigate, useSearchParams } from '../router'
 import { toast } from '../lib/toast'
 import { useTranslation } from 'react-i18next'
@@ -64,7 +64,9 @@ import { useAutoGrowTextarea } from '../hooks/useAutoGrowTextarea'
 import { useIsLaidOut } from '../hooks/useIsLaidOut'
 import { useDocumentVisible } from '../hooks/useDocumentVisible'
 import { useComposerFit } from '../hooks/composerFit'
-import { trailingAction } from '../composer/trailingAction'
+import { composerButtons } from '../composer/composerButtons'
+import { attachmentKind, FILE_ACCEPT, isImageMedia, validateAttachment } from '../lib/attachments'
+import { useWorkspaceMediaUrl } from '../lib/mediaUrl'
 import { elementOnScreen, matchesShortcut, resolveShortcut, shortcutLabel, isMacPlatform } from '../lib/shortcut'
 import { getShortcutOverride, subscribeShortcutOverride } from '../lib/voiceShortcut'
 import { MicSettingsPanel } from '../components/composer/MicSettingsPanel'
@@ -211,9 +213,6 @@ function useMediaQuery(query: string): boolean {
 const SESSION_PAGE_SIZE = 25
 // Bucket writes are coalesced before they reach localStorage.
 const LIST_PERSIST_DEBOUNCE_MS = 400
-// MAX_IMAGE_BYTES bounds a composer image attachment; the agent inlines at most
-// this much per image for vision.
-const MAX_IMAGE_BYTES = 8 * 1024 * 1024
 
 // sanitizeFilename keeps an uploaded file name filesystem-safe for its
 // workspace path.
@@ -3086,7 +3085,7 @@ function AgentWindow({
                 computeItemKey={(_, group) => group.key}
                 itemContent={(_, group) => (
                   <div className="px-4 pb-4">
-                    <MessageGroup group={group} onRetry={handleRetry} />
+                    <MessageGroup group={group} onRetry={handleRetry} agentId={agentId} />
                   </div>
                 )}
                 components={components}
@@ -3462,7 +3461,6 @@ const TOOLBAR_TRAILING_TIER_CLASS = ['gap-1', 'gap-0.5', 'gap-0.5', 'gap-0.5']
 // The tiers at which a trigger gives up its label (icons only, with the same text
 // kept as the accessible name and the tooltip).
 const INSTRUCTIONS_ICON_ONLY_TIER = 2
-const MODE_ICON_ONLY_TIER = 3
 
 function Composer({
   connected,
@@ -3498,7 +3496,7 @@ function Composer({
   // trailing controls sit inside the composer's border (see hooks/composerFit.ts).
   // The language belongs in the key because English labels are much wider than
   // the Chinese ones at the same pane width.
-  const { ref: toolbarRef, tier } = useComposerFit<HTMLDivElement>(`${i18n.language}|${agentId ? 1 : 0}`)
+  const { ref: toolbarRef, tier } = useComposerFit<HTMLDivElement>(`${i18n.language}|${agentId ? 1 : 0}|${mode}`)
   // The field's own height cap. The whole composer keeps the footprint it had
   // (200px): the toolbar band below the field takes the other 48px, so the field
   // may grow to 152px and the field+toolbar pair stops at 200px.
@@ -3709,26 +3707,29 @@ function Composer({
     stop()
   }, [stop])
 
-  const trailing = trailingAction({
+  const { mic, micEnabled, action, sendEnabled } = composerButtons({
     working,
     voice: voicePhase,
     voiceAvailable,
     hasDraft: !!draft.trim(),
     hasAttachments: attachments.length > 0,
+    canSend,
+    uploading,
   })
+  const hasContent = !!draft.trim() || attachments.length > 0
 
   const placeholder =
     voiceActive
     ? t('composer.voice.listening')
     : connected
-      ? trailing === 'mic'
+      ? mic === 'idle' && micEnabled && !hasContent
         ? t('agent.typeMessageWithVoice')
         : t('agent.typeMessage')
       : reconnecting
         ? t('agent.reconnectingPlaceholder')
         : t('agent.connectingPlaceholder')
 
-  // addFiles uploads image attachments into the agent workspace and records
+  // addFiles uploads attachments into the agent workspace and records
   // references to send with the message. Only references travel over the
   // WebSocket; the bytes are read by the agent at request time.
   const addFiles = useCallback(
@@ -3736,16 +3737,23 @@ function Composer({
       if (!agentId) {
         return
       }
-      const images = Array.from(files).filter((f) => f.type.startsWith('image/'))
-      if (images.length === 0) {
+      const accepted = Array.from(files)
+        .map((file) => ({ file, kind: attachmentKind(file) }))
+        .filter((entry): entry is { file: File; kind: 'image' | 'video' } => entry.kind !== null)
+      if (accepted.length === 0) {
         return
       }
       setUploading(true)
       try {
         const uploaded: ChatMediaItem[] = []
-        for (const file of images) {
-          if (file.size > MAX_IMAGE_BYTES) {
+        for (const { file, kind } of accepted) {
+          const verdict = validateAttachment(file, kind)
+          if (verdict === 'image-too-large') {
             toast.error(t('composer.imageTooLarge', { name: file.name }))
+            continue
+          }
+          if (verdict === 'video-too-large') {
+            toast.error(t('composer.videoTooLarge', { name: file.name }))
             continue
           }
           const path = `uploads/${Date.now()}-${sanitizeFilename(file.name)}`
@@ -3842,21 +3850,12 @@ function Composer({
         {attachments.length > 0 ? (
           <div className="relative z-10 mb-1 flex flex-wrap gap-1">
             {attachments.map((item, index) => (
-              <span
+              <AttachmentItem
                 key={`${item.url}-${index}`}
-                className="inline-flex items-center gap-1 rounded-full border bg-muted/60 px-2 py-0.5 text-xs"
-              >
-                <ImagePlus className="size-3" />
-                <span className="max-w-[160px] truncate">{item.filename}</span>
-                <button
-                  type="button"
-                  onClick={() => removeAttachment(index)}
-                  aria-label={t('composer.removeAttachment')}
-                  className="text-muted-foreground hover:text-foreground"
-                >
-                  <XCircle className="size-3" />
-                </button>
-              </span>
+                item={item}
+                agentId={agentId}
+                onRemove={() => removeAttachment(index)}
+              />
             ))}
           </div>
         ) : null}
@@ -3935,35 +3934,31 @@ function Composer({
               type="button"
               onClick={() => onModeChange('build')}
               aria-pressed={mode === 'build'}
-              aria-label={tier >= MODE_ICON_ONLY_TIER ? t('mode.build') : undefined}
-              title={tier >= MODE_ICON_ONLY_TIER ? t('mode.build') : undefined}
+              aria-label={t('mode.build')}
+              title={t('mode.build')}
               className={cn(
                 'flex h-8 items-center rounded-full text-xs font-medium transition-colors',
                 MODE_BUTTON_TIER_CLASS[tier],
-                mode === 'build'
-                  ? 'bg-primary/10 text-primary shadow-sm'
-                  : 'text-muted-foreground hover:text-foreground',
+                mode === 'build' ? 'bg-primary/10 text-primary shadow-sm' : 'text-primary',
               )}
             >
-              <Zap className={MODE_ICON_TIER_CLASS[tier]} />
-              {tier >= MODE_ICON_ONLY_TIER ? null : t('mode.build')}
+              <Zap className={cn(MODE_ICON_TIER_CLASS[tier], 'text-primary')} />
+              {mode === 'build' ? <span>{t('mode.build')}</span> : null}
             </button>
             <button
               type="button"
               onClick={() => onModeChange('plan')}
               aria-pressed={mode === 'plan'}
-              aria-label={tier >= MODE_ICON_ONLY_TIER ? t('mode.plan') : undefined}
-              title={tier >= MODE_ICON_ONLY_TIER ? t('mode.plan') : undefined}
+              aria-label={t('mode.plan')}
+              title={t('mode.plan')}
               className={cn(
                 'flex h-8 items-center rounded-full text-xs font-medium transition-colors',
                 MODE_BUTTON_TIER_CLASS[tier],
-                mode === 'plan'
-                  ? 'bg-warning/15 text-warning-foreground shadow-sm'
-                  : 'text-muted-foreground hover:text-foreground',
+                mode === 'plan' ? 'bg-warning/15 text-warning-foreground shadow-sm' : 'text-warning-foreground',
               )}
             >
-              <Lightbulb className={MODE_ICON_TIER_CLASS[tier]} />
-              {tier >= MODE_ICON_ONLY_TIER ? null : t('mode.plan')}
+              <Lightbulb className={cn(MODE_ICON_TIER_CLASS[tier], 'text-warning-foreground')} />
+              {mode === 'plan' ? <span>{t('mode.plan')}</span> : null}
             </button>
           </div>
           ) : null}
@@ -4003,7 +3998,7 @@ function Composer({
             <input
               ref={fileInputRef}
               type="file"
-              accept="image/*"
+              accept={FILE_ACCEPT}
               multiple
               className="hidden"
               onChange={(event) => {
@@ -4028,41 +4023,96 @@ function Composer({
             <span className={cn(voiceActive && 'hidden')}>
               <ComposerSettingsMenu agent={selected} agentId={agentId} />
             </span>
-            {trailing === 'mic' || trailing === 'mic-active' ? (
-              <MicButton
-                active={trailing === 'mic-active'}
-                disabled={!canSend}
-                label={
-                  trailing === 'mic-active'
-                    ? t('composer.voice.tapToStop')
-                    : shortcutKeyLabel
-                      ? t('composer.voice.tapToTalkWithKey', { key: shortcutKeyLabel })
-                      : t('composer.voice.tapToTalk')
-                }
-                onClick={onMicClick}
-              />
-            ) : trailing === 'stop-turn' ? (
-              <StopButton onStop={stopTurn} />
-            ) : trailing === 'spinner' ? (
-              <Button
-                type="button"
-                size="icon"
-                variant="default"
-                disabled
-                aria-label={voicePhase === 'polishing' ? t('composer.voice.polishing') : t('composer.voice.transcribing')}
-                title={voicePhase === 'polishing' ? t('composer.voice.polishing') : t('composer.voice.transcribing')}
-                className="shrink-0 rounded-full"
-              >
-                <Loader2 className="size-4 animate-spin" />
-              </Button>
-            ) : (
-              <SendButton canSend={canSend && !uploading} hasContent={!!draft.trim() || attachments.length > 0} />
-            )}
+            {mic !== 'hidden' ? (
+              mic === 'idle' || mic === 'active' ? (
+                <MicButton
+                  active={mic === 'active'}
+                  disabled={!micEnabled}
+                  label={
+                    mic === 'active'
+                      ? t('composer.voice.tapToStop')
+                      : shortcutKeyLabel
+                        ? t('composer.voice.tapToTalkWithKey', { key: shortcutKeyLabel })
+                        : t('composer.voice.tapToTalk')
+                  }
+                  onClick={onMicClick}
+                />
+              ) : (
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="default"
+                  disabled
+                  aria-label={voicePhase === 'polishing' ? t('composer.voice.polishing') : t('composer.voice.transcribing')}
+                  title={voicePhase === 'polishing' ? t('composer.voice.polishing') : t('composer.voice.transcribing')}
+                  className="shrink-0 rounded-full"
+                >
+                  <Loader2 className="size-4 animate-spin" />
+                </Button>
+              )
+            ) : null}
+            {action === 'stop' ? <StopButton onStop={stopTurn} /> : <SendButton disabled={!sendEnabled} />}
           </div>
           </>
         }
       />
     </form>
+  )
+}
+
+// AttachmentItem is one staged attachment above the field: a picture thumbnail
+// or a video row. It is its own module-level component because the media URL is
+// a hook call — one per mounted item, never inside the attachments.map()
+// callback (design K-12).
+function AttachmentItem({
+  item,
+  agentId,
+  onRemove,
+}: {
+  item: ChatMediaItem
+  agentId: string | null
+  onRemove: () => void
+}) {
+  const { t } = useTranslation()
+  const url = useWorkspaceMediaUrl(agentId, isImageMedia(item) ? item.url : undefined)
+  if (isImageMedia(item)) {
+    return (
+      <div
+        data-attachment-kind="image"
+        data-attachment-name={item.filename}
+        className="inline-flex items-center gap-1 rounded-md border bg-muted/60 p-1"
+      >
+        {url ? (
+          <img data-attachment-image="" alt={item.filename} src={url} className="max-h-[160px] max-w-[160px] w-auto h-auto rounded-md border object-contain" />
+        ) : null}
+        <button
+          type="button"
+          onClick={onRemove}
+          aria-label={t('composer.removeAttachment')}
+          className="text-muted-foreground hover:text-foreground"
+        >
+          <XCircle className="size-3" />
+        </button>
+      </div>
+    )
+  }
+  return (
+    <span
+      data-attachment-kind="video"
+      data-attachment-name={item.filename}
+      className="inline-flex items-center gap-1 rounded-full border bg-muted/60 px-2 py-0.5 text-xs"
+    >
+      <Film className="size-3" />
+      <span className="max-w-[160px] truncate">{item.filename}</span>
+      <button
+        type="button"
+        onClick={onRemove}
+        aria-label={t('composer.removeAttachment')}
+        className="text-muted-foreground hover:text-foreground"
+      >
+        <XCircle className="size-3" />
+      </button>
+    </span>
   )
 }
 
@@ -4175,7 +4225,7 @@ function RecordingMeter({
   )
 }
 
-function SendButton({ canSend, hasContent }: { canSend: boolean; hasContent: boolean }) {
+function SendButton({ disabled }: { disabled: boolean }) {
   const { t } = useTranslation()
   return (
     <Button
@@ -4184,7 +4234,7 @@ function SendButton({ canSend, hasContent }: { canSend: boolean; hasContent: boo
       variant="default"
       aria-label={t('common.send')}
       title={t('common.send')}
-      disabled={!canSend || !hasContent}
+      disabled={disabled}
       className="shrink-0 rounded-full"
     >
       <Send className="size-4" />

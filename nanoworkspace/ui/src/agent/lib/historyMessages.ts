@@ -6,7 +6,7 @@
 // chat renders. It lives outside AgentPage so the mapping can be reasoned about
 // (and tested) without a socket, which is also what keeps the restored transcript
 // and the streamed one (hooks/liveMessages) agreeing on the same shapes.
-import type { AgentMessage } from '../hooks/useAgent'
+import type { AgentMessage, ChatMediaItem } from '../hooks/useAgent'
 import { matchesPendingQuestion, questionPairs, type QuestionLike } from './questionRecord'
 
 // History message ids are derived from the segment, the page's absolute start
@@ -26,10 +26,45 @@ type ProviderMessage = {
   timestamp?: string
   thought_elapsed_ms?: number
   detail?: string
+  media?: ProviderMediaItem[]
+}
+
+type ProviderMediaItem = {
+  platform?: string
+  media_id?: string
+  filename?: string
+  mime_type?: string
+  url?: string
 }
 
 function strContent(value: unknown): string {
   return typeof value === 'string' ? value : ''
+}
+
+// mediaItems keeps the items that can actually be fetched (a non-empty url),
+// copying the fields as stored. A message with no such item carries no media
+// field at all, so an old row renders exactly as it did before.
+function mediaItems(raw: unknown): ChatMediaItem[] | undefined {
+  if (!Array.isArray(raw)) {
+    return undefined
+  }
+  const out: ChatMediaItem[] = []
+  for (const entry of raw as ProviderMediaItem[]) {
+    if (!entry || typeof entry !== 'object') {
+      continue
+    }
+    if (typeof entry.url !== 'string' || entry.url === '') {
+      continue
+    }
+    out.push({
+      platform: entry.platform,
+      media_id: entry.media_id,
+      filename: entry.filename,
+      mime_type: entry.mime_type,
+      url: entry.url,
+    })
+  }
+  return out.length > 0 ? out : undefined
 }
 
 // parseProviderMessages decodes a session's persisted message blob into the
@@ -85,7 +120,14 @@ export function messagesFromProvider(
     const m = parsed[i]
     if (m.role === 'user') {
       flushTools()
-      out.push({ id: historyMessageId(idPrefix, out.length), role: 'user', content: strContent(m.content), streaming: false })
+      const media = mediaItems(m.media)
+      out.push({
+        id: historyMessageId(idPrefix, out.length),
+        role: 'user',
+        content: strContent(m.content),
+        streaming: false,
+        ...(media ? { media } : {}),
+      })
     } else if (m.role === 'error') {
       flushTools()
       out.push({

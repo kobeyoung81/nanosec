@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"time"
+
+	"github.com/kobeyoung81/nanosec/nanoprotocol"
 )
 
 // Provider defines the interface for LLM providers.
@@ -91,6 +93,11 @@ type Message struct {
 	// references only; the agent expands them to inline parts at request time
 	// so the session JSON never carries base64 blobs.
 	Images []ImageRef `json:"images,omitempty"`
+	// Media are the attachment references sent with a user message (platform,
+	// filename, mime type, workspace path). They are kept in the session so a
+	// reloaded transcript can render the picture or video again; the request
+	// time notes are derived from them by expandMedia.
+	Media []nanoprotocol.MediaItem `json:"media,omitempty"`
 	// Parts is the transient, wire-ready representation (text + image parts)
 	// populated just before a provider call. Never persisted (json:"-").
 	Parts []ContentPart `json:"-"`

@@ -317,7 +317,11 @@ func (s *summarizer) summarizeMessages(ctx context.Context, msgs []provider.Mess
 	for _, m := range msgs {
 		switch m.Role {
 		case "user":
-			contentParts = append(contentParts, fmt.Sprintf("User: %s", m.Content))
+			content := m.Content
+			if len(m.Media) > 0 {
+				content += "\n" + mediaNotes(m.Media)
+			}
+			contentParts = append(contentParts, fmt.Sprintf("User: %s", content))
 		case "assistant":
 			content := m.Content
 			if len(m.ToolCalls) > 0 {

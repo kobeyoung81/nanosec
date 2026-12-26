@@ -110,7 +110,7 @@ export type AgentMessage =
   /** `pending` marks a user message that has been sent but is not in the stored
    * history yet. It is kept at the end of the transcript until the persisted
    * segment contains it, so a history refresh cannot make it vanish. */
-  | { id: string; role: 'user'; content: string; streaming: false; mode?: AgentMode; pending?: boolean }
+  | { id: string; role: 'user'; content: string; streaming: false; mode?: AgentMode; media?: ChatMediaItem[]; pending?: boolean }
   | { id: string; role: 'assistant'; kind: 'content'; content: string; streaming: boolean }
   | {
       id: string
@@ -229,12 +229,6 @@ export type ChatMediaItem = {
   filename?: string
   mime_type?: string
   url?: string
-}
-
-// mediaDisplay is the placeholder shown in the optimistic user bubble when a
-// message carries attachments but no text.
-function mediaDisplay(media: ChatMediaItem[]): string {
-  return media.map((m) => m.filename || 'attachment').join(', ')
 }
 
 /**
@@ -1314,9 +1308,10 @@ export function useAgent(
       {
         id: nextId(),
         role: 'user',
-        content: trimmed || mediaDisplay(media),
+        content: trimmed,
         streaming: false,
         mode,
+        media: media.length > 0 ? media : undefined,
         pending: true,
       },
     ])

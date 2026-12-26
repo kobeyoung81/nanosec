@@ -9,8 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/kobeyoung81/nanosec/nanoprotocol"
 	"github.com/kobeyoung81/nanosec/nanoagent/internal/provider"
+	"github.com/kobeyoung81/nanosec/nanoprotocol"
 )
 
 const (
@@ -59,12 +59,79 @@ func imageRefFromMedia(item nanoprotocol.MediaItem) (provider.ImageRef, bool) {
 	return provider.ImageRef{Path: p, MimeType: item.MimeType}, true
 }
 
-// expandImages converts persisted ImageRefs into wire-ready content parts,
-// reading and base64-encoding each file just before a provider call. It is
-// best-effort: unreadable, oversized or disallowed attachments are skipped
-// (with a log) so a bad file never wedges the turn. The returned messages are
-// shallow copies; the caller's session is never mutated with base64.
-func (a *Agent) expandImages(msgs []provider.Message) []provider.Message {
+// mediaNotes renders one "[Received file: …]" line per attachment: the form
+// the model reads at request time, and the one the old code stored in content
+// when the user typed nothing.
+func mediaNotes(media []nanoprotocol.MediaItem) string {
+	if len(media) == 0 {
+		return ""
+	}
+	notes := make([]string, 0, len(media))
+	for _, item := range media {
+		notes = append(notes, mediaNote(item))
+	}
+	return strings.Join(notes, "\n")
+}
+
+// mediaFilename is the short name a title can fall back to when a user message
+// carries only attachments: the first item's filename, else its media id.
+func mediaFilename(media []nanoprotocol.MediaItem) string {
+	if len(media) == 0 {
+		return ""
+	}
+	if media[0].Filename != "" {
+		return media[0].Filename
+	}
+	return media[0].MediaID
+}
+
+// userMessageForTurn builds the user row recorded in the session. Local
+// attachments keep the typed text verbatim (possibly empty) and carry the
+// media references — the model reads their notes at request time, and the
+// transcript has a durable path to render them after a reload. Other channels
+// keep the old shape: no media field, and the notes become the content when
+// the user sent no text.
+func userMessageForTurn(content string, media []nanoprotocol.MediaItem) provider.Message {
+	msg := provider.Message{Role: "user", Content: content}
+	if len(media) == 0 {
+		return msg
+	}
+	var images []provider.ImageRef
+	local := false
+	for _, item := range media {
+		if ref, ok := imageRefFromMedia(item); ok {
+			images = append(images, ref)
+		}
+		if item.Platform == "local" {
+			local = true
+		}
+	}
+	msg.Images = images
+	if local {
+		msg.Media = media
+		return msg
+	}
+	if msg.Content == "" {
+		msg.Content = mediaNotes(media)
+	}
+	return msg
+}
+
+// expandMedia prepares the messages for one provider call without writing
+// anything back to the session:
+//
+//   - a message carrying Media gets its request text from the media notes
+//     (after the user's words, or alone when the words are blank) — the old
+//     code only did this at persist time and dropped it whenever the user had
+//     typed something;
+//   - image references (a user message's attachments, or a tool row's read
+//     picture) become inline image parts, bounded by the vision limits;
+//   - a tool row that returned a picture is sent as text only; one synthetic
+//     user message after the contiguous run of tool rows carries the pictures,
+//     because a Chat Completions tool message is not a portable multimodal
+//     shape and the assistant tool_calls must be followed directly by its tool
+//     responses.
+func (a *Agent) expandMedia(msgs []provider.Message) []provider.Message {
 	maxBytes := a.config.VisionMaxImageBytes
 	if maxBytes <= 0 {
 		maxBytes = defaultVisionMaxImageBytes
@@ -74,19 +141,57 @@ func (a *Agent) expandImages(msgs []provider.Message) []provider.Message {
 		maxImages = defaultVisionMaxImagesPerMessage
 	}
 
-	var out []provider.Message
-	for i, m := range msgs {
-		if len(m.Images) == 0 {
-			continue
+	// Step 1: request text for media messages, and fold tool pictures into a
+	// synthetic user message after each contiguous tool run.
+	work := make([]provider.Message, 0, len(msgs))
+	var toolImages []provider.ImageRef
+	var toolLines []string
+	flushToolImages := func() {
+		if len(toolImages) == 0 {
+			return
 		}
-		existingText := m.Content
-		// A message expanded in an earlier iteration already has parts.
-		if len(m.Parts) > 0 {
+		work = append(work, provider.Message{
+			Role:    "user",
+			Content: strings.Join(toolLines, "\n"),
+			Images:  toolImages,
+		})
+		toolImages, toolLines = nil, nil
+	}
+	for _, m := range msgs {
+		if m.Role != "tool" {
+			flushToolImages()
+		}
+		if len(m.Media) > 0 {
+			notes := mediaNotes(m.Media)
+			if strings.TrimSpace(m.Content) == "" {
+				m.Content = notes
+			} else {
+				m.Content = m.Content + "\n" + notes
+			}
+		}
+		if m.Role == "tool" && len(m.Images) > 0 {
+			for _, ref := range m.Images {
+				toolImages = append(toolImages, ref)
+				toolLines = append(toolLines, fmt.Sprintf("[image result: %s (%s)]", ref.Path, ref.MimeType))
+			}
+			m.Images = nil
+			m.Parts = nil
+		}
+		work = append(work, m)
+	}
+	flushToolImages()
+
+	// Step 2: inline ImageRefs as parts (the original rules and limits). A tool
+	// row no longer carries Images after step 1, so it never gets image parts.
+	out := make([]provider.Message, len(work))
+	copy(out, work)
+	for i, m := range out {
+		if len(m.Images) == 0 || len(m.Parts) > 0 {
 			continue
 		}
 		parts := make([]provider.ContentPart, 0, len(m.Images)+1)
-		if strings.TrimSpace(existingText) != "" {
-			parts = append(parts, provider.ContentPart{Type: "text", Text: existingText})
+		if strings.TrimSpace(m.Content) != "" {
+			parts = append(parts, provider.ContentPart{Type: "text", Text: m.Content})
 		}
 		added := 0
 		for _, ref := range m.Images {
@@ -102,16 +207,9 @@ func (a *Agent) expandImages(msgs []provider.Message) []provider.Message {
 			parts = append(parts, provider.ContentPart{Type: "image_url", ImageURL: dataURL})
 			added++
 		}
-		if added == 0 {
-			continue
+		if added > 0 {
+			out[i].Parts = parts
 		}
-		if out == nil {
-			out = append([]provider.Message(nil), msgs...)
-		}
-		out[i].Parts = parts
-	}
-	if out == nil {
-		return msgs
 	}
 	return out
 }

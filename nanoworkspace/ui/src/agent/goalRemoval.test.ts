@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest'
 const read = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8')
 
 const agentPage = read('./pages/AgentPage.tsx')
-const composer = read('./composer/trailingAction.ts')
+const composer = read('./composer/composerButtons.ts')
 const chat = [
   read('./components/chat/MessageList.tsx'),
   read('./components/chat/ComposerFrame.tsx'),
@@ -51,7 +51,7 @@ describe('goal removal (AC-1..AC-5)', () => {
     expect(agentPage).not.toContain('data-goal-create-entry')
     expect(agentPage).toContain('COMPOSER_INSTRUCTIONS')
     expect(agentPage).toContain("labelKey: 'composer.instructions.compact'")
-    expect(read('./composer/trailingAction.ts')).toContain("'stop-turn'")
+    expect(read('./composer/composerButtons.ts')).toContain("'stop'")
   })
 
   it('no goal draft, confirm sheet or describe flow', () => {

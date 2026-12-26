@@ -131,20 +131,35 @@ func sessionTitle(messages string) string {
 	var payload []struct {
 		Role    string `json:"role"`
 		Content string `json:"content"`
+		Media   []struct {
+			Filename string `json:"filename"`
+			MediaID  string `json:"media_id"`
+		} `json:"media"`
 	}
 	if err := json.Unmarshal([]byte(messages), &payload); err != nil {
 		return ""
 	}
 	for _, msg := range payload {
-		if msg.Role == "user" && strings.TrimSpace(msg.Content) != "" {
-			title := strings.Join(strings.Fields(msg.Content), " ")
-			// Truncate on rune boundaries: byte-slicing CJK text would emit
-			// invalid UTF-8.
-			if runes := []rune(title); len(runes) > 60 {
-				title = string(runes[:60]) + "…"
-			}
-			return title
+		if msg.Role != "user" {
+			continue
 		}
+		title := strings.Join(strings.Fields(msg.Content), " ")
+		if title == "" && len(msg.Media) > 0 {
+			name := msg.Media[0].Filename
+			if name == "" {
+				name = msg.Media[0].MediaID
+			}
+			title = strings.Join(strings.Fields(name), " ")
+		}
+		if title == "" {
+			continue
+		}
+		// Truncate on rune boundaries: byte-slicing CJK text would emit
+		// invalid UTF-8.
+		if runes := []rune(title); len(runes) > 60 {
+			title = string(runes[:60]) + "…"
+		}
+		return title
 	}
 	return ""
 }

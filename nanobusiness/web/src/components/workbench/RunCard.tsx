@@ -1,4 +1,5 @@
 import type { RunRow } from '../../lib/buFixtures'
+import { runFlowLabel } from '../../lib/buDisplay'
 import { runBadge } from '../../lib/panelTasks'
 import type { UiKit } from '../SelectField'
 
@@ -15,6 +16,7 @@ type Props = {
 export function RunCard({ ui, run, selected, onPick, t }: Props) {
   const { Badge } = ui
   const badge = runBadge(run)
+  const workflowName = runFlowLabel(run)
   return (
     <button
       type="button"
@@ -25,8 +27,8 @@ export function RunCard({ ui, run, selected, onPick, t }: Props) {
       className={'flex w-full flex-col gap-0.5 border-b px-3 py-1.5 text-left ' + (selected ? 'bg-primary-weak' : 'hover:bg-accent/40')}
     >
       <span data-run-line="top" className="flex items-center gap-2">
-        <span className="font-mono text-xs text-muted-foreground">{run.id.slice(-8)}</span>
-        <span className="truncate text-xs text-muted-foreground">{run.workflowName || run.flow}</span>
+        <span className="truncate text-sm font-medium">{workflowName}</span>
+        <span className="shrink-0 font-mono text-xs text-muted-foreground">{run.id.slice(-8)}</span>
         <Badge variant={badge.variant} className={run.state === 'cancelled' ? 'opacity-70' : undefined}>
           {badge.label.kind === 'i18n' ? t(badge.label.key) : badge.label.text}
         </Badge>

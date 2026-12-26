@@ -6,6 +6,7 @@ import { setTranslator } from '../i18n'
 import { buApi } from '../lib/buApi'
 import type { InstanceTask } from '../lib/buApi'
 import { timeText } from '../lib/buData'
+import { runFlowLabel } from '../lib/buDisplay'
 import { taskStateLabel } from '../lib/buStatus'
 import {
   activeTaskId,
@@ -587,8 +588,8 @@ export function TasksPanel({ ctx }: { ctx: PanelContext }) {
       {selected && (
         <>
           <div className="flex flex-wrap items-center gap-2 border-b px-3 py-2">
-            <span className="font-mono text-xs">{selected.id}</span>
-            <span className="text-sm font-medium">{selected.workflowName || selected.flow}</span>
+            <span className="text-sm font-medium">{runFlowLabel(selected)}</span>
+            <span className="font-mono text-xs text-muted-foreground">{selected.id}</span>
             {renderBadge(selected)}
             <span className="text-xs text-muted-foreground">{selected.done ?? 0}/{selected.total ?? 0}</span>
             {selected.lastActivityAt ? (
@@ -602,7 +603,6 @@ export function TasksPanel({ ctx }: { ctx: PanelContext }) {
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>{t('bu.console.design.key')}</TableHead>
                     <TableHead>{t('bu.console.design.task')}</TableHead>
                     <TableHead>{t('bu.console.col.state')}</TableHead>
                     <TableHead>{t('bu.console.col.assignee')}</TableHead>
@@ -613,8 +613,10 @@ export function TasksPanel({ ctx }: { ctx: PanelContext }) {
                 <TableBody>
                   {tasks.map((task) => (
                     <TableRow key={task.id} data-history-task={task.key} data-task-state={task.state}>
-                      <TableCell className="font-mono text-xs">{task.key}</TableCell>
-                      <TableCell className="text-xs">{titleByKey.get(task.key) || task.key}</TableCell>
+                      <TableCell>
+                        <div className="text-sm">{titleByKey.get(task.key) || task.key}</div>
+                        <div className="font-mono text-xs text-muted-foreground">{task.key}</div>
+                      </TableCell>
                       <TableCell><Badge variant={task.stalled ? 'danger' : task.state === 'completed' ? 'success' : 'secondary'}>{t(taskStateLabel(task.state, task.stalled))}</Badge></TableCell>
                       <TableCell className="text-xs">{task.assignee ? task.assignee.replace(/^u:/, '').slice(0, 8) : '—'}</TableCell>
                       <TableCell className="text-xs">{task.updated_at?.slice(0, 16).replace('T', ' ') ?? '—'}</TableCell>

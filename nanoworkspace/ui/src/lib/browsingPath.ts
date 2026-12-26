@@ -5,6 +5,7 @@
 // reopens on the user's last directory is the whole point. "" is a real entry.
 
 import { getHost } from '../host'
+import { readRawState, writeRawState } from './clientState'
 
 export type PathArea = 'gitBrowser' | 'fileBrowser'
 
@@ -54,6 +55,18 @@ export function writeAgentPath(area: PathArea, agentId: string | null, path: str
   } catch {
     // A full quota must not break browsing.
   }
+}
+
+/**
+ * The directory the user was last browsing, one place per account (data-root
+ * relative, "" is the user's home). null means nothing is remembered yet.
+ */
+export function readUserPath(area: PathArea): string | null {
+  return readRawState(area, 'path')
+}
+
+export function writeUserPath(area: PathArea, path: string): void {
+  writeRawState(area, 'path', path)
 }
 
 /**

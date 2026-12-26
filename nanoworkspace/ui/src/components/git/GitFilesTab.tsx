@@ -27,7 +27,10 @@ import { BlobViewer } from './BlobViewer'
 import { agentHomeLabel, shouldAutoStarAgentHome, starredPaths } from '../../lib/gitBrowserPath'
 
 export type GitFilesTabProps = {
+  /** Container access id: data calls (repos, status, browse, blobs) use it. */
   agentId: string | null
+  /** Selected agent: the git facts and favourites belong to it. */
+  targetAgentId: string
   path: string
   onPathChange: (path: string) => void
   refreshKey: number
@@ -64,7 +67,7 @@ async function ensureAgentHomeStar(agentId: string, home: string, stored: GitSho
   }
 }
 
-export function GitFilesTab({ agentId, path, onPathChange, refreshKey }: GitFilesTabProps) {
+export function GitFilesTab({ agentId, targetAgentId, path, onPathChange, refreshKey }: GitFilesTabProps) {
   const { t } = useTranslation()
   const [info, setInfo] = useState<GitHomeInfo | null>(null)
   const [repos, setRepos] = useState<GitRepoSummary[]>([])
@@ -78,7 +81,7 @@ export function GitFilesTab({ agentId, path, onPathChange, refreshKey }: GitFile
   const [version, setVersion] = useState(0)
 
   const refreshAll = useCallback(async () => {
-    if (!agentId) {
+    if (!agentId || !targetAgentId) {
       return
     }
     try {
@@ -86,10 +89,10 @@ export function GitFilesTab({ agentId, path, onPathChange, refreshKey }: GitFile
       // them together used to make a failing shortcut service (a 404 on a
       // backend that does not serve /me/shortcuts) report the whole panel as
       // broken, which is what "request failed (404)" was.
-      const home = await fetchGitInfo(agentId)
+      const home = await fetchGitInfo(targetAgentId)
       let stored: GitShortcut[] = []
       try {
-        stored = await fetchShortcuts(agentId)
+        stored = await fetchShortcuts(targetAgentId)
       } catch {
         stored = []
       }
@@ -97,9 +100,9 @@ export function GitFilesTab({ agentId, path, onPathChange, refreshKey }: GitFile
       // The agent's home is a default favourite: it is where the browser opens,
       // and one click gets back there. It is added once per agent, so a user who
       // unstars it is not fought by the next load (see ensureAgentHomeStar).
-      const tips = await ensureAgentHomeStar(agentId, home.agent_home, stored)
+      const tips = await ensureAgentHomeStar(targetAgentId, home.agent_home, stored)
       setShortcuts(tips)
-      setStarred(starredPaths(agentId, tips))
+      setStarred(starredPaths(targetAgentId, tips))
       // Change markers come from every repository at or under the current path,
       // which is what lets the tree flag a directory several levels above the
       // changed file. A hypervisor without /repos (404/501) falls back to the
@@ -131,7 +134,7 @@ export function GitFilesTab({ agentId, path, onPathChange, refreshKey }: GitFile
     } finally {
       setLoading(false)
     }
-  }, [agentId, path])
+  }, [agentId, targetAgentId, path])
 
   // A reload that also tells the tree to re-read its expanded directories.
   const reloadTree = useCallback(async () => {
@@ -198,16 +201,16 @@ export function GitFilesTab({ agentId, path, onPathChange, refreshKey }: GitFile
       }
       try {
         const label = isDir ? name : name.split('.').pop()?.toUpperCase()
-        await addShortcut(agentId, relPath, label)
-        const tips = await fetchShortcuts(agentId)
+        await addShortcut(targetAgentId, relPath, label)
+        const tips = await fetchShortcuts(targetAgentId)
         setShortcuts(tips)
-        setStarred(starredPaths(agentId, tips))
+        setStarred(starredPaths(targetAgentId, tips))
         toast.success(t('gitBrowser.tree.starred', { name }))
       } catch (err) {
         toast.error(err instanceof Error ? err.message : t('common.na'))
       }
     },
-    [agentId, shortcuts, t],
+    [agentId, targetAgentId, shortcuts, t],
   )
 
   const handleRootStar = useCallback(() => {
@@ -221,11 +224,11 @@ export function GitFilesTab({ agentId, path, onPathChange, refreshKey }: GitFile
   const handleRemoveShortcut = useCallback(
     async (id: number) => {
       await deleteShortcut(id)
-      const tips = await (agentId ? fetchShortcuts(agentId) : Promise.resolve([]))
+      const tips = await (targetAgentId ? fetchShortcuts(targetAgentId) : Promise.resolve([]))
       setShortcuts(tips)
-      setStarred(agentId ? starredPaths(agentId, tips) : new Set<string>())
+      setStarred(targetAgentId ? starredPaths(targetAgentId, tips) : new Set<string>())
     },
-    [agentId],
+    [targetAgentId],
   )
 
   if (!agentId) {

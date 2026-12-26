@@ -2,70 +2,102 @@ import { useCallback, useEffect, useState } from 'react'
 import { Files, GitBranch } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { cn } from '../../lib/utils'
-import { readAgentPath, writeAgentPath } from '../../lib/browsingPath'
+import { readUserPath, writeUserPath } from '../../lib/browsingPath'
 import { currentUser } from '../../lib/clientState'
+import { browseResolutionKind, resolveUserBrowsePath } from '../../lib/userFilePath'
 import { getHost } from '../../host'
-import { fetchGitInfo, listGitDir } from '../../lib/gitApi'
+import { fetchAgentHome, listGitDir } from '../../lib/gitApi'
 import { Spinner } from '../../ui/spinner'
 import { GitFilesTab } from './GitFilesTab'
 import { GitTab } from './GitTab'
-import { resolveGitBrowsingPath } from '../../lib/gitBrowserPath'
 import { setGitBrowserTab, useGitBrowserTab } from '../../lib/gitBrowserState'
 
 export function GitBrowserPanel() {
   // The shell focuses one agent at a time; a panel reads it from the host.
-  const selectedAgent = getHost().agentId ?? null
+  // The selected agent drives the path (its home on a switch); data calls use
+  // the pinned container access id so the URL does not move with the selection.
+  const host = getHost()
+  const selected = host.agentId ?? null
+  const access = host.containerAgentId ?? selected
+  // Missing means ready: mount points without the workbench's loading state
+  // (the portal's git panel) resolve right away.
+  const selectionReady = host.selectionReady !== false
   const tab = useGitBrowserTab()
-  // The directory being browsed travels with the agent it was resolved for:
-  // switching agents must never list one agent's directory through another
-  // agent's id.
-  const [browse, setBrowse] = useState<{ agent: string; path: string } | null>(null)
+  const [path, setPath] = useState<string | null>(null)
+  const [lastAgent, setLastAgent] = useState<string | null>(null)
   const [refreshKey, setRefreshKey] = useState(0)
-  const path = browse && browse.agent === selectedAgent ? browse.path : ''
-  const resolving = Boolean(selectedAgent) && browse?.agent !== selectedAgent
   // The account whose state this is can become known after the panel mounts (a
   // hard refresh resolves the session while the workbench is already up) and the
   // remembered paths live in that account's namespace, so resolving before it is
   // known would read no memory at all.
   const account = currentUser()
 
-  // Open the directory this agent was last browsing, or its home: another
-  // agent's path is never carried over, and a directory that no longer exists
-  // falls back to the home rather than parking the panel on a missing-path
-  // error.
+  // Resolve the directory once the selection is settled: the user's remembered
+  // directory on first load, the newly selected agent's home on a switch. The
+  // path is not pinned to the previous selection (a remembered directory may
+  // belong to another agent), only to the user.
   useEffect(() => {
-    if (!selectedAgent) {
+    if (!access || !selectionReady) {
       return
     }
     let cancelled = false
-    void resolveGitBrowsingPath({
-      remembered: readAgentPath('gitBrowser', selectedAgent),
-      readable: (candidate) => listGitDir(selectedAgent, candidate).then(() => true, () => false),
-      agentHome: () => fetchGitInfo(selectedAgent).then((info) => (info.agent_home ? info.agent_home : null), () => null),
-    }).then((next) => {
+    void (async () => {
+      const kind = browseResolutionKind(path !== null, lastAgent, selected)
+      if (kind === 'none') {
+        if (selected === null) {
+          setLastAgent(null)
+        }
+        return
+      }
+      const readable = (candidate: string) => listGitDir(access, candidate).then(() => true, () => false)
+      if (kind === 'initial') {
+        const home = selected ? await fetchAgentHome(selected) : null
+        if (cancelled) {
+          return
+        }
+        const next = await resolveUserBrowsePath({
+          kind: 'initial',
+          remembered: readUserPath('gitBrowser'),
+          defaultPath: home,
+          readable,
+        })
+        if (cancelled) {
+          return
+        }
+        setPath(next ?? '')
+        if (next !== null) {
+          writeUserPath('gitBrowser', next)
+        }
+        setLastAgent(selected)
+        return
+      }
+      const home = await fetchAgentHome(selected as string)
       if (cancelled) {
         return
       }
-      setBrowse({ agent: selectedAgent, path: next })
-      writeAgentPath('gitBrowser', selectedAgent, next)
-    })
+      const next = await resolveUserBrowsePath({ kind: 'switch', defaultPath: home, readable })
+      if (cancelled) {
+        return
+      }
+      if (next !== null) {
+        setPath(next)
+        writeUserPath('gitBrowser', next)
+      }
+      setLastAgent(selected)
+    })()
     return () => {
       cancelled = true
     }
-  }, [selectedAgent, account])
+  }, [access, selected, account, selectionReady, path, lastAgent])
 
-  const onPathChange = useCallback(
-    (next: string) => {
-      if (!selectedAgent) {
-        return
-      }
-      setBrowse({ agent: selectedAgent, path: next })
-      writeAgentPath('gitBrowser', selectedAgent, next)
-    },
-    [selectedAgent],
-  )
+  const onPathChange = useCallback((next: string) => {
+    setPath(next)
+    writeUserPath('gitBrowser', next)
+  }, [])
 
   const onMutated = () => setRefreshKey((k) => k + 1)
+
+  const resolving = !selectionReady || !access || path === null || (selected !== null && lastAgent !== selected)
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-card">
@@ -75,9 +107,15 @@ export function GitBrowserPanel() {
             <Spinner />
           </div>
         ) : tab === 'files' ? (
-          <GitFilesTab agentId={selectedAgent} path={path} onPathChange={onPathChange} refreshKey={refreshKey} />
+          <GitFilesTab
+            agentId={access}
+            targetAgentId={selected ?? access}
+            path={path ?? ''}
+            onPathChange={onPathChange}
+            refreshKey={refreshKey}
+          />
         ) : (
-          <GitTab agentId={selectedAgent} path={path} onPathChange={onPathChange} onMutated={onMutated} />
+          <GitTab agentId={access} path={path ?? ''} onPathChange={onPathChange} onMutated={onMutated} />
         )}
       </div>
       <GitTabBar />

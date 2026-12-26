@@ -9,6 +9,11 @@ import viewerSource from './FileViewerPage.tsx?raw'
 describe('preview reload in the standalone viewer', () => {
   it('mounts the shared button and passes its own counter to the loader', () => {
     expect(viewerSource).toContain('<PreviewReloadButton')
-    expect(viewerSource).toContain('useFileContent(agentId, path, fileType, reloadKey)')
+    expect(viewerSource).toContain('useFileContent(agentId, path, fileType, reloadKey, root)')
+  })
+
+  it('reads the root from the query string and passes it to the download', () => {
+    expect(viewerSource).toContain("params.get('root')")
+    expect(viewerSource).toContain('downloadToDisk(agentId, path, name, root)')
   })
 })

@@ -220,6 +220,61 @@ func readDirEntries(dir string, runtimeEntries map[string]bool) ([]fsEntry, erro
 	return result, nil
 }
 
+// fileRoot returns the root query parameter: "" or "agent" is the legacy
+// agent-relative root, "user" the data root (the user's home). ok is false for
+// any other value, which the caller answers with 400.
+func fileRoot(r *http.Request) (string, bool) {
+	switch root := r.URL.Query().Get("root"); root {
+	case "", "agent":
+		return "agent", true
+	case "user":
+		return "user", true
+	default:
+		return "", false
+	}
+}
+
+// resolveFileTarget resolves a path supplied by the file API. With root=user it
+// resolves against the data root; otherwise inside the agent home and shared
+// space. On failure it writes the error response and returns ok=false.
+func (s *Server) resolveFileTarget(w http.ResponseWriter, r *http.Request, agentID, rel string) (resolved string, userRoot bool, ok bool) {
+	root, valid := fileRoot(r)
+	if !valid {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "unknown root"})
+		return "", false, false
+	}
+	if root == "user" {
+		resolved, err := workspace.ResolveUser(s.dataRoot, rel)
+		if err != nil {
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": err.Error()})
+			return "", false, false
+		}
+		return resolved, true, true
+	}
+	ws := workspace.NewNamed(agentID, s.homeResolver(agentID), s.dataRoot)
+	if err := ws.EnsureDirs(); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return "", false, false
+	}
+	resolved, err := ws.Resolve(rel)
+	if err != nil {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": err.Error()})
+		return "", false, false
+	}
+	return resolved, false, true
+}
+
+// protectedFileTarget reports whether a resolved target is structural for the
+// root it came from: the agent root protects the agent home/shared/runtime
+// roots, the user root protects the data-root structure.
+func (s *Server) protectedFileTarget(userRoot bool, agentID, resolved string) bool {
+	if userRoot {
+		return workspace.IsProtectedUser(s.dataRoot, resolved)
+	}
+	ws := workspace.NewNamed(agentID, s.homeResolver(agentID), s.dataRoot)
+	return ws.IsProtected(resolved)
+}
+
 func (s *Server) handleListFiles(w http.ResponseWriter, r *http.Request) {
 	if s.dataRoot == "" {
 		writeJSON(w, http.StatusNotImplemented, map[string]string{"error": "file browsing disabled"})
@@ -232,16 +287,9 @@ func (s *Server) handleListFiles(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ws := workspace.NewNamed(agentID, s.homeResolver(agentID), s.dataRoot)
-	if err := ws.EnsureDirs(); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
-		return
-	}
-
 	rel := r.URL.Query().Get("path")
-	resolved, err := ws.Resolve(rel)
-	if err != nil {
-		writeJSON(w, http.StatusForbidden, map[string]string{"error": err.Error()})
+	resolved, _, ok := s.resolveFileTarget(w, r, agentID, rel)
+	if !ok {
 		return
 	}
 
@@ -285,24 +333,21 @@ func (s *Server) handleFileContent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ws := workspace.NewNamed(agentID, s.homeResolver(agentID), s.dataRoot)
-	if err := ws.EnsureDirs(); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
-		return
-	}
-
-	resolved, err := ws.Resolve(rel)
-	if err != nil {
-		writeJSON(w, http.StatusForbidden, map[string]string{"error": err.Error()})
+	resolved, userRoot, ok := s.resolveFileTarget(w, r, agentID, rel)
+	if !ok {
 		return
 	}
 
 	if r.Method == http.MethodPut {
+		if userRoot && workspace.IsProtectedUser(s.dataRoot, resolved) {
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "cannot modify a protected entry"})
+			return
+		}
 		s.writeFileContent(w, r, resolved)
 		return
 	}
 	if r.Method == http.MethodDelete {
-		if ws.IsProtected(resolved) {
+		if s.protectedFileTarget(userRoot, agentID, resolved) {
 			writeJSON(w, http.StatusForbidden, map[string]string{"error": "cannot delete a protected entry"})
 			return
 		}
@@ -420,15 +465,8 @@ func (s *Server) handleFileMkdir(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ws := workspace.NewNamed(agentID, s.homeResolver(agentID), s.dataRoot)
-	if err := ws.EnsureDirs(); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
-		return
-	}
-
-	resolved, err := ws.Resolve(rel)
-	if err != nil {
-		writeJSON(w, http.StatusForbidden, map[string]string{"error": err.Error()})
+	resolved, _, ok := s.resolveFileTarget(w, r, agentID, rel)
+	if !ok {
 		return
 	}
 
@@ -461,24 +499,16 @@ func (s *Server) handleFileRename(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ws := workspace.NewNamed(agentID, s.homeResolver(agentID), s.dataRoot)
-	if err := ws.EnsureDirs(); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+	fromResolved, userRoot, ok := s.resolveFileTarget(w, r, agentID, from)
+	if !ok {
 		return
 	}
-
-	fromResolved, err := ws.Resolve(from)
-	if err != nil {
-		writeJSON(w, http.StatusForbidden, map[string]string{"error": err.Error()})
-		return
-	}
-	if ws.IsProtected(fromResolved) {
+	if s.protectedFileTarget(userRoot, agentID, fromResolved) {
 		writeJSON(w, http.StatusForbidden, map[string]string{"error": "cannot rename a protected entry"})
 		return
 	}
-	toResolved, err := ws.Resolve(to)
-	if err != nil {
-		writeJSON(w, http.StatusForbidden, map[string]string{"error": err.Error()})
+	toResolved, _, ok := s.resolveFileTarget(w, r, agentID, to)
+	if !ok {
 		return
 	}
 
@@ -517,20 +547,16 @@ func (s *Server) handleFileCopy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ws := workspace.NewNamed(agentID, s.homeResolver(agentID), s.dataRoot)
-	if err := ws.EnsureDirs(); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+	fromResolved, userRoot, ok := s.resolveFileTarget(w, r, agentID, from)
+	if !ok {
 		return
 	}
-
-	fromResolved, err := ws.Resolve(from)
-	if err != nil {
-		writeJSON(w, http.StatusForbidden, map[string]string{"error": err.Error()})
+	if userRoot && workspace.IsProtectedUser(s.dataRoot, fromResolved) {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "cannot copy a protected entry"})
 		return
 	}
-	toResolved, err := ws.Resolve(to)
-	if err != nil {
-		writeJSON(w, http.StatusForbidden, map[string]string{"error": err.Error()})
+	toResolved, _, ok := s.resolveFileTarget(w, r, agentID, to)
+	if !ok {
 		return
 	}
 
@@ -612,7 +638,7 @@ func writeJSON(w http.ResponseWriter, status int, data any) {
 	_ = json.NewEncoder(w).Encode(data)
 }
 
-// handleTerminalList reports the live terminal sessions for an agent.
+// handleTerminalList reports every live terminal session in the container.
 func (s *Server) handleTerminalList(w http.ResponseWriter, r *http.Request) {
 	if s.terminals == nil {
 		writeJSON(w, http.StatusNotImplemented, map[string]string{"error": "terminals disabled"})
@@ -630,8 +656,9 @@ func (s *Server) handleTerminalList(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"agent_id": agentID, "terminals": sessions})
 }
 
-// handleTerminalAttach creates a new terminal session for an agent, or attaches
-// to an existing one (terminal_id supplied) replaying its ring buffer.
+// handleTerminalAttach creates a new terminal session, or attaches to an
+// existing one (terminal_id supplied) replaying its ring buffer. Sessions belong
+// to the container's user, so any agent id of that user may attach.
 func (s *Server) handleTerminalAttach(w http.ResponseWriter, r *http.Request) {
 	if s.terminals == nil {
 		writeJSON(w, http.StatusNotImplemented, map[string]string{"error": "terminals disabled"})
@@ -661,7 +688,7 @@ func (s *Server) handleTerminalAttach(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, att)
 }
 
-// handleTerminalKill terminates a terminal session.
+// handleTerminalKill terminates a terminal session in the container.
 func (s *Server) handleTerminalKill(w http.ResponseWriter, r *http.Request) {
 	if s.terminals == nil {
 		writeJSON(w, http.StatusNotImplemented, map[string]string{"error": "terminals disabled"})
@@ -673,8 +700,7 @@ func (s *Server) handleTerminalKill(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "agent_id and terminal_id are required"})
 		return
 	}
-	session, ok := s.terminals.Get(terminalID)
-	if !ok || session.AgentID != agentID {
+	if _, ok := s.terminals.Get(terminalID); !ok {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "terminal not found"})
 		return
 	}

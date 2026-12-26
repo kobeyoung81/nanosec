@@ -11,6 +11,7 @@ import { cn } from '../../lib/utils'
 import { attachTerminal, killTerminal, listTerminals, type TerminalSessionInfo } from '../../lib/api'
 import { agentTerminalWsUrl } from '../../lib/agentApi'
 import { useWorkbench } from '../../workbench/context'
+import { useContainerAgent } from '../../workbench/useContainerAgent'
 import { useAgentResource } from '../../workbench/useAgentResource'
 import { PluginFrame } from '../../workbench/plugin-frame'
 import { useTheme } from '../../lib/theme'
@@ -269,7 +270,8 @@ type TermRoute = {
 // prop-free: agent/token come from the workbench context and the session list
 // from useAgentResource.
 export function TerminalPanel() {
-  const { selectedAgent: agentId, token } = useWorkbench()
+  const { token } = useWorkbench()
+  const agentId = useContainerAgent()
   const { resolvedTheme } = useTheme()
   const { t } = useTranslation()
   const [activeId, setActiveId] = useState<string | null>(null)
@@ -655,8 +657,8 @@ export function TerminalPanel() {
 // dock header. State routes to the panel body via the module bus.
 export function TerminalHeaderActions() {
   const { t } = useTranslation()
-  const { selectedAgent } = useWorkbench()
-  if (!selectedAgent) {
+  const agentId = useContainerAgent()
+  if (!agentId) {
     return null
   }
   return (

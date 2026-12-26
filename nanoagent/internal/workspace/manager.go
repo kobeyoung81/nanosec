@@ -240,6 +240,91 @@ func (m *Manager) Resolve(path string) (string, error) {
 	return "", fmt.Errorf("access denied: path %q is outside the agent and shared spaces", path)
 }
 
+// ResolveUser returns the absolute path for a path relative to the data root
+// (the user's home folder). An empty path resolves to the data root itself.
+// Symlinks are resolved to their canonical location before the containment
+// check, so a symlink cannot escape the data root.
+func ResolveUser(root, rel string) (string, error) {
+	if rel == "" {
+		return root, nil
+	}
+
+	path := rel
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(root, path)
+	}
+
+	absPath, err := filepath.Abs(path)
+	if err != nil {
+		return "", fmt.Errorf("invalid path %q: %w", rel, err)
+	}
+
+	canonRoot, err := canonical(root)
+	if err != nil {
+		canonRoot = root
+	}
+	canon, err := canonical(absPath)
+	if err != nil {
+		return "", fmt.Errorf("resolve path %q: %w", rel, err)
+	}
+	if !within(canon, canonRoot) {
+		return "", fmt.Errorf("access denied: path %q is outside the data root", rel)
+	}
+	return absPath, nil
+}
+
+// IsProtectedUser reports whether a resolved path is a structural root of the
+// user data root that must not be deleted, renamed or modified: the agents
+// grouping directory, the shared space, the agent home registry, every direct
+// subdirectory of agents (agent homes and user-created directories alike), and
+// the agent-managed runtime roots (agent, sessions, media, cron.json). Symlinks
+// are resolved to their canonical location first.
+func IsProtectedUser(root, resolved string) bool {
+	canonRoot, err := canonical(root)
+	if err != nil {
+		canonRoot = root
+	}
+	canon := func(p string) string {
+		c, err := canonical(p)
+		if err != nil {
+			return p
+		}
+		return c
+	}
+	target := canon(resolved)
+	agentsDir := filepath.Join(canonRoot, "agents")
+	for _, p := range []string{
+		agentsDir,
+		filepath.Join(canonRoot, "sharedspace"),
+		filepath.Join(agentsDir, homesFileName),
+	} {
+		if target == p {
+			return true
+		}
+	}
+
+	rel, err := filepath.Rel(agentsDir, target)
+	if err != nil {
+		return false
+	}
+	rel = filepath.ToSlash(rel)
+	if rel == ".." || strings.HasPrefix(rel, "../") {
+		return false
+	}
+	parts := strings.Split(rel, "/")
+	if len(parts) == 1 && parts[0] != "" && parts[0] != "." {
+		info, err := os.Stat(target)
+		return err == nil && info.IsDir()
+	}
+	if len(parts) >= 2 && parts[1] == "agent" {
+		switch strings.Join(parts[2:], "/") {
+		case "", "sessions", "media", "cron.json":
+			return true
+		}
+	}
+	return false
+}
+
 // IsProtected reports whether the resolved path is a structural root that must
 // not be deleted or renamed: the agent home root, the agent grouping directory
 // (identity/context/runtime), the shared space root, and the agent-managed

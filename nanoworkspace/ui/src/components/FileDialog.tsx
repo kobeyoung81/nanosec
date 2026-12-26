@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Code, Download, ExternalLink, Eye, FileText, Maximize2, Minimize2, Pencil, Save, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { uploadFile } from '../api'
+import type { FileRoot } from '../api'
 import { classifyFileType } from '../lib/fileTypes'
 import { getHost } from '../host'
 import { Button } from '../ui/button'
@@ -23,6 +24,7 @@ export function FileDialog({
   name,
   canEdit,
   onChanged,
+  root = 'agent',
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -31,6 +33,7 @@ export function FileDialog({
   name: string
   canEdit: boolean
   onChanged?: () => void
+  root?: FileRoot
 }) {
   const [mode, setMode] = useState<ViewerMode>('preview')
   // Edits live next to the loaded text instead of in it: the content is fetched
@@ -44,14 +47,14 @@ export function FileDialog({
 
   const fileType = classifyFileType(name)
   const target = previewTarget(fileType, mode)
-  const content = useFileContent(agentId, path, fileType, reloadKey)
+  const content = useFileContent(agentId, path, fileType, reloadKey, root)
   const text = draft && draft.path === path ? draft.text : content.status === 'ready' ? content.text : ''
   const sourceEditable = canEditSource(fileType, canEdit) && mode === 'source'
 
   const handleSave = async () => {
     setSaving(true)
     try {
-      await uploadFile(agentId, path, new Blob([text], { type: 'text/plain' }))
+      await uploadFile(agentId, path, new Blob([text], { type: 'text/plain' }), root)
       toast.success(t('common.saved'))
       onChanged?.()
       setDraft(null)
@@ -66,7 +69,7 @@ export function FileDialog({
 
   const handleDownload = async () => {
     try {
-      await downloadToDisk(agentId, path, name)
+      await downloadToDisk(agentId, path, name, root)
     } catch (err) {
       toast.error(err instanceof Error ? err.message : t('files.downloadFailed'))
     }
@@ -82,7 +85,7 @@ export function FileDialog({
   // A real browser tab, not a blob URL: see `lib/fileViewerUrl.ts` for why the
   // HTML preview must stay inside the sandboxed frame.
   const handleOpenInNewTab = () => {
-    window.open(viewerHref(agentId, path, mode), '_blank', 'noopener,noreferrer')
+    window.open(viewerHref(agentId, path, mode, root), '_blank', 'noopener,noreferrer')
   }
 
   return (

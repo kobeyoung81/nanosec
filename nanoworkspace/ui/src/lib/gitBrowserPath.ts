@@ -1,33 +1,6 @@
-// The rules behind the git browser's root directory: which directory it opens
-// for an agent, and which favourites that agent starts with. They live apart
-// from the components — and import nothing that needs a DOM — so they can be
-// unit-tested.
-
-import { fallbackTarget } from './browsingPath'
-
-export type GitBrowsingDeps = {
-  /** The directory remembered for this agent, or null when there is none. */
-  remembered: string | null
-  /** Whether the hypervisor can list a directory (data-root relative). */
-  readable: (path: string) => Promise<boolean>
-  /** The agent's home, data-root relative ("agents/<home>"), or null when the
-   *  container could not be reached. */
-  agentHome: () => Promise<string | null>
-}
-
-/**
- * The directory the git browser opens for an agent: where the user was, or the
- * agent's home. A remembered directory that is gone falls back to the home —
- * but only when the container answers, so a restart or a failing tunnel keeps
- * the user's place instead of silently moving it somewhere else.
- */
-export async function resolveGitBrowsingPath(deps: GitBrowsingDeps): Promise<string> {
-  if (deps.remembered !== null && (await deps.readable(deps.remembered))) {
-    return deps.remembered
-  }
-  const home = await deps.agentHome().catch(() => null)
-  return fallbackTarget(deps.remembered, home !== null) === 'default' ? (home ?? '') : (deps.remembered ?? '')
-}
+// The rules behind the git browser's root directory: which favourites an agent
+// starts with. They live apart from the components — and import nothing that
+// needs a DOM — so they can be unit-tested.
 
 /**
  * Whether the agent's home still needs to be starred by default. It is added

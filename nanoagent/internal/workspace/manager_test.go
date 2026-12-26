@@ -3,6 +3,7 @@ package workspace
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -110,5 +111,99 @@ func TestManager_Resolve_EmptyPath(t *testing.T) {
 	}
 	if got != m.AgentWorkspace() {
 		t.Errorf("Resolve empty = %q, want agent workspace", got)
+	}
+}
+
+func TestResolveUser(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "agents", "a"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := ResolveUser(root, "")
+	if err != nil {
+		t.Fatalf("ResolveUser empty: %v", err)
+	}
+	if got != root {
+		t.Errorf("ResolveUser empty = %q, want %q", got, root)
+	}
+
+	got, err = ResolveUser(root, "agents/a")
+	if err != nil {
+		t.Fatalf("ResolveUser agents/a: %v", err)
+	}
+	if want := filepath.Join(root, "agents", "a"); got != want {
+		t.Errorf("ResolveUser agents/a = %q, want %q", got, want)
+	}
+
+	outside := t.TempDir()
+	if err := os.Symlink(outside, filepath.Join(root, "agents", "a", "escape")); err != nil {
+		t.Fatal(err)
+	}
+	for name, rel := range map[string]string{
+		"dotdot":          "../x",
+		"absolute escape": outside,
+		"symlink escape":  filepath.Join("agents", "a", "escape", "secret.txt"),
+	} {
+		if _, err := ResolveUser(root, rel); err == nil {
+			t.Errorf("%s: expected %q to be rejected", name, rel)
+		} else if !strings.Contains(err.Error(), "outside the data root") {
+			t.Errorf("%s: error %q does not name the data root", name, err)
+		}
+	}
+}
+
+func TestIsProtectedUser(t *testing.T) {
+	root := t.TempDir()
+	for _, dir := range []string{
+		"agents/a/agent/sessions",
+		"agents/a/agent/media",
+		"agents/a/workspace/agent",
+		"sharedspace/sub",
+	} {
+		if err := os.MkdirAll(filepath.Join(root, dir), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, file := range []string{
+		"agents/.homes.json",
+		"agents/.hidden-user-file",
+		"agents/a/marker-a.txt",
+		"agents/a/agent/cron.json",
+		"agents/a/agent/AGENT.md",
+	} {
+		if err := os.WriteFile(filepath.Join(root, file), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(filepath.Join(root, "sharedspace"), filepath.Join(root, "agents", "a", "sharedspace")); err != nil {
+		t.Fatal(err)
+	}
+
+	cases := []struct {
+		rel  string
+		want bool
+	}{
+		{"agents", true},
+		{"sharedspace", true},
+		{"agents/.homes.json", true},
+		{"agents/a", true},
+		{"agents/a/agent", true},
+		{"agents/a/agent/sessions", true},
+		{"agents/a/agent/media", true},
+		{"agents/a/agent/cron.json", true},
+		{"agents/a/sharedspace", true}, // symlink canonicalises to <root>/sharedspace
+		{"agents/a/workspace", false},
+		{"agents/a/workspace/agent", false},
+		{"agents/a/marker-a.txt", false},
+		{"agents/a/agent/AGENT.md", false},
+		{"agents/.hidden-user-file", false},
+		{"media", false},
+	}
+	for _, tc := range cases {
+		got := IsProtectedUser(root, filepath.Join(root, tc.rel))
+		if got != tc.want {
+			t.Errorf("IsProtectedUser(%q) = %v, want %v", tc.rel, got, tc.want)
+		}
 	}
 }

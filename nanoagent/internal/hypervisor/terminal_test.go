@@ -8,8 +8,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/kobeyoung81/nanosec/nanoagent/internal/workspace"
 )
 
 // newTestTerminals builds a manager rooted at a temp dir.
@@ -18,17 +16,19 @@ func newTestTerminals(t *testing.T) *TerminalManager {
 	return NewTerminalManager(t.TempDir())
 }
 
-// waitTerminalCount polls until a terminal appears/disappears (bash boot races).
-func waitTerminalCount(t *testing.T, m *TerminalManager, agentID string, want int) {
+// waitTerminalCount polls until the container's terminal count reaches want
+// (bash boot races). Sessions are container-wide, so the agent id is not a
+// filter; it is accepted only so existing call sites read the same.
+func waitTerminalCount(t *testing.T, m *TerminalManager, _ string, want int) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
-		if len(m.List(agentID)) == want {
+		if len(m.List("")) == want {
 			return
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	t.Fatalf("terminal count for agent %s = %d, want %d", agentID, len(m.List(agentID)), want)
+	t.Fatalf("terminal count = %d, want %d", len(m.List("")), want)
 }
 
 func TestTerminalOpenAndReplay(t *testing.T) {
@@ -188,21 +188,111 @@ func TestTerminalExitReaps(t *testing.T) {
 	waitTerminalCount(t, m, "agent-4", 0)
 }
 
-func TestTerminalCapLruReap(t *testing.T) {
+// TestTerminalCapIsContainerWide pins the cap as container-wide: sessions opened
+// through different agent ids share one table of maxTerminals, and the sixth
+// reaps the oldest.
+func TestTerminalCapIsContainerWide(t *testing.T) {
 	m := newTestTerminals(t)
-	for i := 0; i < maxTerminalsPerAgent; i++ {
-		_, err := m.Open("agent-5", 80, 24, "", false)
+	var ids []string
+	for i := 0; i < maxTerminals; i++ {
+		agent := "agent-5"
+		if i%2 == 1 {
+			agent = "agent-6"
+		}
+		att, err := m.Open(agent, 80, 24, "", false)
 		if err != nil {
 			t.Fatalf("open %d: %v", i, err)
 		}
+		ids = append(ids, att.TerminalID)
 	}
-	waitTerminalCount(t, m, "agent-5", maxTerminalsPerAgent)
+	waitTerminalCount(t, m, "agent-5", maxTerminals)
 
-	// Opening one more reaps the oldest so the cap holds.
-	if _, err := m.Open("agent-5", 80, 24, "", false); err != nil {
+	// Opening one more (through yet another agent id) reaps the oldest.
+	if _, err := m.Open("agent-7", 80, 24, "", false); err != nil {
 		t.Fatalf("open over cap: %v", err)
 	}
-	waitTerminalCount(t, m, "agent-5", maxTerminalsPerAgent)
+	waitTerminalCount(t, m, "agent-5", maxTerminals)
+	if _, ok := m.Get(ids[0]); ok {
+		t.Errorf("oldest session %s survived the cap", ids[0])
+	}
+}
+
+// TestTerminalListIsContainerWide pins that List ignores the agent id: sessions
+// opened by two agents are one list for the container.
+func TestTerminalListIsContainerWide(t *testing.T) {
+	m := newTestTerminals(t)
+	a, err := m.Open("agent-1", 80, 24, "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := m.Open("agent-2", 80, 24, "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitTerminalCount(t, m, "agent-1", 2)
+
+	for _, asker := range []string{"agent-1", "agent-2"} {
+		list := m.List(asker)
+		if len(list) != 2 {
+			t.Fatalf("List(%s) = %d sessions, want 2", asker, len(list))
+		}
+		seen := map[string]bool{}
+		for _, info := range list {
+			seen[info.TerminalID] = true
+		}
+		if !seen[a.TerminalID] || !seen[b.TerminalID] {
+			t.Errorf("List(%s) = %+v, want both %s and %s", asker, list, a.TerminalID, b.TerminalID)
+		}
+	}
+}
+
+// TestTerminalAttachAcrossAgents pins that an existing terminal id attaches no
+// matter which agent id asks: the same id comes back, the replay contains the
+// earlier output, and input still reaches the shell.
+func TestTerminalAttachAcrossAgents(t *testing.T) {
+	m := newTestTerminals(t)
+	att, err := m.Open("agent-1", 80, 24, "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Kill(att.TerminalID)
+	waitTerminalCount(t, m, "agent-1", 1)
+
+	if err := m.Input(att.TerminalID, []byte("echo KEEP-ACROSS\n")); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if strings.Contains(string(m.GetSnapshot(att.TerminalID)), "KEEP-ACROSS") {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+
+	att2, err := m.Open("agent-2", 80, 24, att.TerminalID, true)
+	if err != nil {
+		t.Fatalf("attach across agents: %v", err)
+	}
+	if att2.TerminalID != att.TerminalID {
+		t.Fatalf("attach returned %q, want %q", att2.TerminalID, att.TerminalID)
+	}
+	if !strings.Contains(string(att2.Replay), "KEEP-ACROSS") {
+		t.Errorf("replay missing earlier output: %q", att2.Replay)
+	}
+	if len(m.List("agent-2")) != 1 {
+		t.Errorf("attach across agents created a second session: %+v", m.List("agent-2"))
+	}
+	if err := m.Input(att.TerminalID, []byte("echo STILL-INPUT\n")); err != nil {
+		t.Fatalf("input after attach: %v", err)
+	}
+	deadline = time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if strings.Contains(string(m.GetSnapshot(att.TerminalID)), "STILL-INPUT") {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Error("input after cross-agent attach never reached the shell")
 }
 
 func TestTerminalResize(t *testing.T) {
@@ -399,11 +489,9 @@ func TestTerminalOpenUsesUserHomeEnv(t *testing.T) {
 	}
 }
 
-// TestTerminalOpenStartsInAgentWorkspace pins the other half of the terminal
-// path contract: HOME is the user home, but the shell starts in the agent's
-// own workspace (the agent home folder under <dataRoot>/agents). cd with no
-// arguments therefore lands in the user home, not here.
-func TestTerminalOpenStartsInAgentWorkspace(t *testing.T) {
+// TestTerminalOpenStartsInUserHome pins the terminal path contract: HOME is the
+// user home, and the shell starts in the user home too (the data root).
+func TestTerminalOpenStartsInUserHome(t *testing.T) {
 	m := newTestTerminals(t)
 	att, err := m.Open("agent-1", 80, 24, "", false)
 	if err != nil {
@@ -412,7 +500,7 @@ func TestTerminalOpenStartsInAgentWorkspace(t *testing.T) {
 	defer m.Kill(att.TerminalID)
 	waitTerminalCount(t, m, "agent-1", 1)
 
-	want := workspace.NewNamed("agent-1", m.homeName("agent-1"), m.dataRoot).AgentWorkspace()
+	want := m.dataRoot
 	if err := m.Input(att.TerminalID, []byte("printf 'PWD=%s\\n' \"$PWD\"\r")); err != nil {
 		t.Fatal(err)
 	}

@@ -151,6 +151,17 @@ describe('i18n language files', () => {
     }
     expect(mismatched).toEqual([])
   })
+
+  // The workspace UI's file browser asks the host for these keys; the scan above
+  // only sees the shell's own sources, so the three keys the agent home shortcut
+  // and the user-home root button read are pinned here by presence.
+  it('defines the file browser agent-home keys in both languages', () => {
+    for (const key of ['files.agentHome', 'files.agentHomeHint', 'files.userHome']) {
+      expect(locales.en.has(key), `en ${key}`).toBe(true)
+      expect(locales['zh-CN'].has(key), `zh-CN ${key}`).toBe(true)
+      expect(locales.en.get(key)).not.toBe(locales['zh-CN'].get(key))
+    }
+  })
 })
 
 // `bu.unit` is the definition-rename widgets' namespace in the business plugin,

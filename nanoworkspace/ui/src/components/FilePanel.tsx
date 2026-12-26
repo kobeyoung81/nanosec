@@ -21,6 +21,7 @@ import {
   FileSpreadsheet,
   FileText,
   Folder,
+  FolderInput,
   FolderPlus,
   FolderTree,
   LayoutDashboard,
@@ -43,9 +44,17 @@ import {
   renameEntry,
   uploadFile,
 } from '../api'
-import type { FileEntry, FileListing } from '../api'
-import { fallbackTarget, readAgentPath, writeAgentPath } from '../lib/browsingPath'
+import type { FileEntry, FileListing, FileRoot } from '../api'
+import { fallbackTarget, readAgentPath, readUserPath, writeAgentPath, writeUserPath } from '../lib/browsingPath'
+import { currentUser } from '../lib/clientState'
+import {
+  browseResolutionKind,
+  isProtectedEntry,
+  parentPath,
+  resolveUserBrowsePath,
+} from '../lib/userFilePath'
 import { canOpenFile, classifyFileType } from '../lib/fileTypes'
+import { fetchAgentHome } from '../lib/gitApi'
 import { previewTooLarge } from '../lib/binaryPreview'
 import { createChannelLogger } from '../lib/debug'
 import { getHost, setHost } from '../host'
@@ -116,10 +125,6 @@ function joinPath(dir: string, name: string): string {
 }
 
 const log = createChannelLogger('fileBrowser')
-
-// Structural entries that must not be deleted/renamed/copied/cut (the server
-// enforces the same protection; the UI disables the actions for clarity).
-const PROTECTED_NAMES = new Set(['sharedspace', 'agent', 'sessions', 'cron.json', 'media'])
 
 // copyPasteName returns a non-conflicting destination name for a copy: the plain
 // name first, then "name (copy).ext", "name (copy 2).ext", ...
@@ -194,10 +199,16 @@ function IconButton({
 export function FilePanel({
   ctx,
   agentId,
+  scope = 'agent',
+  selectedAgentId = null,
+  selectionReady = true,
   allowUpload = true,
 }: {
   ctx: PageContext
   agentId: string | null
+  scope?: 'agent' | 'user'
+  selectedAgentId?: string | null
+  selectionReady?: boolean
   allowUpload?: boolean
 }) {
   // The browser is the shell's own code: it renders here but borrows the shell's
@@ -205,38 +216,120 @@ export function FilePanel({
   setHost(ctx)
   const { api, toast, navigate } = ctx
   const { t } = useTranslation()
-  const [path, setPath] = useState('')
+  const [path, setPath] = useState<string | null>(scope === 'user' ? null : '')
+  const [agentHomePath, setAgentHomePath] = useState<string | null>(null)
+  const [lastAgent, setLastAgent] = useState<string | null>(null)
   const [recovering, setRecovering] = useState(false)
   const [selected, setSelected] = useState<FileEntry | null>(null)
   const [renameTarget, setRenameTarget] = useState<FileEntry | null>(null)
   const [renameValue, setRenameValue] = useState('')
   const [newFolderOpen, setNewFolderOpen] = useState(false)
   const [uploadOpen, setUploadOpen] = useState(false)
-  const [viewer, setViewer] = useState<FileEntry | null>(null)
+  const [viewer, setViewer] = useState<{ path: string; name: string } | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<FileEntry | null>(null)
   const [deleteBusy, setDeleteBusy] = useState(false)
   const [clipboard, setClipboard] = useState<{ mode: 'copy' | 'cut'; path: string; name: string } | null>(null)
 
-  const listingPath = agentId ? fileListingPath(agentId, path) : null
+  const account = currentUser()
+  const fileRoot: FileRoot = scope === 'user' ? 'user' : 'agent'
+  const dir = path ?? ''
+  const listingPath =
+    agentId && path !== null
+      ? scope === 'user'
+        ? fileListingPath(agentId, path, 'user')
+        : fileListingPath(agentId, path)
+      : null
   const { data, loading, error, refetch } = useApi<FileListing>(api, listingPath, api.bases.workspace)
 
   const entries = data?.entries ?? []
 
   // Resume where this agent was left browsing; empty means its home. Another
-  // agent's directory is never carried over.
+  // agent's directory is never carried over. Only the per-agent (full-page)
+  // scope keeps per-agent memory.
   useEffect(() => {
+    if (scope !== 'agent') {
+      return
+    }
     // Reading the per-agent path out of storage on an agent switch is an
     // intentional external-state effect.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setPath(readAgentPath('fileBrowser', agentId) ?? '')
-  }, [agentId])
+  }, [scope, agentId])
+
+  // The user-scoped browser: once the selected agent is settled (selectionReady),
+  // resolve the path from the user's memory, the selected agent's home, or — when
+  // the selection changes — the new agent's home. Before that, nothing is
+  // resolved, written or pinned.
+  useEffect(() => {
+    if (scope !== 'user' || !agentId || !selectionReady) {
+      return
+    }
+    let cancelled = false
+    void (async () => {
+      const kind = browseResolutionKind(path !== null, lastAgent, selectedAgentId)
+      if (kind === 'none') {
+        if (selectedAgentId === null) {
+          setAgentHomePath(null)
+          setLastAgent(null)
+        }
+        return
+      }
+      const readable = (candidate: string) =>
+        listFiles(agentId, candidate, 'user').then(() => true, () => false)
+      if (kind === 'initial') {
+        const defaultPath = selectedAgentId ? await fetchAgentHome(selectedAgentId) : null
+        if (cancelled) {
+          return
+        }
+        const next = await resolveUserBrowsePath({
+          kind: 'initial',
+          remembered: readUserPath('fileBrowser'),
+          defaultPath,
+          readable,
+        })
+        if (cancelled) {
+          return
+        }
+        setPath(next)
+        if (next !== null) {
+          writeUserPath('fileBrowser', next)
+        }
+        setAgentHomePath(defaultPath)
+        setLastAgent(selectedAgentId)
+        return
+      }
+      if (selectedAgentId === null) {
+        return
+      }
+      const home = await fetchAgentHome(selectedAgentId)
+      if (cancelled) {
+        return
+      }
+      const next = await resolveUserBrowsePath({ kind: 'switch', defaultPath: home, readable })
+      if (cancelled) {
+        return
+      }
+      if (next !== null) {
+        setPath(next)
+        writeUserPath('fileBrowser', next)
+        setSelected(null)
+        setRenameTarget(null)
+        setRenameValue('')
+      }
+      setAgentHomePath(home)
+      setLastAgent(selectedAgentId)
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [scope, agentId, selectedAgentId, selectionReady, account, path, lastAgent])
 
   // A remembered directory can be gone (the agent was re-provisioned, a folder
   // was deleted), and the listing then fails with the server's raw error. Fall
   // back to the agent's home instead — but only when the home answers: a
   // restarting container or a failing tunnel must keep the path the user was on.
   useEffect(() => {
-    if (!agentId || !error || path === '') {
+    if (scope !== 'agent' || !agentId || !error || path === null || path === '') {
       return
     }
     let cancelled = false
@@ -263,11 +356,47 @@ export function FilePanel({
     return () => {
       cancelled = true
     }
-  }, [agentId, error, path])
+  }, [scope, agentId, error, path])
+
+  // The user-scoped recovery: only a reachable agent home moves the path; a
+  // container that does not answer keeps the user's place and shows the error.
+  useEffect(() => {
+    if (scope !== 'user' || !agentId || !error || path === null || path === '') {
+      return
+    }
+    let cancelled = false
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setRecovering(true)
+    resolveUserBrowsePath({
+      kind: 'recover',
+      current: path,
+      defaultPath: agentHomePath,
+      readable: (candidate: string) => listFiles(agentId, candidate, 'user').then(() => true, () => false),
+    })
+      .then((next) => {
+        if (cancelled || next === null) {
+          return
+        }
+        log.info(`the remembered path is gone (${path}); back to the agent home`)
+        writeUserPath('fileBrowser', next)
+        setPath(next)
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (!cancelled) {
+          setRecovering(false)
+        }
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [scope, agentId, error, path, agentHomePath])
 
   const navigateTo = (nextPath: string) => {
     setPath(nextPath)
-    if (agentId) {
+    if (scope === 'user') {
+      writeUserPath('fileBrowser', nextPath)
+    } else if (agentId) {
       writeAgentPath('fileBrowser', agentId, nextPath)
     }
     setSelected(null)
@@ -276,7 +405,14 @@ export function FilePanel({
   }
 
   const goUp = () => {
-    const parts = path.split('/').filter(Boolean)
+    if (scope === 'user') {
+      const parent = parentPath(dir)
+      if (parent !== null) {
+        navigateTo(parent)
+      }
+      return
+    }
+    const parts = dir.split('/').filter(Boolean)
     parts.pop()
     navigateTo(parts.join('/'))
   }
@@ -290,7 +426,7 @@ export function FilePanel({
       return
     }
     try {
-      const blob = await downloadFile(agentId, joinPath(path, entry.name))
+      const blob = await downloadFile(agentId, joinPath(dir, entry.name), fileRoot)
       const url = URL.createObjectURL(blob)
       const anchor = document.createElement('a')
       anchor.href = url
@@ -311,7 +447,7 @@ export function FilePanel({
       return
     }
     if (entry.is_dir) {
-      navigateTo(joinPath(path, entry.name))
+      navigateTo(joinPath(dir, entry.name))
       return
     }
     if (!canOpenFile(entry.name)) {
@@ -325,7 +461,7 @@ export function FilePanel({
       void handleDownload(entry)
       return
     }
-    setViewer(entry)
+    setViewer({ path: joinPath(dir, entry.name), name: entry.name })
   }
 
   const startRename = () => {
@@ -357,7 +493,7 @@ export function FilePanel({
       return
     }
     try {
-      await renameEntry(agentId, joinPath(path, renameTarget.name), joinPath(path, next))
+      await renameEntry(agentId, joinPath(dir, renameTarget.name), joinPath(dir, next), fileRoot)
       toast.success(t('files.renamedTo', { name: next }))
       setSelected({ name: next, is_dir: renameTarget.is_dir })
       cancelRename()
@@ -373,7 +509,7 @@ export function FilePanel({
     }
     setDeleteBusy(true)
     try {
-      await deleteFile(agentId, joinPath(path, deleteTarget.name))
+      await deleteFile(agentId, joinPath(dir, deleteTarget.name), fileRoot)
       toast.success(t('files.deleted', { name: deleteTarget.name }))
       if (selected?.name === deleteTarget.name) {
         setSelected(null)
@@ -388,18 +524,18 @@ export function FilePanel({
   }
 
   const handleCopy = () => {
-    if (!selected || PROTECTED_NAMES.has(selected.name)) {
+    if (!selected || isProtectedEntry(scope, path ?? '', selected)) {
       return
     }
-    setClipboard({ mode: 'copy', path: joinPath(path, selected.name), name: selected.name })
+    setClipboard({ mode: 'copy', path: joinPath(dir, selected.name), name: selected.name })
     toast.success(t('files.copied', { name: selected.name }))
   }
 
   const handleCut = () => {
-    if (!selected || PROTECTED_NAMES.has(selected.name)) {
+    if (!selected || isProtectedEntry(scope, path ?? '', selected)) {
       return
     }
-    setClipboard({ mode: 'cut', path: joinPath(path, selected.name), name: selected.name })
+    setClipboard({ mode: 'cut', path: joinPath(dir, selected.name), name: selected.name })
     toast.success(t('files.cutToast', { name: selected.name }))
   }
 
@@ -408,7 +544,7 @@ export function FilePanel({
       return
     }
     const exists = (name: string) => entries.some((entry) => entry.name.toLowerCase() === name.toLowerCase())
-    const sameDir = clipboard.path === joinPath(path, clipboard.name)
+    const sameDir = clipboard.path === joinPath(dir, clipboard.name)
 
     if (clipboard.mode === 'copy') {
       if (sameDir) {
@@ -425,13 +561,13 @@ export function FilePanel({
     }
 
     const destName = clipboard.mode === 'copy' ? copyPasteName(clipboard.name, exists) : clipboard.name
-    const to = joinPath(path, destName)
+    const to = joinPath(dir, destName)
     try {
       if (clipboard.mode === 'copy') {
-        await copyEntry(agentId, clipboard.path, to)
+        await copyEntry(agentId, clipboard.path, to, fileRoot)
         toast.success(t('files.copiedTo', { name: clipboard.name, dest: destName }))
       } else {
-        await renameEntry(agentId, clipboard.path, to)
+        await renameEntry(agentId, clipboard.path, to, fileRoot)
         toast.success(t('files.movedTo', { name: clipboard.name, dest: destName }))
       }
       setClipboard(null)
@@ -444,35 +580,70 @@ export function FilePanel({
 
   const isRenaming = (entry: FileEntry) => renameTarget?.name === entry.name
 
-  const viewerPath = viewer ? joinPath(path, viewer.name) : null
-
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex min-w-0 shrink-0 items-center gap-1 border-b px-2 py-1">
         <IconButton tooltip={t('files.up')} label={t('files.up')} disabled={!path || !agentId} onClick={goUp}>
           <FolderTree className="h-4 w-4 text-primary" />
         </IconButton>
-        {path
-          ? (() => {
-              const segments = path.split('/').filter(Boolean)
-              return (
-                <>
-                  {segments.map((segment, index) => (
-                    <button
-                      key={`${index}-${segment}`}
-                      type="button"
-                      onClick={() => navigateTo(segments.slice(0, index + 1).join('/'))}
-                      className="truncate rounded px-1 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-                      title={path}
-                    >
-                      {index > 0 ? `\u00A0/ ${segment}` : segment}
-                    </button>
-                  ))}
-                </>
-              )
-            })()
-          : null}
-        <div className="ml-auto">
+        {scope === 'user' ? (
+          (() => {
+            const segments = dir.split('/').filter(Boolean)
+            return (
+              <div className="flex min-w-0 flex-1 items-center overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => navigateTo('')}
+                  className="min-w-0 truncate rounded px-1 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                  title={dir}
+                >
+                  {t('files.userHome')}
+                </button>
+                {segments.map((segment, index) => (
+                  <button
+                    key={`${index}-${segment}`}
+                    type="button"
+                    onClick={() => navigateTo(segments.slice(0, index + 1).join('/'))}
+                    className="min-w-0 truncate rounded px-1 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                    title={dir}
+                  >
+                    {`\u00A0/ ${segment}`}
+                  </button>
+                ))}
+              </div>
+            )
+          })()
+        ) : path ? (
+          (() => {
+            const segments = path.split('/').filter(Boolean)
+            return (
+              <>
+                {segments.map((segment, index) => (
+                  <button
+                    key={`${index}-${segment}`}
+                    type="button"
+                    onClick={() => navigateTo(segments.slice(0, index + 1).join('/'))}
+                    className="truncate rounded px-1 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                    title={path}
+                  >
+                    {index > 0 ? `\u00A0/ ${segment}` : segment}
+                  </button>
+                ))}
+              </>
+            )
+          })()
+        ) : null}
+        <div className={scope === 'user' ? 'ml-auto flex shrink-0 items-center gap-0.5' : 'ml-auto'}>
+          {scope === 'user' ? (
+            <IconButton
+              tooltip={t('files.agentHomeHint')}
+              label={t('files.agentHome')}
+              disabled={!agentHomePath}
+              onClick={() => agentHomePath && navigateTo(agentHomePath)}
+            >
+              <FolderInput className="h-3.5 w-3.5" />
+            </IconButton>
+          ) : null}
           <IconButton
             tooltip={t('files.fullscreen')}
             label={t('files.openFullPage')}
@@ -504,7 +675,7 @@ export function FilePanel({
         <IconButton
           tooltip={t('common.rename')}
           label={t('files.renameSelected')}
-          disabled={!allowUpload || !selected || PROTECTED_NAMES.has(selected.name) || !agentId}
+          disabled={!allowUpload || !selected || isProtectedEntry(scope, path ?? '', selected) || !agentId}
           onClick={startRename}
         >
           <Pencil className="h-3.5 w-3.5" />
@@ -512,7 +683,7 @@ export function FilePanel({
         <IconButton
           tooltip={t('common.copy')}
           label={t('files.copySelected')}
-          disabled={!allowUpload || !selected || PROTECTED_NAMES.has(selected.name) || !agentId}
+          disabled={!allowUpload || !selected || isProtectedEntry(scope, path ?? '', selected) || !agentId}
           onClick={handleCopy}
         >
           <Copy className="h-3.5 w-3.5" />
@@ -520,7 +691,7 @@ export function FilePanel({
         <IconButton
           tooltip={t('files.cut')}
           label={t('files.cutSelected')}
-          disabled={!allowUpload || !selected || PROTECTED_NAMES.has(selected.name) || !agentId}
+          disabled={!allowUpload || !selected || isProtectedEntry(scope, path ?? '', selected) || !agentId}
           onClick={handleCut}
         >
           <Scissors className="h-3.5 w-3.5" />
@@ -552,7 +723,7 @@ export function FilePanel({
         <IconButton
           tooltip={t('common.delete')}
           label={t('files.deleteSelected')}
-          disabled={!allowUpload || !selected || PROTECTED_NAMES.has(selected.name) || !agentId}
+          disabled={!allowUpload || !selected || isProtectedEntry(scope, path ?? '', selected) || !agentId}
           onClick={() => selected && setDeleteTarget(selected)}
         >
           <Trash2 className="h-3.5 w-3.5" />
@@ -573,7 +744,7 @@ export function FilePanel({
             className="w-full"
           />
         </div>
-      ) : loading || recovering ? (
+      ) : loading || recovering || (scope === 'user' && path === null) ? (
         <div className="flex flex-col gap-2 p-3">
           {Array.from({ length: 8 }).map((_, index) => (
             <Skeleton key={index} className="h-9 w-full" />
@@ -671,7 +842,8 @@ export function FilePanel({
           open
           onOpenChange={setNewFolderOpen}
           agentId={agentId}
-          dir={path}
+          dir={dir}
+          root={fileRoot}
           existingNames={entries.map((entry) => entry.name)}
           onCreated={() => {
             setNewFolderOpen(false)
@@ -685,7 +857,8 @@ export function FilePanel({
           open
           onOpenChange={setUploadOpen}
           agentId={agentId}
-          dir={path}
+          dir={dir}
+          root={fileRoot}
           onUploaded={() => {
             setUploadOpen(false)
             refetch()
@@ -693,14 +866,15 @@ export function FilePanel({
         />
       ) : null}
 
-      {viewer && agentId && viewerPath ? (
+      {viewer && agentId ? (
         <FileDialog
           open
           onOpenChange={() => setViewer(null)}
           agentId={agentId}
-          path={viewerPath}
+          path={viewer.path}
           name={viewer.name}
           canEdit={allowUpload}
+          root={fileRoot}
           onChanged={() => refetch()}
         />
       ) : null}
@@ -770,6 +944,7 @@ function NewFolderDialog({
   onOpenChange,
   agentId,
   dir,
+  root,
   existingNames,
   onCreated,
 }: {
@@ -777,6 +952,7 @@ function NewFolderDialog({
   onOpenChange: (open: boolean) => void
   agentId: string | null
   dir: string
+  root: FileRoot
   existingNames: string[]
   onCreated: () => void
 }) {
@@ -811,7 +987,7 @@ function NewFolderDialog({
     setBusy(true)
     setError(null)
     try {
-      await createFolder(agentId, joinPath(dir, trimmed))
+      await createFolder(agentId, joinPath(dir, trimmed), root)
       toast.success(t('files.createdFolder', { name: trimmed }))
       onCreated()
     } catch (err) {
@@ -855,12 +1031,14 @@ function UploadDialog({
   onOpenChange,
   agentId,
   dir,
+  root,
   onUploaded,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   agentId: string | null
   dir: string
+  root: FileRoot
   onUploaded: () => void
 }) {
   const toast = getHost().toast
@@ -878,7 +1056,7 @@ function UploadDialog({
     try {
       const filename = file.name.trim()
       const target = targetDir.trim()
-      await uploadFile(agentId, joinPath(target, filename), file)
+      await uploadFile(agentId, joinPath(target, filename), file, root)
       toast.success(t('files.uploaded', { name: filename }))
       onUploaded()
     } catch (err) {

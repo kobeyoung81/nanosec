@@ -1,8 +1,11 @@
 // Terminal sessions for the agent container. The hypervisor spawns interactive
-// bash processes (one per terminal) under a PTY. The two paths are deliberate
-// and differ: the shell's working directory (its starting point) is the agent's
-// own workspace, while HOME is the container user's home. So 'cd' with no
-// argument lands in the user home, not in the agent workspace.
+// bash processes (one per terminal) under a PTY. Sessions belong to the
+// container's user, not to an agent: the shell's starting directory is the data
+// root (the user's home), and HOME is the container user's home — so 'cd' with
+// no argument and the starting point are the same place.
+//
+// AgentID is recorded only as provenance (which agent asked for the session);
+// it never filters list/attach/kill.
 //
 // This is the terminal's contract only. The agent process itself keeps a
 // different HOME (main.go points it at the agent root so tool state stays
@@ -29,18 +32,16 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/kobeyoung81/nanosec/nanoprotocol"
 	"github.com/creack/pty"
 	"github.com/google/uuid"
-
-	"github.com/kobeyoung81/nanosec/nanoagent/internal/workspace"
+	"github.com/kobeyoung81/nanosec/nanoprotocol"
 )
 
 // terminalRingSize bounds the replay buffer per terminal session.
 const terminalRingSize = 64 << 10
 
-// maxTerminalsPerAgent caps concurrent sessions per agent (oldest reaped).
-const maxTerminalsPerAgent = 5
+// maxTerminals caps concurrent sessions per container (oldest reaped).
+const maxTerminals = 5
 
 // currentUser resolves the runtime identity. It is a package variable so tests
 // can simulate a machine where /etc/passwd cannot be read — the one failure
@@ -134,10 +135,9 @@ type TerminalManager struct {
 	dataRoot string
 	sessions map[string]*TerminalSession // terminal_id → session
 
-	// homeName resolves an agent id to its home folder name (registry-backed),
-	// used to build the shell's starting directory (the agent's own workspace
-	// under <dataRoot>/agents). It is deliberately not used for HOME. Defaults
-	// to the agent id.
+	// homeName is retained for wire compatibility (main.go still calls
+	// SetHomeResolver). New sessions start in the data root, so it no longer
+	// shapes the shell's starting directory.
 	homeName func(agentID string) string
 
 	// send, when non-nil, writes a tunnel frame back to the bus. It is
@@ -154,9 +154,9 @@ func NewTerminalManager(dataRoot string) *TerminalManager {
 	}
 }
 
-// SetHomeResolver wires the agentID -> home folder name lookup used to build
-// the shell's starting directory (the agent's own workspace). It does not
-// affect HOME.
+// SetHomeResolver stores the agentID -> home folder name lookup. It no longer
+// affects the shell's starting directory (sessions start in the data root); it
+// stays so existing wiring keeps compiling. It does not affect HOME.
 func (m *TerminalManager) SetHomeResolver(fn func(agentID string) string) {
 	if fn != nil {
 		m.homeName = fn
@@ -170,15 +170,14 @@ func (m *TerminalManager) SetSender(send func(nanoprotocol.Message)) {
 	m.mu.Unlock()
 }
 
-// List returns the live sessions for an agent, oldest first.
+// List returns every live session in the container, oldest first. The agentID
+// parameter is kept for signature stability and is not a filter: the terminal
+// table belongs to the container's user.
 func (m *TerminalManager) List(agentID string) []TerminalInfo {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var out []TerminalInfo
 	for _, s := range m.sessions {
-		if s.AgentID != agentID {
-			continue
-		}
 		out = append(out, TerminalInfo{
 			TerminalID: s.ID,
 			AgentID:    s.AgentID,
@@ -198,14 +197,16 @@ func (m *TerminalManager) Get(terminalID string) (*TerminalSession, bool) {
 }
 
 // Open attaches to an existing session (optionally replaying its ring buffer)
-// or spawns a new bash session for the agent. If the agent is already at the
+// or spawns a new bash session for the container's user. A terminal_id that
+// exists is attached regardless of which agent asked for it; a new session
+// starts in the data root (the user's home). If the container is already at the
 // session cap the oldest session is reaped to make room.
 func (m *TerminalManager) Open(agentID string, cols, rows int, terminalID string, replay bool) (*Attachment, error) {
 	if terminalID != "" {
 		m.mu.Lock()
 		s, ok := m.sessions[terminalID]
 		m.mu.Unlock()
-		if ok && s.AgentID == agentID {
+		if ok {
 			if cols > 0 && rows > 0 {
 				_ = applySize(s, cols, rows)
 			}
@@ -222,17 +223,11 @@ func (m *TerminalManager) Open(agentID string, cols, rows int, terminalID string
 	}
 
 	m.mu.Lock()
-	count := 0
-	for _, s := range m.sessions {
-		if s.AgentID == agentID {
-			count++
-		}
-	}
-	if count >= maxTerminalsPerAgent {
-		// Reap the oldest session for this agent to make room.
+	if len(m.sessions) >= maxTerminals {
+		// Reap the oldest session in the container to make room.
 		var oldest *TerminalSession
 		for _, s := range m.sessions {
-			if s.AgentID == agentID && (oldest == nil || s.CreatedAt.Before(oldest.CreatedAt)) {
+			if oldest == nil || s.CreatedAt.Before(oldest.CreatedAt) {
 				oldest = s
 			}
 		}
@@ -244,8 +239,7 @@ func (m *TerminalManager) Open(agentID string, cols, rows int, terminalID string
 	}
 
 	id := uuid.NewString()
-	dir := workspace.NewNamed(agentID, m.homeName(agentID), m.dataRoot).AgentWorkspace()
-	sess, err := m.spawn(id, agentID, dir, cols, rows)
+	sess, err := m.spawn(id, agentID, m.dataRoot, cols, rows)
 	if err != nil {
 		m.mu.Unlock()
 		return nil, err
@@ -278,8 +272,8 @@ func (m *TerminalManager) spawn(id, agentID, dir string, cols, rows int) (*Termi
 	// prompt, ls --color=auto and LS_COLORS). The agent process itself keeps a
 	// different HOME — main.go points it at the agent root so tool state stays
 	// per-agent — and the two are deliberately separate: this is the user-level
-	// channel, that is the agent-level one. The working directory is the agent's
-	// own workspace, so 'cd ~' lands in the user home.
+	// channel, that is the agent-level one. The working directory is the user's
+	// home (the data root), so the starting point and 'cd ~' are the same place.
 	if home := terminalHome(); home != "" {
 		env = withEnv(env, "HOME", home)
 	} else {

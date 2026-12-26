@@ -195,6 +195,15 @@ export async function fetchGitInfo(agentId: string): Promise<GitHomeInfo> {
   return getJson(gitUrl(agentId, 'info'))
 }
 
+/**
+ * fetchAgentHome returns the agent's home folder (data-root relative), or null
+ * when the container could not be reached. The home belongs to the given agent
+ * id, so callers pass the selected agent.
+ */
+export async function fetchAgentHome(agentId: string): Promise<string | null> {
+  return fetchGitInfo(agentId).then((info) => (info.agent_home ? info.agent_home : null), () => null)
+}
+
 export async function listGitDir(agentId: string, path: string): Promise<GitFileListing> {
   return getJson(gitUrl(agentId, 'list', { path }))
 }

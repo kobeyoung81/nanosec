@@ -72,6 +72,8 @@ export function agentWsUrl(agentId: string, token: string, sessionId?: string): 
 
 // agentTerminalWsUrl points at the gateway's terminal WebSocket. Terminal io is
 // multiplexed on one socket per panel; sessions are identified per frame.
+// agentId is a container access id so the address does not move when the
+// selected agent changes.
 export function agentTerminalWsUrl(agentId: string, token: string): string {
   let base: string
   if (GATEWAY_URL) {

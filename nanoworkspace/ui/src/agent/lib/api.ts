@@ -387,6 +387,9 @@ export type TerminalAttachment = {
   replay?: string
 }
 
+// Terminal sessions belong to the container (the user), not to an agent. The
+// agentId parameter is a container access id (any agent of the user resolves
+// the same container tunnel); listTerminals returns every session in it.
 export async function listTerminals(agentId: string): Promise<TerminalSessionInfo[]> {
   const data = await fetchJson<{ terminals: TerminalSessionInfo[] }>(
     `/agents/${encodeURIComponent(agentId)}/terminals`,
@@ -395,6 +398,9 @@ export async function listTerminals(agentId: string): Promise<TerminalSessionInf
   return data.terminals ?? []
 }
 
+// attachTerminal opens a new session or attaches to the given terminal_id; an
+// existing id attaches regardless of which agent asked for it. agentId is a
+// container access id.
 export async function attachTerminal(
   agentId: string,
   body: { terminal_id?: string; cols?: number; rows?: number },
@@ -406,6 +412,8 @@ export async function attachTerminal(
   )
 }
 
+// killTerminal ends any session in the container; agentId is a container access
+// id, not a filter.
 export async function killTerminal(agentId: string, terminalId: string): Promise<{ status: string }> {
   return deleteJson<{ status: string }>(
     `/agents/${encodeURIComponent(agentId)}/terminals/${encodeURIComponent(terminalId)}`,

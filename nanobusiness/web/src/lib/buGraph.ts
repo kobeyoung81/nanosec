@@ -5,9 +5,9 @@
 // definition (revise edges), so the ranking below is a longest-path pass with a
 // cycle guard rather than a topological sort that would drop nodes.
 //
-// The layout is a swimlane: one row per role, tasks in execution order inside
-// the row. A long pipeline grows vertically, not horizontally, so the picture
-// stays readable without zooming out.
+// The layout is grouped by role: tasks in execution order inside the role.
+// Where the columns and rows sit, and how the edges are routed between them,
+// is in `buGraphLayout.ts`.
 
 export type GraphTask = { key: string; title: string; role: string }
 export type GraphTransition = { id: string; from: string; to: string }
@@ -16,7 +16,7 @@ export type GraphEdge = { id: string; from: string; to: string }
 
 export type Graph = { nodes: GraphNode[]; edges: GraphEdge[]; roles: string[]; maxPerRole: number }
 
-/** buildGraph ranks the tasks, then groups them into role swimlanes. */
+/** buildGraph ranks the tasks, then groups them by role. */
 export function buildGraph(tasks: GraphTask[], transitions: GraphTransition[]): Graph {
   const keys = new Set(tasks.map((t) => t.key))
   const edges: GraphEdge[] = transitions

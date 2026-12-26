@@ -103,3 +103,54 @@
   .dark .bg-accent\/40 { background-color: rgb(29 42 59 / 0.4); }
   .dark .bg-muted-foreground\/50 { background-color: rgb(169 183 200 / 0.5); }
 }
+
+/*
+ * The projection graph's role palette.
+ *
+ * One colour per role column, fixed by column order (`roleIndex % 8`), so the
+ * columns of a flow are always distinguishable and the same role reads the same
+ * in every flow. Both themes are declared here and follow `.dark`, the class the
+ * shell toggles on the root element — a theme switch needs no JS. The hues clear
+ * CIELAB ΔE*ab 12 from each other; the edge colour clears 3:1 against the
+ * canvas and the task name clears 4.5:1 against the card.
+ */
+:root {
+  --bu-role-1: #1d4ed8;
+  --bu-role-2: #c2410c;
+  --bu-role-3: #15803d;
+  --bu-role-4: #7e22ce;
+  --bu-role-5: #0e7490;
+  --bu-role-6: #be185d;
+  --bu-role-7: #a16207;
+  --bu-role-8: #4d7c0f;
+  --bu-edge: #475569;
+}
+
+.dark {
+  --bu-role-1: #7aa7ff;
+  --bu-role-2: #ff9e64;
+  --bu-role-3: #4ade80;
+  --bu-role-4: #c084fc;
+  --bu-role-5: #22d3ee;
+  --bu-role-6: #f472b6;
+  --bu-role-7: #facc15;
+  --bu-role-8: #a3e635;
+  --bu-edge: #94a3b8;
+}
+
+.bu-role-1 { color: var(--bu-role-1); }
+.bu-role-2 { color: var(--bu-role-2); }
+.bu-role-3 { color: var(--bu-role-3); }
+.bu-role-4 { color: var(--bu-role-4); }
+.bu-role-5 { color: var(--bu-role-5); }
+.bu-role-6 { color: var(--bu-role-6); }
+.bu-role-7 { color: var(--bu-role-7); }
+.bu-role-8 { color: var(--bu-role-8); }
+
+.bu-role-label { font-size: 11px; font-weight: 600; fill: currentColor; }
+.bu-node { fill: var(--card); stroke: currentColor; stroke-width: 1; }
+.bu-node-picked { fill: var(--primary-weak); stroke-width: 2; }
+.bu-node-name { fill: var(--foreground); font-size: 11px; font-weight: 600; }
+.bu-node-key { fill: var(--muted-foreground); font-size: 9px; }
+.bu-edge { fill: none; stroke: var(--bu-edge); stroke-width: 1.5; }
+.bu-arrow-tip { fill: var(--bu-edge); }

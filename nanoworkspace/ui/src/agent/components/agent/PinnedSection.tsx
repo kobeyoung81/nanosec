@@ -11,7 +11,7 @@ export function PinnedSection({ count, children }: { count: number; children: Re
   const { t } = useTranslation()
 
   return (
-    <section className="mb-1 flex max-h-[40%] flex-col" data-object-section="pinned" data-pinned="">
+    <section className="mb-1 flex flex-col" data-object-section="pinned" data-pinned="">
       <div className="flex h-6 shrink-0 items-center gap-1.5 px-2 text-xs font-medium text-muted-foreground">
         <Pin className="h-3 w-3" />
         {t('agent.pinned')}
@@ -19,10 +19,9 @@ export function PinnedSection({ count, children }: { count: number; children: Re
           {count}
         </span>
       </div>
-      {/* Ten pins must not push the groups off the pane. The cap has to sit on the
-          section: a percentage max-height on the body would resolve against the
-          section's auto height and do nothing (measured: 312px of 328px). */}
-      <div className="min-h-0 flex-1 overflow-y-auto" data-pinned-body data-pinned-list="">
+      {/* The pins grow to whatever they need: the panel's own list is the only
+          scroller, so a long pinned block pushes the rest of the sidebar down. */}
+      <div data-pinned-body data-pinned-list="">
         {children}
       </div>
     </section>

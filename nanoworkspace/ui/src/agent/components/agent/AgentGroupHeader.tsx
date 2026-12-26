@@ -1,14 +1,15 @@
-// The header of one agent group: a collapsible row that doubles as the pointer
-// drag handle for reordering the groups themselves. The ungrouped bucket renders
-// through the same component but without a menu or a handle — it is a place, not
-// a group the user created.
+// The header of one agent group: a collapsible row that doubles as the long-press
+// handle for reordering the groups themselves. The ungrouped bucket renders
+// through the same component but without a menu and without a drag — it is a
+// place, not a group the user created.
 //
-// The drag follows the workbench's own pointer pattern (no drag library): the
-// handle starts a drag, the parent tracks the pointer and resolves the target.
+// The drag follows the workbench's own pointer pattern (no drag library): long
+// pressing the header starts a drag, the parent tracks the pointer and resolves
+// the target.
 
 import type { PointerEvent as ReactPointerEvent } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ChevronDown, ChevronRight, FolderPlus, GripVertical, MoreHorizontal, Pencil, Trash2 } from 'lucide-react'
+import { ChevronDown, ChevronRight, FolderPlus, MoreHorizontal, Pencil, Trash2 } from 'lucide-react'
 import { Badge } from '../ui/badge'
 import { Button } from '../ui/button'
 import {
@@ -31,7 +32,7 @@ export function AgentGroupHeader({
   onRename,
   onDelete,
   onNewAgent,
-  onGripPointerDown,
+  onPressStart,
 }: {
   bucket: AgentBucket
   collapsed: boolean
@@ -41,7 +42,8 @@ export function AgentGroupHeader({
   onRename: () => void
   onDelete: () => void
   onNewAgent: () => void
-  onGripPointerDown: (event: ReactPointerEvent) => void
+  /** Starts the long-press drag; absent on the ungrouped bucket. */
+  onPressStart?: (event: ReactPointerEvent) => void
 }) {
   const { t } = useTranslation()
   const real = isRealGroup(bucket)
@@ -53,24 +55,12 @@ export function AgentGroupHeader({
       data-agent-group={bucket.id}
       data-agent-group-header={bucket.id}
     >
-      {real ? (
-        <button
-          type="button"
-          onPointerDown={onGripPointerDown}
-          className="flex h-5 w-4 shrink-0 cursor-grab touch-none items-center justify-center text-muted-foreground/60 hover:text-foreground active:cursor-grabbing"
-          aria-label={t('agent.groups.reorder')}
-        >
-          <GripVertical className="h-3.5 w-3.5" />
-        </button>
-      ) : (
-        <span className="w-4 shrink-0" />
-      )}
-
       <button
         type="button"
         onClick={onToggle}
+        onPointerDown={real ? onPressStart : undefined}
         aria-expanded={!collapsed}
-        className="flex min-w-0 flex-1 items-center gap-1.5 rounded px-0.5 py-0.5 text-left text-muted-foreground hover:text-foreground"
+        className="flex min-w-0 flex-1 select-none items-center gap-1.5 rounded px-0.5 py-0.5 text-left text-muted-foreground hover:text-foreground [-webkit-touch-callout:none]"
       >
         {collapsed ? <ChevronRight className="h-3.5 w-3.5 shrink-0" /> : <ChevronDown className="h-3.5 w-3.5 shrink-0" />}
         <span className="truncate text-xs font-medium">{name}</span>

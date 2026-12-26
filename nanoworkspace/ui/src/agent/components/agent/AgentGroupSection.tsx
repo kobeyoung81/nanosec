@@ -1,7 +1,7 @@
 // One group in the sidebar: a header plus the agents that belong to it. The
-// whole section is the drop area for agents; the header's grip starts the drag
-// that reorders groups. Both are pointer-driven (see hooks/usePointerDrag), the
-// same mechanism the workbench uses for its docks.
+// whole section is the drop area for agents and the header starts the long-press
+// drag that reorders groups. Both are pointer-driven (see hooks/usePointerDrag),
+// the same mechanism the workbench uses for its docks.
 
 import type { PointerEvent as ReactPointerEvent } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -33,7 +33,7 @@ export function AgentGroupSection({
   onEditAgent,
   onDeleteAgent,
   onMoveAgent,
-  onGripPointerDown,
+  onPressStart,
   extrasFor,
 }: {
   bucket: AgentBucket
@@ -58,7 +58,7 @@ export function AgentGroupSection({
   onEditAgent: (agent: Agent) => void
   onDeleteAgent: (agent: Agent) => void
   onMoveAgent: (agentId: string, groupID: string) => void
-  onGripPointerDown: (kind: 'agent' | 'group', id: string, event: ReactPointerEvent) => void
+  onPressStart: (kind: 'agent' | 'group', id: string, event: ReactPointerEvent) => void
   /** Pin state and inline expansion for one row (the sidebar owns the state). */
   extrasFor?: (agent: Agent) => AgentRowExtras
 }) {
@@ -81,6 +81,7 @@ export function AgentGroupSection({
     <div
       className={cn('relative rounded-md transition-colors', dropTarget && 'bg-primary/5')}
       data-agent-group-section={bucket.id}
+      data-agent-drop={dropTarget ? 'inside' : undefined}
     >
       {groupDropLine === 'before' ? (
         <span
@@ -97,7 +98,7 @@ export function AgentGroupSection({
         onRename={onRename}
         onDelete={onDelete}
         onNewAgent={onNewAgent}
-        onGripPointerDown={(event) => onGripPointerDown('group', bucket.id, event)}
+        onPressStart={(event) => onPressStart('group', bucket.id, event)}
       />
       {groupDropLine === 'after' ? (
         <span
@@ -126,7 +127,7 @@ export function AgentGroupSection({
                 onEdit={() => onEditAgent(agent)}
                 onDelete={() => onDeleteAgent(agent)}
                 onMove={(groupID) => onMoveAgent(agent.id, groupID)}
-                onGripPointerDown={(event) => onGripPointerDown('agent', agent.id, event)}
+                onPressStart={(event) => onPressStart('agent', agent.id, event)}
                 extras={extrasFor?.(agent)}
               />
             ))

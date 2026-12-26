@@ -24,4 +24,13 @@ describe('workbench run card', () => {
     expect(source).not.toContain('run.done')
     expect(source).not.toContain('run.total')
   })
+
+  it('first line leads with the workflow name', () => {
+    expect(source).toContain('const workflowName = runFlowLabel(run)')
+    const top = source.slice(source.indexOf('data-run-line="top"'), source.indexOf('data-run-line="bottom"'))
+    expect(top).toContain('{workflowName}')
+    expect(top).toContain('text-sm font-medium')
+    expect(top.indexOf('{workflowName}')).toBeLessThan(top.indexOf('run.id.slice(-8)'))
+    expect(top).toContain('font-mono text-xs text-muted-foreground')
+  })
 })

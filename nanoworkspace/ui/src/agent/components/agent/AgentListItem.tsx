@@ -1,9 +1,9 @@
-// One agent row in the sidebar. The grip starts the pointer drag; the row itself
-// stays a normal button so clicking selects without a drag threshold.
+// One agent row in the sidebar. The row itself is still a normal button: a short
+// click selects, a long press (handled by the page's pointer drag) reorders it.
 
 import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ChevronRight, FolderInput, GripVertical, MoreHorizontal, Pencil, Pin, RefreshCw, Trash2 } from 'lucide-react'
+import { ChevronRight, FolderInput, MoreHorizontal, Pencil, Pin, RefreshCw, Trash2 } from 'lucide-react'
 import { Button } from '../ui/button'
 import {
   DropdownMenu,
@@ -49,7 +49,7 @@ export function AgentListItem({
   onEdit,
   onDelete,
   onMove,
-  onGripPointerDown,
+  onPressStart,
   extras,
 }: {
   agent: Agent
@@ -65,7 +65,8 @@ export function AgentListItem({
   onDelete: () => void
   /** Empty string moves the agent out of every group. */
   onMove: (groupID: string) => void
-  onGripPointerDown: (event: ReactPointerEvent) => void
+  /** Starts the long-press drag; absent where the row must not be dragged. */
+  onPressStart?: (event: ReactPointerEvent) => void
   /** Pin state and inline expansion; absent in surfaces that only list agents. */
   extras?: AgentRowExtras
 }) {
@@ -90,18 +91,11 @@ export function AgentListItem({
       ) : null}
       <button
         type="button"
-        onPointerDown={onGripPointerDown}
-        className="flex h-7 w-4 shrink-0 cursor-grab touch-none items-center justify-center text-muted-foreground/50 hover:text-foreground active:cursor-grabbing"
-        aria-label={t('agent.groups.moveTo')}
-      >
-        <GripVertical className="h-3.5 w-3.5" />
-      </button>
-      <button
-        type="button"
         onClick={onSelect}
+        onPointerDown={onPressStart}
         data-agent-select={agent.id}
         className={cn(
-          'flex min-w-0 flex-1 items-center gap-2.5 rounded-md pl-1.5 pr-2.5 py-1.5 text-left transition-colors',
+          'flex min-w-0 flex-1 select-none items-center gap-2.5 rounded-md pl-1.5 pr-2.5 py-1.5 text-left transition-colors [-webkit-touch-callout:none]',
           selected ? 'text-primary' : 'text-muted-foreground hover:bg-accent hover:text-foreground',
         )}
       >

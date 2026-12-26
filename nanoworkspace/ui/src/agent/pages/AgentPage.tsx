@@ -97,7 +97,7 @@ import {
 } from '../lib/agentPins'
 import { channelSections } from '../lib/channelSections'
 import { listThreads, type Thread } from '../lib/threads'
-import { groupPlacement, moveGroupOrder } from '../lib/agentDrag'
+import { agentDropTarget, ghostLabel, groupDropTarget, moveGroupOrder, insertID } from '../lib/agentDrag'
 import { usePointerDrag, type PointerDrag } from '../hooks/usePointerDrag'
 import {
   createAgentGroup,
@@ -1060,19 +1060,15 @@ function SignedInAgent({ userId }: { userId: string }) {
         ...group,
         agents: group.agents.filter((id) => id !== agentID),
       }))
-      const nextUngrouped = previousUngrouped.filter((id) => id !== agentID)
+      let nextUngrouped = previousUngrouped.filter((id) => id !== agentID)
       if (groupID === '') {
-        const index = overAgentID ? nextUngrouped.indexOf(overAgentID) : -1
-        const at = index >= 0 ? (placement === 'before' ? index : index + 1) : nextUngrouped.length
-        nextUngrouped.splice(at, 0, agentID)
+        nextUngrouped = insertID(nextUngrouped, agentID, overAgentID, placement)
       } else {
         const target = nextGroups.find((group) => group.id === groupID)
         if (!target) {
           return
         }
-        const index = overAgentID ? target.agents.indexOf(overAgentID) : -1
-        const at = index >= 0 ? (placement === 'before' ? index : index + 1) : target.agents.length
-        target.agents.splice(at, 0, agentID)
+        target.agents = insertID(target.agents, agentID, overAgentID, placement)
       }
 
       groupsRef.current = nextGroups
@@ -1113,24 +1109,6 @@ function SignedInAgent({ userId }: { userId: string }) {
     setFormGroupID(groupID)
     setFormOpen(true)
   }, [])
-
-  // Selecting an agent that lives in a collapsed group must reveal it: the row
-  // the sidebar is meant to highlight would otherwise be invisible.
-  useEffect(() => {
-    if (!selectedAgent) {
-      return
-    }
-    const groupID = agents.find((agent) => agent.id === selectedAgent)?.group_id ?? ''
-    if (!groupID || !collapsedGroups.includes(groupID)) {
-      return
-    }
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setCollapsedGroups((current) => {
-      const next = current.filter((id) => id !== groupID)
-      writeState('agentGroups', 'collapsed', next)
-      return next
-    })
-  }, [selectedAgent, agents, collapsedGroups])
 
   const selected = agents.find((agent) => agent.id === selectedAgent) ?? null
 
@@ -1693,14 +1671,15 @@ function AgentsPanel() {
   const [groupDialog, setGroupDialog] = useState<{ mode: 'create' | 'rename'; group?: AgentGroup } | null>(null)
   const [deleteGroupTarget, setDeleteGroupTarget] = useState<AgentGroup | null>(null)
   const [groupBusy, setGroupBusy] = useState(false)
-  // Drag follows the workbench's own pointer pattern (see workbench/Workbench.tsx).
-  // It is pointer-based, so a touch screen gets it too: the grip carries
-  // touch-action: none, which keeps the gesture from scrolling the list.
+  // Drag follows the artifact library's long-press pointer pattern (see
+  // nanoartifacts/web/src/app.tsx: beginPress): holding a row or a group header
+  // starts the drag. The long-press surfaces carry select-none, not
+  // touch-action: none, so a swipe before the hold still scrolls the list.
 
-  // Resolve the element under the pointer: the section it belongs to is the
-  // target group; a header also decides whether the dragged group lands before
-  // or after it (the same "pointer side" rule the dock headers use).
-  const resolveDrop = (x: number, y: number, kind: string) => {
+  // Resolve the element under the pointer into DOM facts only: the section it
+  // belongs to, the row under the pointer and the row's box; lib/agentDrag
+  // decides what lands where (and refuses the dragged item as its own target).
+  const resolveDrop = (x: number, y: number, kind: string, draggedID: string) => {
     const element = document.elementFromPoint(x, y)
     const section = element?.closest('[data-agent-group-section]') as HTMLElement | null
     if (!section || section.dataset.agentGroupSection === undefined) {
@@ -1712,18 +1691,14 @@ function AgentsPanel() {
     // before or after the row under the pointer, or at the end of the group.
     if (kind === 'group') {
       const rect = section.getBoundingClientRect()
-      return { overID, placement: groupPlacement(y, rect.top, rect.height) }
+      return groupDropTarget(draggedID, overID, y, rect.top, rect.height)
     }
     const row = element?.closest('[data-agent-row]') as HTMLElement | null
     if (!row) {
-      return { overID, overAgentID: null, placement: 'after' as const }
+      return agentDropTarget(draggedID, overID, null, y, 0, 0)
     }
     const rect = row.getBoundingClientRect()
-    return {
-      overID,
-      overAgentID: row.dataset.agentRow ?? null,
-      placement: groupPlacement(y, rect.top, rect.height),
-    }
+    return agentDropTarget(draggedID, overID, row.dataset.agentRow ?? null, y, rect.top, rect.height)
   }
 
   const commitDrop = (drop: PointerDrag) => {
@@ -1742,7 +1717,7 @@ function AgentsPanel() {
     }
   }
 
-  const { drag, begin } = usePointerDrag({
+  const { drag, pressStart } = usePointerDrag({
     enabled: true,
     resolve: resolveDrop,
     onCommit: commitDrop,
@@ -1813,7 +1788,6 @@ function AgentsPanel() {
                         onEdit={() => editAgent(agent)}
                         onDelete={() => deleteAgentTarget(agent)}
                         onMove={(groupID) => void moveAgent(agent.id, groupID)}
-                        onGripPointerDown={() => undefined}
                         extras={extrasFor(agent)}
                       />
                     ))}
@@ -1893,7 +1867,7 @@ function AgentsPanel() {
                     key={bucket.id || 'ungrouped'}
                     bucket={bucket}
                     collapsed={collapsedGroups.includes(bucket.id)}
-                    dropTarget={drag?.kind === 'agent' && drag.overID === bucket.id}
+                    dropTarget={drag?.kind === 'agent' && drag.overID === bucket.id && drag.overAgentID === null}
                     groupDropLine={
                       drag?.kind === 'group' && drag.overID === bucket.id ? drag.placement : null
                     }
@@ -1925,7 +1899,7 @@ function AgentsPanel() {
                     onEditAgent={editAgent}
                     onDeleteAgent={deleteAgentTarget}
                     onMoveAgent={(agentID, groupID) => void moveAgent(agentID, groupID)}
-                    onGripPointerDown={begin}
+                    onPressStart={pressStart}
                     extrasFor={extrasFor}
                   />
                 ))}
@@ -1992,6 +1966,16 @@ function AgentsPanel() {
           }
         }}
       />
+
+      {drag ? (
+        <div
+          data-agent-drag-ghost={drag.id}
+          className="pointer-events-none fixed z-[70] max-w-[260px] overflow-hidden text-ellipsis whitespace-nowrap rounded-lg border bg-card px-2.5 py-[5px] text-[12.5px] text-foreground shadow-[0_10px_24px_rgb(0_0_0/18%)]"
+          style={{ left: drag.x + 14, top: drag.y + 12 }}
+        >
+          {ghostLabel(drag.kind, drag.id, agents, groups)}
+        </div>
+      ) : null}
     </aside>
   )
 }

@@ -70,6 +70,24 @@ export function runBadge(run: { state?: string; taskState?: string; taskStalled?
   return { label: { kind: 'raw', text: run.state ?? '' }, variant: 'secondary' }
 }
 
+/** runCardSubline is the second line of a run card. A finished run carries no
+ *  current task (the list answers `—` for it) and a cancelled run's reason is
+ *  not a completion message, so both read from their state; a live run keeps
+ *  the current stage, falling back to its reason and then to the shared
+ *  placeholder (C-15). */
+export function runCardSubline(
+  run: { state?: string; task?: string; reason?: string },
+  t: (key: string, options?: Record<string, unknown>) => string,
+): string {
+  if (run.state === 'completed') return t('bu.panel.card.completed')
+  if (run.state === 'cancelled') return t('bu.panel.state.cancelled')
+  const task = (run.task ?? '').trim()
+  if (task && task !== '—') return task
+  const reason = (run.reason ?? '').trim()
+  if (reason) return reason
+  return t('bu.panel.noTask')
+}
+
 /** fallbackFilter is the "no running instance, but history exists" rule. */
 export function fallbackFilter(counts: RunCounts, filter: PanelFilter): 'completed' | 'cancelled' | null {
   if (filter !== 'running') return null

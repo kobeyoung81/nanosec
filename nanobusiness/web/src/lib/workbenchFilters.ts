@@ -50,10 +50,13 @@ export function switchPartition(s: WorkbenchState, p: Partition): WorkbenchState
   return { ...s, partition: p }
 }
 
-/** clearConditions resets the conditions and keeps the unit and the partition:
- *  the unit selector is a separate control chosen once (AC-42). */
-export function clearConditions(s: WorkbenchState): WorkbenchState {
-  return { ...s, keyword: '', todo: defaultTodoConditions(s.todo.view), run: { state: 'running' } }
+/** clearCurrent resets the keyword and the current partition's conditions only:
+ *  the other partition keeps what was chosen there, and so does the partition
+ *  itself (C-16). */
+export function clearCurrent(s: WorkbenchState, partition: Partition): WorkbenchState {
+  if (partition === 'todo') return { ...s, keyword: '', todo: defaultTodoConditions('default') }
+  if (partition === 'run') return { ...s, keyword: '', run: { state: 'running' } }
+  return { ...s, keyword: '' }
 }
 
 export function todoQuery(s: WorkbenchState): Record<string, string> {

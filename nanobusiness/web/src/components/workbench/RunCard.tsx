@@ -1,6 +1,6 @@
 import type { RunRow } from '../../lib/buFixtures'
 import { runFlowLabel } from '../../lib/buDisplay'
-import { runBadge } from '../../lib/panelTasks'
+import { runBadge, runCardSubline } from '../../lib/panelTasks'
 import type { UiKit } from '../SelectField'
 
 type Props = {
@@ -11,8 +11,9 @@ type Props = {
   t: (key: string, options?: Record<string, unknown>) => string
 }
 
-// A compact two-line run card: identity, state and age on the first line, the
-// current task on the second. Detailed time fields stay in the detail header.
+// A compact two-line run card: identity, state and age on the first line, and
+// a readable second line for every state — the current stage while running, a
+// state-derived phrase once finished. Detailed time fields stay in the detail.
 export function RunCard({ ui, run, selected, onPick, t }: Props) {
   const { Badge } = ui
   const badge = runBadge(run)
@@ -34,7 +35,7 @@ export function RunCard({ ui, run, selected, onPick, t }: Props) {
         </Badge>
         <span data-run-time="" className="ml-auto shrink-0 truncate text-xs text-muted-foreground">{run.age}</span>
       </span>
-      <span data-run-line="bottom" className="truncate text-sm font-medium">{run.task}</span>
+      <span data-run-line="bottom" className="truncate text-sm font-medium">{runCardSubline(run, t)}</span>
     </button>
   )
 }
